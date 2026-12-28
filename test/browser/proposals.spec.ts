@@ -7,7 +7,7 @@
 // every state of the screens.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, noSideScroll, scenario, tabTo, test } from './fixture.ts'
 
 const INBOX = '/b/growth/proposals'
 
@@ -55,9 +55,6 @@ async function behind(
   })
 }
 
-// The keyboard leaves any field (a heading opened by a link is not focusable on a first load).
-const away = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-
 const card = (page: Page, n: number) => page.getByRole('article', { name: new RegExp(`^Change ${n}:`) })
 
 test.describe('the list', () => {
@@ -68,8 +65,8 @@ test.describe('the list', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/')
-    // The counter of the side bar holds both queues, and leads to the inbox of the one brain waiting for me.
-    const counter = page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })
+    // The counter of the side bar holds the proposals, and leads to the inbox of the one brain waiting for me.
+    const counter = page.getByRole('banner').getByRole('link', { name: /^To review 3 pending/ })
     await expect(counter).toBeVisible()
     await counter.click()
     await expect(page).toHaveURL(new RegExp(`${INBOX}$`))
@@ -119,9 +116,6 @@ test.describe('the list', () => {
     await expect(page.getByRole('button', { name: 'Approve all' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Return' })).toHaveCount(0)
     await expect(page.getByRole('checkbox')).toHaveCount(0)
-    // `a` does nothing where there is nothing to approve.
-    await page.keyboard.press('a')
-    await expect(page).toHaveURL(/prp_support1$/)
     await audit(page, 'reader proposal')
   })
 
@@ -270,35 +264,10 @@ test.describe('a proposal', () => {
     await noSideScroll(page)
   })
 
-  test('CA3: by keyboard alone, with the focus visible; `a` and `r` never fire while typing', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
+  test('CA3: by keyboard alone, with the focus visible', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto(`${INBOX}/prp_growth2`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    // `r` with no comment: the keyboard goes to the comment; typing `a` and `r` there writes them.
-    await page.keyboard.press('r')
-    const comment = page.getByLabel('Comment for the agent')
-    await expect(comment).toBeFocused()
-    await page.keyboard.type('a rare case')
-    await expect(comment).toHaveValue('a rare case')
-    await expect(page.getByRole('heading', { level: 1, name: 'Merge the two retention pages' })).toBeVisible()
-    await comment.fill('')
-    // On a change's checkbox (it takes no text) `r` is the shortcut: the keyboard goes to the comment.
-    await page.getByRole('checkbox', { name: 'Approve change 3' }).focus()
-    await page.keyboard.press('r')
-    await expect(comment).toBeFocused()
-    // With a comment, `r` goes to «Return» and never sends by itself: Enter or a click sends.
-    await comment.fill('Not now.')
-    await away(page)
-    await page.keyboard.press('r')
-    const back = page.getByRole('button', { name: 'Return', exact: true })
-    await expect(back).toBeFocused()
-    await page.waitForTimeout(200)
-    await expect(page.getByRole('status').filter({ hasText: 'Returned' })).toHaveCount(0)
-    await comment.fill('')
     // Tab reaches the choices and the buttons, each with a visible focus.
     await page.locator('main h1').focus()
     let reached = false
@@ -313,12 +282,7 @@ test.describe('a proposal', () => {
       reached = el.text === 'Approve all'
     }
     expect(reached).toBe(true)
-    // `a` goes to the visible button and approves nothing by itself; Enter does.
-    await page.keyboard.press('Escape')
-    await page.locator('main h1').focus()
-    await page.keyboard.press('a')
-    await expect(page.getByRole('button', { name: 'Approve all' })).toBeFocused()
-    await expect(page.getByText('Press Enter to approve all of it.')).toBeVisible()
+    // Tab alone approves nothing; Enter on the button does.
     await expect(page.getByRole('status').filter({ hasText: 'Approved.' })).toHaveCount(0)
     await page.keyboard.press('Enter')
     await expect(page.getByRole('status').filter({ hasText: 'Approved. These pages changed:' })).toBeVisible()
@@ -422,16 +386,12 @@ test.describe('others meanwhile', () => {
 })
 
 test.describe('the review of PR21', () => {
-  test('`a` never approves past a choice or a comment: it says why and goes to the buttons', async ({
+  test('with a choice, the main button approves the chosen ones, and «Approve all» says it ignores the choice', async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    let approved = 0
-    page.on('request', (r) => {
-      if (r.url().endsWith('/approve')) approved += 1
-    })
     await page.goto(`${INBOX}/prp_growth1`)
     await page.getByRole('checkbox', { name: 'Approve change 1' }).check()
     // With a choice, «Approve selected» is the main button and «Approve all» says it ignores the choice.
@@ -439,17 +399,8 @@ test.describe('the review of PR21', () => {
     await expect(some).toHaveClass(/primary/)
     const all = page.getByRole('button', { name: 'Approve all 3 (ignore my selection)' })
     await expect(all).toHaveClass(/secondary/)
-    await away(page)
-    await page.keyboard.press('a')
-    await expect(page.getByText('You chose some changes: “a” does not approve them all.')).toBeVisible()
-    await expect(some).toBeFocused()
     await page.getByRole('checkbox', { name: 'Approve change 1' }).uncheck()
-    await page.getByLabel('Comment for the agent').fill('Half of it.')
-    await away(page)
-    await page.keyboard.press('a')
-    await expect(page.getByText('You wrote a comment: “a” does not approve it all.')).toBeVisible()
-    await expect(page.getByLabel('Comment for the agent')).toBeFocused()
-    expect(approved).toBe(0)
+    await expect(page.getByRole('button', { name: 'Approve all', exact: true })).toHaveClass(/primary/)
   })
 
   test('a page that moved on after the review: 409 stale_base reloads, the stale card takes the keyboard', async ({
@@ -524,33 +475,17 @@ test.describe('the review of PR21', () => {
       Object.defineProperty(window, 'EventSource', { value: undefined })
     })
     await page.goto(`${INBOX}/prp_growth2`)
-    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 3 pending/ })).toBeVisible()
     await page.getByRole('button', { name: 'Approve all' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Approved.' })).toBeVisible()
-    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 4 pending/ })).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 2 pending/ })).toBeVisible()
     await page.getByRole('link', { name: '← All proposals' }).click()
     await expect(page.getByRole('list', { name: 'Pending proposals' }).getByRole('listitem')).toHaveCount(2)
   })
 })
 
-test('a checkbox outside a proposal still holds single-letter shortcuts back, as before', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/b/growth/journal')
-  await page.getByText('Filter the sessions').click()
-  const box = page.getByRole('checkbox').first()
-  await box.focus()
-  await page.keyboard.press('g')
-  await page.keyboard.press('w')
-  await page.waitForTimeout(200)
-  await expect(page).toHaveURL(/\/b\/growth\/journal$/)
-})
-
 test.describe('the second pass of the PR21 review', () => {
-  test('`a` then Enter never approves past a choice: the keyboard lands on «Approve selected», or the comment', async ({
+  test('with a choice and a comment, the keyboard gets to «Approve selected» first, and it sends only the choice', async ({
     page,
     context,
     baseURL,
@@ -563,33 +498,11 @@ test.describe('the second pass of the PR21 review', () => {
     await page.goto(`${INBOX}/prp_growth1`)
     await page.getByRole('checkbox', { name: 'Approve change 1' }).check()
     await page.getByLabel('Comment for the agent').fill('Only the first.')
-    await away(page)
-    await page.keyboard.press('a')
+    await tabTo(page, page.locator('.decide-actions button').first())
     await expect(page.getByRole('button', { name: 'Approve selected & return the rest' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('status').filter({ hasText: 'Approved in part' })).toBeVisible()
     expect(sent).toEqual([{ fingerprint: 'fp_prp_growth1_1', approve: [0], comment: 'Only the first.' }])
-  })
-
-  test('`a` with only a comment goes to the comment; Enter there is a new line, never a decision', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    let sent = 0
-    page.on('request', (r) => {
-      if (r.url().endsWith('/approve') || r.url().endsWith('/return')) sent += 1
-    })
-    await page.goto(`${INBOX}/prp_growth2`)
-    const comment = page.getByLabel('Comment for the agent')
-    await comment.fill('Not sure yet.')
-    await away(page)
-    await page.keyboard.press('a')
-    await expect(comment).toBeFocused()
-    await page.keyboard.press('Enter')
-    await page.waitForTimeout(200)
-    expect(sent).toBe(0)
   })
 
   test('withdrawn by its author meanwhile: the screen says so and the comment stays', async ({

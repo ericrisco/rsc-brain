@@ -1,4 +1,4 @@
-// ⌘K / Ctrl K, or the Search button (spec B6 «Search», T039): searches the brain on screen or all the
+// Opened by the Search button (spec B6 «Search», T039): searches the brain on screen or all the
 // person's brains (GET /v1/search, B3), and says why each result is there. Filters sit at the side, in a
 // panel on a phone. With nothing found it offers to remove the filters or to search every brain. The arrows
 // move between results, Enter opens one, Esc goes back with the keyboard where it was.
@@ -17,13 +17,12 @@ import {
 } from '../lib/search.ts'
 import { brainsResource } from '../screens/Home.tsx'
 import { entryHref } from '../screens/journal/common.tsx'
-import { ReviewTag } from '../screens/wiki/common.tsx'
 import { online } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 import { ErrorState } from '../ui/states.tsx'
-import { searchOpen } from './keys.ts'
+import { searchFor, searchOpen } from './keys.ts'
 
 type Hit = {
   kind: string
@@ -37,8 +36,6 @@ type Hit = {
   why: string
   reason: string
   at: string
-  unreviewed?: boolean
-  reviewedByAgent?: boolean
 }
 
 // What the search left out because it is no longer in force, and the best of it.
@@ -118,6 +115,12 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
         clear()
       }
       setPending(false)
+      const words = searchFor.value
+      searchFor.value = ''
+      if (words) {
+        setQ(words)
+        void ask({ q: words, scope: place, brain: here, ...filters })
+      }
       return () => {
         clearTimeout(timer.current)
         seq.current += 1
@@ -413,7 +416,6 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                               </>
                             )}
                             {s.states[h.state] ? <span class="tag warn">{s.states[h.state]}</span> : null}
-                            <ReviewTag page={h} />
                           </span>
                         </li>
                       )

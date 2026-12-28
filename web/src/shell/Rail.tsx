@@ -1,14 +1,15 @@
 // The rail at the left of every signed-in screen: the logo, the brain switcher, the sections of the brain, and
-// at the foot what waits for review, People, help, the account and the button that folds it. Open it is 228px
+// at the foot what waits for review, People, the account and the button that folds it. Open it is 228px
 // with the names (the first time, and until the person folds it); folded it is 56px of icons whose names stay
 // in the page, hidden to the eye and shown as a tooltip on hover or focus (Esc hides it). The search is in the
 // top bar. On a phone it is the bar across the top, with the search as an icon, and the sections fold into a
 // menu.
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
-import { brainTone, waiting as pendingCount, pins } from '../lib/directory.ts'
-import { CHOICES, choice, chooseMode, extraContrast } from '../lib/mode.ts'
+import { choice, choose, GROUNDS, mode, withContrast, withGround } from '../lib/mode.ts'
+import { managesPeople } from '../lib/people.ts'
+import { QUEUE } from '../lib/queue.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
 import { brainsResource, type Stats } from '../screens/Home.tsx'
 import type { Me } from '../session.ts'
@@ -18,7 +19,7 @@ import { Icon, type IconName } from '../ui/icons.tsx'
 import { LanguagePicker } from '../ui/LanguagePicker.tsx'
 import { usePopover } from '../ui/usePopover.ts'
 import { createOpen } from './dialogs.ts'
-import { helpOpen, searchOpen } from './keys.ts'
+import { searchOpen } from './keys.ts'
 import { useSignOut } from './signOut.ts'
 import { useVersionWatch, VersionLink } from './Version.tsx'
 
@@ -29,15 +30,15 @@ type Item = {
   label: string
   icon: IconName
   here: boolean | 'inside'
-  keys?: string
   count?: number
 }
 
-// Eight places at most: what belongs together is one entry here and tabs inside. They were seven (spec
-// web-decidir-brain-factory, B5) until Eric took Members out of the settings (spec rsc-brain-members-and-days,
-// 2026-12-24): who is in a brain is looked at and changed often, and is not a setting. The two queues a curator decides
-// on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of how healthy the brain is.
-function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Item[] {
+type Group = { label?: string; items: Item[] }
+
+// The four parts of the wiki have an entry each, under its name (spec rsc-brain-wiki-library, D1): one click from any
+// screen, never behind another. The proposals a curator decides on are «To review»; memory use is part of how healthy
+// the brain is, a tab inside.
+function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Group[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
   const curator = brain.role === 'curator'
   const under = (p: string): boolean | 'inside' =>
@@ -51,31 +52,54 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
     ...(status ? { status } : {}),
     stats: { pendingProposals: 0, ...stats },
   })
-  return [
-    { href: base, label: T.shell.overview, icon: 'overview', here: path === base, keys: 'g o' },
+  const first: Item[] = [
+    { href: base, label: T.shell.overview, icon: 'overview', here: path === base },
     {
       href: waiting.href,
       label: curator ? T.shell.review : T.shell.proposals,
       icon: 'review',
-      here: either(under(`${base}/proposals`), under(`${base}/review-later`)),
-      keys: 'g r',
+      here: under(`${base}/proposals`),
       count: curator ? waiting.count : (stats?.pendingProposals ?? 0),
     },
-    // A page of the wiki is in the wiki.
+  ]
+  const wiki: Item[] = [
+    // Reading a page, or writing a new one, is being in the pages.
     {
       href: `${base}/wiki`,
-      label: T.shell.wiki,
+      label: T.shell.pages,
       icon: 'wiki',
-      here: either(under(`${base}/wiki`), inside(path.startsWith(`${base}/pages/`))),
-      keys: 'g w',
+      here: either(
+        path === `${base}/wiki`,
+        inside(path === `${base}/wiki/new` || path.startsWith(`${base}/pages/`)),
+      ),
     },
+    {
+      href: `${base}/wiki/graph`,
+      label: T.shell.graph,
+      icon: 'graph',
+      here: under(`${base}/wiki/graph`),
+    },
+    {
+      href: `${base}/wiki/decisions`,
+      label: T.shell.decisions,
+      icon: 'decisions',
+      here: under(`${base}/wiki/decisions`),
+    },
+    // A change of the wiki is a line of the log.
+    {
+      href: `${base}/wiki/log`,
+      label: T.shell.log,
+      icon: 'log',
+      here: under(`${base}/wiki/log`),
+    },
+  ]
+  const rest: Item[] = [
     // Every screen of the journal is in the journal.
     {
       href: `${base}/journal`,
       label: T.shell.journal,
       icon: 'journal',
       here: under(`${base}/journal`),
-      keys: 'g j',
     },
     {
       href: `${base}/activity`,
@@ -95,7 +119,6 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
       label: T.shell.members,
       icon: 'members',
       here: path === `${base}/members`,
-      keys: 'g m',
     },
     // Only curators change a brain's settings (B4); the others are not offered the page.
     ...(curator
@@ -109,6 +132,7 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
         ]
       : []),
   ]
+  return [{ items: first }, { label: T.shell.wiki, items: wiki }, { items: rest }]
 }
 
 function RailLink({ item }: { item: Item }) {
@@ -117,7 +141,6 @@ function RailLink({ item }: { item: Item }) {
       class="rail-item"
       href={item.href}
       aria-current={item.here === 'inside' ? 'true' : item.here ? 'page' : undefined}
-      aria-keyshortcuts={item.keys}
     >
       <Icon name={item.icon} />
       <span class="rail-label">
@@ -138,6 +161,56 @@ function RailLink({ item }: { item: Item }) {
   )
 }
 
+function RailGroup({ group }: { group: Group }) {
+  const id = useId()
+  const list = (
+    <ul class="rail-group">
+      {group.items.map((i) => (
+        <li key={i.href}>
+          <RailLink item={i} />
+        </li>
+      ))}
+    </ul>
+  )
+  if (!group.label) return list
+  return (
+    // A group of links inside the navigation, named by its label; not a form, so not a fieldset.
+    // biome-ignore lint/a11y/useSemanticElements: see above
+    <div role="group" class="rail-part" aria-labelledby={id}>
+      <p class="rail-heading" id={id}>
+        <span>{group.label}</span>
+      </p>
+      {list}
+    </div>
+  )
+}
+
+// A window too short for every entry scrolls them, with the foot in view: the one of this screen is brought into view, and
+// data-more says there are more below.
+function useRoom(path: string, slug: string | undefined) {
+  const box = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const look = () => {
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 2) el.setAttribute('data-more', '')
+      else el.removeAttribute('data-more')
+    }
+    look()
+    el.addEventListener('scroll', look, { passive: true })
+    const o = new ResizeObserver(look)
+    o.observe(el)
+    return () => {
+      el.removeEventListener('scroll', look)
+      o.disconnect()
+    }
+  }, [slug])
+  useLayoutEffect(() => {
+    box.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+  }, [path, slug])
+  return box
+}
+
 // The sections of the brain, and the way back to all brains. Also the content of the menu on a phone.
 // Outside a brain (Administration, People, all brains) the phone's menu, which is given `me`, has no sections
 // to hold, so it holds the places a person goes from there. The rail on a wide screen has them elsewhere.
@@ -146,28 +219,15 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
   const inDesk = path === '/review' || query.desk === '1'
   // How much waits in this brain, beside its section (from the brains and their numbers).
   const card = brain ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug) : undefined
-  const directory = brainsResource().data.value?.brains ?? []
-  const total = directory.reduce((n, b) => n + pendingCount(b), 0)
-  const saved = pins.value
+  const box = useRoom(path, brain?.slug)
   const home: Item = { href: '/', label: T.shell.allBrains, icon: 'home', here: path === '/' }
   return (
-    <nav class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
+    <nav ref={box} class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
       <ul>
         <li>
           <RailLink item={home} />
         </li>
-        <li>
-          <RailLink
-            item={{
-              href: '/review',
-              label: T.desk.title,
-              icon: 'review',
-              here: inDesk,
-              count: total,
-            }}
-          />
-        </li>
-        {!brain && me?.account.canInvite ? (
+        {!brain && me && managesPeople(me, brainsResource().data.value?.brains) ? (
           <li>
             <RailLink
               item={{ href: '/people', label: T.shell.people, icon: 'people', here: path === '/people' }}
@@ -178,7 +238,7 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
           <li>
             <RailLink
               item={{
-                href: '/admin/people',
+                href: '/admin/services',
                 label: T.shell.admin,
                 icon: 'admin',
                 here: path.startsWith('/admin'),
@@ -187,39 +247,9 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
           </li>
         ) : null}
       </ul>
-      {(!brain || inDesk) && me && saved.account === me.account.id
-        ? (['stars', 'recent'] as const).map((k) => {
-            const entries = saved[k]
-              .filter((s) => k === 'stars' || !saved.stars.includes(s))
-              .map((s) => directory.find((b) => b.slug === s))
-              .filter((b) => !!b)
-              .slice(0, 4)
-            return entries.length ? (
-              <ul key={k} class="rail-group shortcuts" aria-label={T.desk[k]}>
-                <li class="meta">{T.desk[k]}</li>
-                {entries.map((b) => (
-                  <li key={b.slug}>
-                    <a class="rail-item" href={`/b/${encodeURIComponent(b.slug)}`}>
-                      <span class="brain-mark" data-brain-tone={brainTone(b.slug)} aria-hidden="true">
-                        {b.name.slice(0, 2).toUpperCase()}
-                      </span>
-                      <span class="rail-label">{b.name}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : null
-          })
+      {brain
+        ? groupsOf(brain, path, card?.stats, card?.status).map((g, i) => <RailGroup key={i} group={g} />)
         : null}
-      {brain ? (
-        <ul class="rail-group">
-          {itemsOf(brain, path, card?.stats, card?.status).map((i) => (
-            <li key={i.href}>
-              <RailLink item={i} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </nav>
   )
 }
@@ -327,48 +357,47 @@ function AccountMenu({ me }: { me: Me }) {
           <a href="/connect" onClick={() => setOpen(false)}>
             <span>{T.shell.connect}</span>
           </a>
-          {me.account.canInvite ? (
+          {managesPeople(me, brainsResource().data.value?.brains) ? (
             <a href="/people" onClick={() => setOpen(false)}>
               <span>{T.shell.people}</span>
             </a>
           ) : null}
           {me.account.isAdmin ? (
-            <a href="/admin/people" onClick={() => setOpen(false)}>
+            <a href="/admin/services" onClick={() => setOpen(false)}>
               <span>{T.shell.admin}</span>
             </a>
           ) : null}
-          {/* What the words mean, on every device (e2e Alex F41); Help has it too. */}
+          {/* What the words mean, on every device (e2e Alex F41). */}
           <a href="/words" onClick={() => setOpen(false)}>
             <span>{T.words.open}</span>
           </a>
           <LanguagePicker variant="menu" />
-          <button
-            type="button"
-            class="keyboard-only"
-            onClick={() => {
-              setOpen(false)
-              helpOpen.value = true
-            }}
-          >
-            <span>{T.shell.shortcuts}</span>
-            <kbd>?</kbd>
-          </button>
           <fieldset class="mode-picker">
             <legend class="meta">{T.shell.mode}</legend>
             <div class="mode-choices">
-              {CHOICES.map((c) => (
+              {GROUNDS.map((g) => (
                 <button
-                  key={c}
+                  key={g}
                   type="button"
-                  aria-pressed={
-                    (c === 'contrast' ? extraContrast.value : choice.value === c) ? 'true' : 'false'
-                  }
-                  onClick={() => chooseMode(c)}
+                  aria-pressed={choice.value.ground === g ? 'true' : 'false'}
+                  onClick={() => choose(withGround(choice.value, g))}
                 >
-                  {T.shell.modes[c]}
+                  {T.shell.modes[g]}
                 </button>
               ))}
             </div>
+            {/* Apart from the mode: on light, on dark or on the system's (spec rsc-brain-one-queue, D2). */}
+            <label class="mode-contrast">
+              <span>{T.shell.moreContrast}</span>
+              <input
+                type="checkbox"
+                // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says whether it is on; aria-checked on it is an error
+                role="switch"
+                class="switch"
+                checked={mode.value.startsWith('contrast')}
+                onChange={(e) => choose(withContrast(choice.value, e.currentTarget.checked))}
+              />
+            </label>
           </fieldset>
           <button type="button" onClick={() => void signOut()} aria-busy={leaving ? 'true' : undefined}>
             <span>{leaving ? T.shell.signingOut : T.shell.signOut}</span>
@@ -384,8 +413,8 @@ function AccountMenu({ me }: { me: Me }) {
   )
 }
 
-// What waits for me to review: the proposals of the brains I curate; with one brain waiting it leads to
-// its inbox, with more to home, where each card says how many.
+// What waits for me to review: the proposals of the brains I curate. With one brain waiting it leads to its inbox; with
+// more, to the list of all of it, and says so: inside a brain, the section of that name is another place.
 function ToReview({ brain }: { brain: BrainNav | null }) {
   const { path } = useLocation()
   const brains = brainsResource().data.value?.brains
@@ -399,7 +428,7 @@ function ToReview({ brain }: { brain: BrainNav | null }) {
     <a class="rail-item to-review" href={href} aria-current={path === href ? 'page' : undefined}>
       <Icon name="review" />
       <span class="rail-label">
-        {T.shell.review}
+        {href === QUEUE ? T.shell.reviewAll : T.shell.review}
         <span class="sr-only">
           {' '}
           {count} {T.shell.pending}
@@ -504,44 +533,21 @@ export function Rail({
         <Brand />
       </div>
       <div class="rail-tools">
-        <button
-          type="button"
-          class="rail-item searchbox only-narrow cape-rail-search"
-          onClick={() => (searchOpen.value = true)}
-          aria-keyshortcuts="Meta+K Control+K"
-        >
+        <button type="button" class="rail-item searchbox" onClick={() => (searchOpen.value = true)}>
           <Icon name="search" />
           <span class="rail-label">{T.shell.search}</span>
-          <span class="rail-end keyboard-only" aria-hidden="true">
-            <kbd>⌘K</kbd>
-          </span>
         </button>
         {brain ? <BrainSwitcher brain={brain} me={me} /> : null}
       </div>
       <BrainLinks brain={brain} />
       <div class="rail-foot">
         <ToReview brain={brain} />
-        {me.account.canInvite ? (
-          <a
-            class="rail-item"
-            href="/people"
-            aria-current={path === '/people' ? 'page' : undefined}
-            aria-keyshortcuts="g p"
-          >
+        {managesPeople(me, brainsResource().data.value?.brains) ? (
+          <a class="rail-item" href="/people" aria-current={path === '/people' ? 'page' : undefined}>
             <Icon name="people" />
             <span class="rail-label">{T.shell.people}</span>
           </a>
         ) : null}
-        <button
-          type="button"
-          class="rail-item rail-help keyboard-only"
-          aria-keyshortcuts="?"
-          onClick={() => (helpOpen.value = true)}
-        >
-          <Icon name="help" />
-          <span class="rail-label">{T.shell.help}</span>
-          <kbd class="rail-end">?</kbd>
-        </button>
         <AccountMenu me={me} />
         <button
           type="button"

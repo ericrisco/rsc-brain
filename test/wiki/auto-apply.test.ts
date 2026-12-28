@@ -1,9 +1,7 @@
 // Spec learning-memory A1 and R1 (plan §2.3, §4.1, §8.3 M1, M2): a proposal from anyone who may propose applies at
-// once, part by part. Parts on protected pages, against a person's correction or in a brain that asks first wait for
-// a person; an edit written on an old revision comes back with the current page; what depends on a part that does not
-// apply shares its fate. The answer says it part by part, with a request key a retry gets the same receipt, and with
-// «Ask first» the proposal is the one of v0.7.15 plus the new fields. By the API and by MCP.
-// CA-A1, A4, A5, A6, A7, A8, A11, A20, A24, U2.
+// once, part by part. Parts on protected pages or against a person's correction wait for a person; an edit written on an old revision comes back with the current page; what depends on a part that does not
+// apply shares its fate. The answer says it part by part, with a request key a retry gets the same receipt. By
+// the API and by MCP. CA-A1, A4, A5, A6, A8, A11, A20, A24, U2.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { MODERN } from '../../src/mcp/server.ts'
@@ -393,89 +391,14 @@ describe('proposals that apply at once (spec learning-memory A1)', { skip: skipP
     assert.equal((again.result as unknown as R1).proposal.id, b.proposal.id)
   })
 
-  describe('a brain that asks first (CA-A7, U2)', () => {
-    before(async () => {
-      await w.call(cora.key, 'POST', '/v1/brains', { slug: 'af', purpose: 'Ask first.' })
-      await w.member('af', cole.id, 'contributor')
-      await plant('guide', 'af')
-      const e = await w.call(cole.key, 'POST', '/v1/brains/af/entries', {
-        type: 'learning',
-        title: 'Guides',
-        content: 'Guides help.',
-      })
-      source = (e.body.receipt as { entryId: string }).entryId
-    })
-
-    it('CA-U2: a proposal still waiting is left as it was when the mode changes', async () => {
-      await w.callWeb(coraWeb, 'PUT', '/v1/brains/af/protection/guide', { protected: true })
-      const r = await propose(cole.key, { title: 'Held before', ops: [edit('guide', 1, 'X.')] }, 'af')
-      const id = (r.body as unknown as R1).proposal.id
-      await w.callWeb(coraWeb, 'PUT', '/v1/brains/af/protection/guide', { protected: false })
-      await w.callWeb(coraWeb, 'PUT', '/v1/brains/af/wiki/settings', { writeMode: 'ask_first' })
-      await w.callWeb(coraWeb, 'PUT', '/v1/brains/af/wiki/settings', {
-        base: { writeMode: 'ask_first' },
-        writeMode: 'auto',
-      })
-      const g = await w.call(cora.key, 'GET', `/v1/proposals/${id}`)
-      assert.equal((g.body.proposal as { status: string }).status, 'pending')
-      assert.equal((await page('guide', 'af'))?.revision, 1)
-    })
-
-    it('nothing applies: the proposal, its parts and its decision are those of v0.7.15, plus the new fields', async () => {
-      const m = await w.callWeb(coraWeb, 'PUT', '/v1/brains/af/wiki/settings', {
-        base: { writeMode: 'auto' },
-        writeMode: 'ask_first',
-      })
-      assert.equal(m.status, 200, m.text)
-      const r = await propose(
-        cole.key,
-        { title: 'Asked first', ops: [create('asked'), edit('guide', 1, 'Y.')] },
-        'af',
-      )
-      assert.equal(r.status, 201, r.text)
-      const b = r.body as unknown as R1
-      assert.equal(b.status, 'held')
-      assert.equal(b.proposal.status, 'pending')
-      assert.deepEqual(
-        b.ops.map((o) => [o.status, o.holdReason]),
-        [
-          ['pending', 'ask_first'],
-          ['pending', 'ask_first'],
-        ],
-      )
-      assert.deepEqual(
-        b.held.map((h) => h.reason),
-        ['ask_first', 'ask_first'],
-      )
-      assert.deepEqual(b.pages, [])
-      assert.equal(await page('asked', 'af'), null)
-      // A curator approves it in the web, as before.
-      const review = await w.callWeb(coraWeb, 'GET', `/v1/proposals/${b.proposal.id}/review`)
-      const ok = await w.callWeb(coraWeb, 'POST', `/v1/proposals/${b.proposal.id}/approve`, {
-        fingerprint: review.body.fingerprint,
-      })
-      assert.equal(ok.status, 200, ok.text)
-      assert.equal((ok.body.proposal as { status: string }).status, 'approved')
-      assert.equal((await page('asked', 'af'))?.revision, 1)
-    })
-
-    it('H1: a key with the permission still writes directly, as in v0.7.15', async () => {
-      const coleWeb = await w.web(cole.id)
-      const t = await w.callWeb(coleWeb, 'POST', '/v1/me/tokens', {
-        name: 'Cole af writer',
-        perm: 'write',
-        brains: ['af'],
-        days: 30,
-      })
-      const tok = t.body.token as { id: string; secret: string }
-      assert.equal((await w.callWeb(coraWeb, 'PUT', `/v1/brains/af/wiki/writers/${tok.id}`)).status, 200)
-      const r = await w.call(tok.secret, 'POST', '/v1/brains/af/wiki/write', {
-        title: 'Direct',
-        ops: [create('direct')],
-      })
-      assert.equal(r.status, 201, r.text)
-      assert.equal(r.body.applied, true)
-      assert.equal((await page('direct', 'af'))?.revision, 1)
-    })
+  it('CA-U2: a proposal that waits is left as it was when its page is no longer protected', async () => {
+    await plant('unguarded')
+    await w.callWeb(coraWeb, 'PUT', '/v1/brains/aa/protection/unguarded', { protected: true })
+    const r = await propose(cole.key, { title: 'Held before', ops: [edit('unguarded', 1, 'X.')] })
+    const id = (r.body as unknown as R1).proposal.id
+    await w.callWeb(coraWeb, 'PUT', '/v1/brains/aa/protection/unguarded', { protected: false })
+    const g = await w.call(cora.key, 'GET', `/v1/proposals/${id}`)
+    assert.equal((g.body.proposal as { status: string }).status, 'pending')
+    assert.equal((await page('unguarded'))?.revision, 1)
   })
 })

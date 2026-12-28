@@ -18,6 +18,8 @@ async function tab(page: Page, hidden: boolean) {
   }, hidden)
 }
 
+// The filter: the chips of the timeline, once it has loaded, are a group of the same name.
+const kind = (page: Page) => page.getByRole('combobox', { name: 'Kind', exact: true })
 const feed = (page: Page) => page.getByRole('list', { name: 'Live feed' }).getByRole('listitem')
 
 test('CA8: an agent’s write shows in under 2 s; paused, the list stays still and counts what waits', async ({
@@ -209,10 +211,10 @@ test('filters by client, kind and reference; filtered empty clears', async ({ pa
   await expect(feed(page)).toHaveCount(1)
   await expect(feed(page).first()).toContainText('By Codex')
   await page.getByLabel('Client').selectOption('')
-  await page.getByLabel('Kind').selectOption('proposals')
+  await kind(page).selectOption('proposals')
   await expect(feed(page)).toHaveCount(1)
   await expect(feed(page).first()).toContainText('A proposal')
-  await page.getByLabel('Kind').selectOption('')
+  await kind(page).selectOption('')
   await page.getByLabel('Reference').fill('r_3f9a1c2e')
   await expect(feed(page)).toHaveCount(1)
   await page.getByLabel('Reference').fill('nothing-like-this')
@@ -231,7 +233,8 @@ test('states: empty says what will appear; no access says who to ask; sessions f
   await expect(
     page.getByRole('heading', { name: 'Nothing has happened here in the last 24 hours' }),
   ).toBeVisible()
-  await expect(page.getByText('No session is open right now.')).toBeVisible()
+  // Sessions show only when there are some (spec activity-live).
+  await expect(page.locator('.act-sessions')).toHaveCount(0)
   await s.state('sessions', 'error')
   await page.reload()
   await expect(page.getByRole('region', { name: 'Active sessions now' }).getByRole('alert')).toBeVisible()
@@ -294,7 +297,7 @@ test('«N new» counts what the filters would show; «Retry now» while reconnec
   await page.goto(A)
   await expect(page.locator('.live-state')).toHaveText('Live')
   await openFilters(page)
-  await page.getByLabel('Kind').selectOption('proposals')
+  await kind(page).selectOption('proposals')
   await page.getByRole('button', { name: 'Pause' }).click()
   await s.emit('growth', 'entry.saved', { target: { id: 'e1', label: 'Not a proposal' } })
   await s.emit('growth', 'proposal.submitted', { target: { id: 'p1', label: 'A proposal' } })
@@ -418,5 +421,8 @@ test('the quiet sessions start a section of their own, clear of the list above',
   const above = await active.boundingBox()
   const below = await quiet.boundingBox()
   expect(above && below).toBeTruthy()
-  expect((below?.y ?? 0) - ((above?.y ?? 0) + (above?.height ?? 0))).toBeGreaterThanOrEqual(20)
+  // Below it, or beside it where there is room.
+  const under = (below?.y ?? 0) - ((above?.y ?? 0) + (above?.height ?? 0))
+  const beside = (below?.x ?? 0) - ((above?.x ?? 0) + (above?.width ?? 0))
+  expect(Math.max(under, beside)).toBeGreaterThanOrEqual(20)
 })

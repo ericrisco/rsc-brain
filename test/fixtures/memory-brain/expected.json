@@ -89,14 +89,8 @@
         {
           "key": "page_reviewed",
           "used": 1,
-          "shown": 1,
-          "rate": 1
-        },
-        {
-          "key": "page_unreviewed",
-          "used": 0,
-          "shown": 1,
-          "rate": 0
+          "shown": 2,
+          "rate": 0.5
         }
       ]
     },
@@ -210,7 +204,7 @@
         "lapsesAt": "2026-11-24T00:00:00.000Z"
       }
     ],
-    "awaitingReview": 1,
+    "awaitingReview": 0,
     "candidates": null,
     "sleep": null,
     "availableFrom": {

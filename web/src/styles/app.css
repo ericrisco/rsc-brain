@@ -92,7 +92,6 @@ a:hover {
 .mono,
 .address,
 code,
-kbd,
 samp,
 pre {
   font-family: var(--font-mono);
@@ -157,20 +156,6 @@ time {
 .brand .name {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-kbd,
-.kbd {
-  display: inline-block;
-  min-width: 22px;
-  padding: 0 6px;
-  background: var(--surface);
-  border: var(--line) solid var(--control);
-  border-radius: var(--radius-chip);
-  font: var(--fs-small) / 1.5 var(--font-mono);
-  color: var(--muted);
-  text-align: center;
   white-space: nowrap;
 }
 
@@ -784,17 +769,6 @@ pre.command .word {
   margin-top: 8px;
 }
 
-/* A keyboard shortcut list is no use without a keyboard: not offered on a touch-only device — one with
-   no fine pointer at all ("?" still works when a keyboard is attached). A laptop with a touch screen
-   keeps it. */
-@media not (any-pointer: fine) {
-  .account-menu button.keyboard-only,
-  .rail .rail-help,
-  .door footer .keyboard-only {
-    display: none;
-  }
-}
-
 /* ── Sign-in, first run, invitation, reset ─────────────────────────────── */
 
 /* A door: the living brain at the left, from edge to edge, and the form at the right in a panel that stops growing
@@ -998,7 +972,7 @@ pre.command .word {
 }
 
 /* In high contrast nothing is told apart by its tone alone. */
-:root[data-theme="contrast"] .door-stage {
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .door-stage {
   border-right: var(--line) solid var(--border);
 }
 
@@ -1065,7 +1039,7 @@ pre.command .word {
     height: auto;
   }
 
-  :root[data-theme="contrast"] .door-stage {
+  :root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .door-stage {
     border-right: 0;
     border-bottom: var(--line) solid var(--border);
   }
@@ -1207,26 +1181,6 @@ dialog::backdrop {
   overflow-y: auto;
 }
 
-.shortcut-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-small);
-}
-
-.shortcut-table th {
-  padding: 0 8px 8px 0;
-  color: var(--muted);
-  font-weight: 400;
-  font-size: var(--fs-small);
-  text-align: left;
-}
-
-.shortcut-table td {
-  padding: 10px 8px 10px 0;
-  border-top: var(--line) solid var(--rule);
-  vertical-align: top;
-}
-
 .results {
   display: grid;
   gap: 2px;
@@ -1366,13 +1320,6 @@ dialog::backdrop {
   margin: 0;
 }
 
-/* A brain per card: flat, a rule between, the whole card opens the brain. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
-  gap: var(--gap);
-}
-
 /* Figures in a row of tiles: a word above, the number below. */
 .tiles {
   display: grid;
@@ -1430,10 +1377,6 @@ dialog::backdrop {
   text-decoration: underline;
 }
 
-.home-tiles {
-  margin-bottom: var(--gap);
-}
-
 /* A tile whose number comes first in the words ("37 not in the wiki yet"): the figure, its words under it. */
 .tiles .tile {
   display: flex;
@@ -1456,78 +1399,6 @@ dialog::backdrop {
 .tiles > li > a.tile {
   height: 100%;
   padding: 16px 20px 18px;
-}
-
-.cards > li {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 16px 18px;
-  background: var(--surface);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-card);
-  min-width: 0;
-}
-
-.cards > li:hover {
-  border-color: var(--control-strong);
-}
-
-.cards > li:focus-within {
-  border-color: var(--text);
-}
-
-.cards > li.archived {
-  background: transparent;
-}
-
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 8px;
-  margin-bottom: 2px;
-}
-
-.card-head .name {
-  margin-right: auto;
-  color: var(--text);
-  font: 600 var(--fs-section) / var(--lh-section) var(--font-sans);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.card-head .name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-.card-head .name:focus-visible {
-  outline: none;
-}
-
-.cards .purpose {
-  color: var(--text);
-  font-size: var(--fs-small);
-  overflow-wrap: anywhere;
-}
-
-.cards .review {
-  color: var(--text);
-  font: 500 var(--fs-small) var(--font-sans);
-}
-
-/* Its own link over the card's (the whole card opens the brain; this opens its inbox), 24 px high. */
-.review-link {
-  position: relative;
-  z-index: 1;
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-  color: inherit;
 }
 
 .callout {
@@ -1896,44 +1767,6 @@ select:disabled {
   font-size: var(--fs-small);
 }
 
-.links-shown {
-  display: grid;
-  gap: 8px;
-  padding: 18px 20px;
-  border: var(--line) solid var(--positive);
-  border-radius: var(--radius-card);
-}
-
-.links-shown h2 {
-  font: 600 var(--fs-section) var(--font-sans);
-}
-
-.links-shown ul {
-  display: grid;
-}
-
-/* biome-ignore lint/style/noDescendingSpecificity: a different list from .list; the rules never meet */
-.links-shown li {
-  display: grid;
-  gap: 6px;
-  padding: 12px 0;
-  border-top: var(--line) solid var(--rule);
-}
-
-/* A one-time link, next to what made it. In a row it takes the whole width under the row. */
-.link-card {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.list > li > .link-card {
-  grid-column: 1 / -1;
-  padding: 12px 14px;
-  border: var(--line) solid var(--positive);
-  border-radius: var(--radius-card);
-}
-
 @media (max-width: 1023px) {
   .overview-grid,
   .people {
@@ -2003,43 +1836,6 @@ select:disabled {
 .filters .actions {
   /* Level with the field next to it (under its one-line label), whatever hint sits below that field. */
   margin: 32px 0 0;
-}
-
-/* The map reads like a newspaper: its types and areas flow into as many columns as the width holds. */
-/* One band per type across the whole width; inside it, its areas flow in as many columns as fit. */
-.map {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.map-type {
-  margin-bottom: var(--gap);
-}
-
-.type-title {
-  margin-bottom: 12px;
-  font: 600 var(--fs-section) / var(--lh-section) var(--font-sans);
-}
-
-/* An area is read as one column of pages, never cut between two columns. */
-.map-groups {
-  column-width: 340px;
-  column-gap: var(--gap);
-}
-
-.map-group {
-  break-inside: avoid;
-  margin-bottom: var(--gap);
-}
-
-.map-group .area {
-  margin: 0 0 6px;
-  font: 400 var(--fs-small) / var(--lh-small) var(--font-mono);
-  color: var(--muted);
-}
-
-.map-group > .button {
-  margin-top: 8px;
 }
 
 .crumbs {
@@ -3234,8 +3030,8 @@ label.op-head:hover {
 .graph-tools .tool {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   background: transparent;
   color: var(--text);
@@ -3295,6 +3091,8 @@ label.op-head:hover {
   position: sticky;
   top: 16px;
   display: grid;
+  /* What there is to say sits at the top: a short one does not stretch its rows down the panel. */
+  align-content: start;
   gap: 12px;
   min-width: 0;
   max-height: calc(100vh - 32px);
@@ -3717,7 +3515,7 @@ label.op-head:hover {
 
   .graph-center {
     top: auto;
-    bottom: 64px;
+    bottom: 72px;
     left: 16px;
     transform: none;
   }
@@ -3895,7 +3693,7 @@ label.op-head:hover {
 .graph-keys {
   position: absolute;
   left: 16px;
-  bottom: 64px;
+  bottom: 72px;
   z-index: 3;
   max-width: min(360px, calc(100% - 32px));
   margin: 0;
@@ -3922,11 +3720,11 @@ label.op-head:hover {
 
   /* The tools are two rows tall with the legend: Graph | List rises over them. */
   .graph-screen:has(.graph-mark) .graph-center {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 166px;
+    bottom: 174px;
   }
 
   .graph-mark {
@@ -4018,39 +3816,6 @@ label.op-head:hover {
   overflow-wrap: anywhere;
 }
 
-.activity {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 32px 40px;
-  align-items: start;
-}
-
-.act-feed {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.act-sessions {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.act-sessions .section-title {
-  display: flex;
-  gap: 8px;
-}
-
-/* The quiet sessions are a second list: they keep the space of a new section from the list above. */
-.act-sessions > section + section {
-  margin-top: 24px;
-}
-
-.act-sessions .count {
-  font: 500 var(--fs-small) var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-}
-
 .live-dot {
   display: inline-block;
   width: 8px;
@@ -4059,16 +3824,6 @@ label.op-head:hover {
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
-}
-
-.act-feed .section-head {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.act-feed .section-head .section-title {
-  margin: 0;
 }
 
 .live-state {
@@ -4106,55 +3861,12 @@ label.op-head:hover {
   margin-top: 12px;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: scoped to the activity feed; it never competes with the graph's filters */
-.act-feed .filters {
-  margin: 16px 0;
-}
-
 .act-line {
   overflow-wrap: anywhere;
 }
 
 .act-what {
   font-weight: 500;
-}
-
-.act-tag {
-  margin-right: 4px;
-}
-
-.health-all {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 8px 0 24px;
-}
-
-.health-maintenance {
-  margin: 0 0 16px;
-}
-
-.health-section {
-  padding: 20px 0;
-  border-top: 1px solid var(--rule);
-}
-
-.health-section .section-head .section-title {
-  margin-bottom: 4px;
-}
-
-.health-section > .muted {
-  margin-bottom: 8px;
-  font-size: var(--fs-small);
-}
-
-.health-item {
-  overflow-wrap: anywhere;
-}
-
-.health-actions {
-  margin-top: 8px;
 }
 
 /* Inside the search, a state is a short line in the list, not a band across the work area. */
@@ -4277,21 +3989,6 @@ dialog.search-dialog {
   gap: 8px;
 }
 
-@media (max-width: 1023px) {
-  .activity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-feed,
-  .act-sessions {
-    grid-column: 1;
-  }
-
-  .act-feed {
-    grid-row: 2;
-  }
-}
-
 @media (max-width: 767px) {
   .search-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -4333,37 +4030,6 @@ dialog.search-dialog {
 
 .act-count {
   margin-left: 6px;
-}
-
-.health-item {
-  display: grid;
-  gap: 2px;
-}
-
-.health-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-}
-
-.health-page {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* A page link here is a target of at least 24 px high, even when its long title wraps (WCAG 2.5.8). */
-.health-page-link {
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-}
-
-.health-compare {
-  justify-self: start;
 }
 
 .compare-pages {
@@ -4585,35 +4251,99 @@ dialog.search-dialog {
 
 /* ── Profile (PR24) ──────────────────────────────────────────────────── */
 
-.profile-grid {
+.profile {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 40px;
+  gap: 0;
+  min-width: 0;
+}
+
+/* Each thing of a tab in a panel, side by side while they fit sharing the width; one with a list takes
+   the whole row, and its list fills it. */
+.profile-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--gap);
   align-items: start;
 }
 
-.profile-main,
-.profile-side {
-  display: grid;
-  gap: 40px;
-  min-width: 0;
-}
-
-.profile-part {
+.profile-card {
   display: grid;
   gap: 12px;
+  align-content: start;
   min-width: 0;
+  padding: var(--space-5);
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.profile-card[data-wide="true"] {
+  grid-column: 1 / -1;
+}
+
+/* The two lists of the agents beside each other where both have room. */
+@media (min-width: 1900px) {
+  .profile-cards:has(> [data-wide="true"] ~ [data-wide="true"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-cards:has(> [data-wide="true"] ~ [data-wide="true"])
+    > [data-wide="true"]:not([data-apart="true"]) {
+    grid-column: auto;
+  }
+}
+
+/* What is short goes at the side of the password, not under it. */
+@media (min-width: 1100px) {
+  .profile-card[data-tall="true"] {
+    grid-row: span 2;
+  }
+}
+
+.profile-card[data-apart="true"] {
+  margin-top: var(--gap);
+}
+
+.profile-card .form {
+  gap: 12px;
+  max-width: 640px;
+}
+
+/* An agent is what it is called, what it reaches and the button that stops it, together. */
+.list.agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 12px;
+  border: 0;
+}
+
+.list.agent-cards > li,
+.list.agent-cards > li:last-child {
+  align-items: start;
+  align-content: start;
+  padding: 16px;
+  border: var(--line) solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.list.notice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 0 var(--gap);
+}
+
+.no-agents {
+  display: grid;
+  gap: 8px;
+  max-width: 68ch;
+}
+
+.own-name {
+  width: 100%;
 }
 
 .flush {
   margin-bottom: 0;
-}
-
-.profile-sub {
-  display: grid;
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
 }
 
 .token-form {
@@ -4643,12 +4373,6 @@ dialog.search-dialog {
   font: 500 16px / 1.5 var(--font-mono);
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 1023px) {
-  .profile-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 479px) {
@@ -5034,6 +4758,40 @@ dialog.search-dialog {
   list-style: disc;
 }
 
+/* An email nobody confirmed yet: what it means and what to do, calm, where the email is. */
+.unconfirmed {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--raised);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+
+/* What a change brings, read before it is made. */
+.what-happens {
+  display: grid;
+  gap: 8px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* An email or an address in a sentence: long ones break, nothing is cut on a phone. */
+.breaks {
+  overflow-wrap: anywhere;
+}
+
+.breaks.said {
+  font-size: var(--fs-body);
+}
+
+.breaks.alert .actions {
+  margin-top: 8px;
+}
+
 .theirs-values {
   display: grid;
   gap: 2px;
@@ -5330,16 +5088,16 @@ input[type="file"]:focus-visible {
    where) at the right edge; a person's actions at the right of their row. The wiki's map draws each type
    as a card in its column. */
 @media (min-width: 1100px) {
-  .list > li:not(.with-actions):has(> .meta:last-child) {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 40px;
   }
 
-  .list > li:not(.with-actions):has(> .meta:last-child) > * {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) > * {
     grid-column: 1;
   }
 
-  .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
     grid-column: 2;
     grid-row: 1 / span 2;
     align-self: start;
@@ -5355,24 +5113,6 @@ input[type="file"]:focus-visible {
   .list > li.with-actions > div.admin-actions {
     justify-content: flex-end;
     max-width: 640px;
-  }
-
-  .map-type {
-    padding: 16px 20px 4px;
-    background: var(--surface);
-    border-radius: var(--r-card);
-  }
-
-  /* The sessions of Activity sit in a narrow column: what it is above, its facts below. */
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
-    grid-column: 1;
-    grid-row: auto;
-    max-width: none;
-    text-align: left;
   }
 }
 
@@ -5422,14 +5162,6 @@ input[type="file"]:focus-visible {
   background: transparent;
   border: 0;
   border-radius: 0;
-}
-
-.card-head .name::after {
-  border-radius: var(--radius-card);
-}
-
-.map-type.card {
-  margin-bottom: var(--gap);
 }
 
 .page-main.card > .sec-head + * {
@@ -5503,21 +5235,6 @@ input[type="file"]:focus-visible {
 
 .graph-left {
   top: 60px;
-}
-
-/* The map's bands: a type's panel never reaches into the one beside it (its corners sit on its border,
-   not outside it), and a page's address goes under its title, the monospaced address being too wide to sit
-   beside it. */
-@media (min-width: 1100px) {
-  .map .map-pages > li:not(.with-actions):has(> .meta:last-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .map .map-pages > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
-    grid-column: 1;
-    grid-row: auto;
-    text-align: left;
-  }
 }
 
 /* ── The graph's communities and its tooltip (v0.5.0) ─────────────────────
@@ -5605,6 +5322,13 @@ input[type="file"]:focus-visible {
 .com-dot-lone {
   background: var(--graph-lone);
 }
+
+/* In the cloud the small communities and the pages without links share one quiet colour. */
+.graph-screen.deep .com-dot,
+.graph-screen.deep .com-dot-lone {
+  background: var(--graph-quiet);
+}
+
 .com-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5628,9 +5352,126 @@ input[type="file"]:focus-visible {
 @media (max-width: 1099px) {
   .graph-communities {
     top: auto;
-    bottom: 124px;
+    bottom: 132px;
     width: min(260px, calc(100% - 32px));
     max-height: 45%;
+  }
+}
+
+/* ── The cloud (spec rsc-brain-graph-3d) ──────────────────────────────────
+   The space it floats in is painted with it (spheres.ts): this is what shows until then. */
+.graph-screen .graph-box.deep {
+  background: var(--graph-space);
+}
+
+.graph-box.deep .graph-canvas[data-turning] {
+  cursor: grabbing;
+}
+
+/* 3D | Flat, first of the tools over the picture. */
+.graph-tools .graph-depth {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.graph-tools .graph-depth .button {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: var(--fs-body);
+}
+
+/* How many nodes are drawn: a slider and its number. */
+.graph-amount {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  font-size: var(--fs-body);
+}
+
+.graph-amount label {
+  font-weight: 500;
+  /* In a narrow panel it goes on two lines, never letter by letter. */
+  overflow-wrap: normal;
+}
+
+.graph-amount input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.amount-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.amount-number input[type="number"] {
+  width: 76px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  appearance: textfield;
+}
+
+.amount-number input[type="number"]::-webkit-inner-spin-button,
+.amount-number input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.amount-said {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
+.amount-said:empty {
+  display: none;
+}
+
+/* A phone, or a small window whose inspector may be open: the slider takes a line of its own. */
+@media (max-width: 1299px) {
+  .graph-amount {
+    grid-template-columns: 1fr auto;
+  }
+
+  .graph-amount input[type="range"] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Why it is drawn by groups: the line above already says how many pages in how many groups, and the picture needs
+     the room. */
+  .graph-over .graph-note.why {
+    display: none;
+  }
+
+  /* All the tools on one line, at 320 px too. */
+  .graph-screen .graph-tools {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  .graph-screen .graph-tools .tool {
+    width: 36px;
+  }
+
+  .graph-tools .graph-depth .button {
+    padding: 0 8px;
   }
 }
 
@@ -5783,11 +5624,11 @@ input[type="file"]:focus-visible {
   }
 
   .graph-screen .graph-communities {
-    bottom: 64px;
+    bottom: 72px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen .graph-box:has(.graph-canvas:focus-visible)::after {
@@ -5799,42 +5640,46 @@ input[type="file"]:focus-visible {
    The system draws an empty one as a grey fill with a faint edge. In dark they are drawn here: the sheet's
    own fill, an edge at 3:1 or more, and the accent when on. Light and high contrast keep the system's. The size
    is the lowest-priority rule (a screen that sets its own, 18px or 16px, keeps it). */
-:where(:root[data-theme="dark"]) :where(input[type="checkbox"], input[type="radio"]) {
+:where(:root:is([data-theme="dark"], [data-theme="contrast-dark"]))
+  :where(input[type="checkbox"], input[type="radio"]) {
   width: 16px;
   height: 16px;
 }
 
-:root[data-theme="dark"] :where(input[type="checkbox"], input[type="radio"]) {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"])
+  :where(input[type="checkbox"], input[type="radio"]) {
   appearance: none;
   flex: none;
   background: var(--surface);
   border: var(--line) solid var(--control-strong);
 }
 
-:root[data-theme="dark"] input[type="checkbox"]:not(.switch) {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) input[type="checkbox"]:not(.switch) {
   border-radius: 4px;
 }
 
-:root[data-theme="dark"] input[type="radio"] {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) input[type="radio"] {
   border-radius: 50%;
 }
 
-:root[data-theme="dark"] :where(input[type="checkbox"], input[type="radio"]):checked {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"])
+  :where(input[type="checkbox"], input[type="radio"]):checked {
   background-color: var(--accent);
   border-color: var(--accent);
 }
 
-:root[data-theme="dark"] input[type="checkbox"]:not(.switch):checked {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) input[type="checkbox"]:not(.switch):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f1011' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: center;
   background-repeat: no-repeat;
 }
 
-:root[data-theme="dark"] input[type="radio"]:checked {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) input[type="radio"]:checked {
   box-shadow: inset 0 0 0 3px var(--surface);
 }
 
-:root[data-theme="dark"] :where(input[type="checkbox"], input[type="radio"]):disabled {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"])
+  :where(input[type="checkbox"], input[type="radio"]):disabled {
   opacity: 0.5;
 }
 
@@ -5973,10 +5818,9 @@ input[type="file"]:focus-visible {
   margin-top: var(--gap);
 }
 
-.memory-caption {
-  padding: 0 0 8px;
-  font-weight: 600;
-  text-align: left;
+/* A sentence before a list keeps off its first line. */
+.memory-section p + .list {
+  margin-top: var(--space-3);
 }
 
 /* «New page» (F25): at the end of the wiki's title row; the form is the width of the other forms. */
@@ -6017,4 +5861,25 @@ input[type="file"]:focus-visible {
   margin: 0;
   color: var(--text);
   line-height: 1.5;
+}
+
+/* ── More contrast ────────────────────────────────────────────────────────
+   What cannot be used now says so with a broken edge: paled, its words would not reach 7:1. */
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"])
+  :is(.button, .role-picker button, .right-switch)[aria-disabled="true"],
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .button[aria-busy="true"],
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) :is(select, input):disabled {
+  opacity: 1;
+  border-style: dashed;
+}
+
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"])
+  .button.primary:is([aria-disabled="true"], [aria-busy="true"]) {
+  background: var(--surface);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .board[data-stale] {
+  opacity: 1;
 }

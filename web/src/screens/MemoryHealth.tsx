@@ -1,20 +1,21 @@
 // Memory use (spec learning-memory E, plan §11.4.3; T029; usability T2). Who: the curators of a brain. Job: see whether what the
 // brain shows its agents gets used, what misled them and what needs a look, and act on it. Done when: the curator has
 // read the figures and, for each item that misled, opened where it is corrected, edited or forgotten. List first: the
-// key figures, then the lists, then the weekly series as a chart with its table, then the cuts as tables. Figures of
-// later versions say so instead of showing a number. The same answer as the API (CA-E2).
+// key figures, then the lists, then the weekly series as a chart with its table, then the cuts as tables. The Sleep
+// comes before all, and asks for its own answer (sleep/Panel.tsx). The same answer as the API (CA-E2).
 import { useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { clip } from '../lib/clip.ts'
+import { type Candidates, notAllOf, usefulness } from '../lib/memory.ts'
 import { online } from '../session.ts'
 import { T } from '../text.ts'
 import { Dash } from '../ui/Dash.tsx'
 import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../ui/states.tsx'
-import { reviewHref } from './review/data.ts'
+import { SleepPanel } from './sleep/Panel.tsx'
 import { HealthNav, useBrain } from './wiki/common.tsx'
 
 type Cut = { key: string; used: number; shown: number; rate: number | null }
@@ -27,20 +28,22 @@ type Week = {
   undeclared: number
   facts: number
 }
+type Rated = {
+  kind: 'entry' | 'page'
+  id: string
+  title: string
+  for: string
+  against: string
+  address?: string
+}
 export type MemoryHealth = {
   window: { from: string; to: string; weeks: number }
   usage: { rate: number | null; used: number; shown: number; byType: Cut[]; byVia: Cut[]; byOrigin: Cut[] }
   sessions: { declared: number; undeclared: number }
   weeks: Week[]
   moved: { entries: number; pages: number }
-  mostUsed: {
-    kind: 'entry' | 'page'
-    id: string
-    title: string
-    for: string
-    against: string
-    address?: string
-  }[]
+  mostUsed: Rated[]
+  mostUseful: (Rated & { usefulness: number })[]
   misleading: {
     kind: 'entry' | 'page'
     id: string
@@ -53,10 +56,7 @@ export type MemoryHealth = {
     state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
-  awaitingReview: number
-  candidates: null
-  sleep: null
-  availableFrom: { candidates: string; sleep: string }
+  candidates: Candidates
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -214,6 +214,7 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
       </div>
       <p class="lead">{m.lead}</p>
       <HealthNav brain={brain} at="memory" />
+      <SleepPanel slug={slug} archived={brain.status === 'archived'} />
       <div class="memory-controls">
         <label class="field-inline">
           <span>{m.weeks}</span>{' '}
@@ -239,46 +240,18 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
           <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
         ) : null
       ) : state === 'empty' && data ? (
-        <>
-          <Empty title={m.emptyTitle}>
-            <p>{m.emptyLead}</p>
-            <p>
-              <a class="button secondary" href="/connect">
-                {m.connect}
-              </a>
-            </p>
-          </Empty>
-          <Later />
-        </>
+        <Empty title={m.emptyTitle}>
+          <p>{m.emptyLead}</p>
+          <p>
+            <a class="button secondary" href="/connect">
+              {m.connect}
+            </a>
+          </p>
+        </Empty>
       ) : data ? (
         <Ready slug={slug} data={data} />
       ) : null}
     </>
-  )
-}
-
-function Later() {
-  const m = T.memory
-  return (
-    <section class="memory-section" aria-labelledby="memory-later">
-      <SectionHead id="memory-later" title={m.later} />
-      <ul class="tiles memory-later">
-        {(
-          [
-            [m.candidates, m.candidatesAbout],
-            [m.sleep, m.sleepAbout],
-          ] as const
-        ).map(([label, about]) => (
-          <li key={label}>
-            <span class="tile">
-              <span class="tile-label">{label}</span>
-              <span class="small">{about}</span>
-              <span class="muted small">{m.arrives}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
 
@@ -298,6 +271,7 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
   const t = trend(data.weeks)
   const sessions = `/b/${encodeURIComponent(slug)}/journal`
   const back = `from=memory`
+  const more = notAllOf(data.candidates)
   return (
     <>
       {data.silence.alert ? (
@@ -344,12 +318,6 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               <span class="tile-label">{m.moved}</span>
               <span class="muted small">{m.movedOf(data.moved.entries, data.moved.pages)}</span>
             </span>
-          </li>
-          <li>
-            <a class="tile" href={reviewHref(slug)}>
-              <strong class="tile-n">{data.awaitingReview}</strong>
-              <span class="tile-label">{m.waiting(data.awaitingReview)}</span>
-            </a>
           </li>
         </ul>
       </section>
@@ -406,6 +374,64 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               )
             })}
           </ul>
+        )}
+      </section>
+
+      <section class="memory-section" aria-labelledby="memory-candidates">
+        <SectionHead
+          id="memory-candidates"
+          title={m.candidates}
+          about={m.candidatesAbout}
+          meta={String(data.candidates.count)}
+        />
+        {data.candidates.items.length === 0 ? (
+          <p class="muted">{m.noCandidates}</p>
+        ) : (
+          <>
+            <p>{m.candidatesHow}</p>
+            {more ? <p class="muted">{more}</p> : null}
+            <ol class="list">
+              {data.candidates.items.map((x) => (
+                <li key={x.id}>
+                  <p class="list-title">
+                    <a href={entryHref(slug, x.id)} {...clip(x.title)}>
+                      {x.title}
+                    </a>
+                  </p>
+                  <p class="meta">
+                    {x.type} · {usefulness(x.usefulness)} · {m.usedIn(x.sessions)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+
+      <section class="memory-section" aria-labelledby="memory-useful">
+        <SectionHead
+          id="memory-useful"
+          title={m.mostUseful}
+          about={m.mostUsefulAbout}
+          meta={String(data.mostUseful.length)}
+        />
+        {data.mostUseful.length === 0 ? (
+          <p class="muted">{m.noMostUseful}</p>
+        ) : (
+          <ol class="list">
+            {data.mostUseful.map((x) => (
+              <li key={x.id}>
+                <p class="list-title">
+                  <a href={itemHref(slug, x)} {...clip(x.title)}>
+                    {x.title}
+                  </a>
+                </p>
+                <p class="meta">
+                  {usefulness(x.usefulness)} · <a href={`${itemHref(slug, x)}#evidence`}>{m.howRated}</a>
+                </p>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
 
@@ -516,8 +542,6 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
           />
         </div>
       </section>
-
-      <Later />
     </>
   )
 }

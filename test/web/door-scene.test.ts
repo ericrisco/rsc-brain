@@ -406,6 +406,9 @@ describe('the colours', () => {
     assert.equal(p.look, 'dark')
     assert.deepEqual(p.accent, rgb('#5fb3c7'))
     assert.equal(palette(undefined, () => '#000').look, 'light')
+    // More contrast is drawn as line on ground, on a light one and on a dark one.
+    for (const mode of ['contrast', 'contrast-dark'])
+      assert.equal(palette(mode, () => '#000').look, 'contrast')
   })
 })
 

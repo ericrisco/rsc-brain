@@ -7,7 +7,9 @@
 // it) nothing applies, the new version shows and the person's choices and comment stay. Another
 // curator's decision arrives from the live feed («approved by Eva just now») and the view turns read-only.
 // One column at every width; `a` approves and `r` returns (never while typing).
+import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { draft } from '../../api/draft.ts'
 import { useFresh } from '../../api/fresh.ts'
@@ -18,7 +20,6 @@ import { inSight } from '../../lib/invisible.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   approveBody,
-  approveKeyHold,
   blockers,
   type Choices,
   type Correction,
@@ -40,6 +41,7 @@ import {
   type ReviewOp,
   togetherWhy,
 } from '../../lib/proposals.ts'
+import { queueOf } from '../../lib/queue.ts'
 import { focusOnArrival } from '../../lib/screen.ts'
 import { sourceKey, wordDiff } from '../../lib/wiki.ts'
 import { useLive } from '../../live/follow.ts'
@@ -50,6 +52,8 @@ import { Dash } from '../../ui/Dash.tsx'
 import { Field } from '../../ui/Field.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
+import { brainResource } from '../Brain.tsx'
+import { Onward, QueueBar } from '../queue/Onward.tsx'
 import { Unseen } from '../review/Unseen.tsx'
 import { blockedNow, logHref, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
 import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
@@ -422,7 +426,6 @@ function Card({
         <label class="op-head">
           <input
             type="checkbox"
-            data-letter-keys=""
             aria-label={w.choose(n)}
             checked={choices.selected.includes(o.index)}
             onChange={(e) => onChoose((e.currentTarget as HTMLInputElement).checked)}
@@ -590,7 +593,18 @@ function Card({
 }
 
 // What a decision did, with a link to each page it changed, and the way on to the next one waiting.
-function Result({ slug, d, next }: { slug: string; d: Decision; next: string | null }) {
+// `onward`: opened from the list of all the brains, the next one is of that list.
+function Result({
+  slug,
+  d,
+  next,
+  onward,
+}: {
+  slug: string
+  d: Decision
+  next: string | null
+  onward: ComponentChildren
+}) {
   const w = T.proposals
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => focusOnArrival(ref.current), [d])
@@ -613,7 +627,9 @@ function Result({ slug, d, next }: { slug: string; d: Decision; next: string | n
         ) : (
           <p class="muted">{w.noPages}</p>
         )}
-        {next ? (
+        {onward ? (
+          onward
+        ) : next ? (
           <p class="next-link">
             <a href={proposalHref(slug, next)}>{w.nextPending}</a>
           </p>
@@ -645,12 +661,10 @@ function NotSent({ comment }: { comment: string }) {
   return <p class="muted not-sent">{T.proposals.notSent(comment.trim())}</p>
 }
 
-// A shortcut held back (`a` with a choice or a comment) says why where the person is: the keyboard
-// handler names it in an event on the button it moved to.
-export const HOLD_EVENT = 'rscb-shortcut-hold'
-
 export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   const { brain, gate } = useBrain(slug)
+  // Opened from the list of what waits in all the brains: its filter, to go on and to go back.
+  const queue = queueOf(useLocation().query)
   const r = reviewResource(slug, id)
   useFresh(r)
   // Only the proposal on screen stays in the cache: a change in the wiki reloads it, and none other.
@@ -671,11 +685,6 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
     const n = decidedNotice(e, id, account)
     if (n) setNotice(n.text)
   })
-  useEffect(() => {
-    const hold = (e: Event) => setNote(String((e as CustomEvent).detail ?? ''))
-    document.addEventListener(HOLD_EVENT, hold)
-    return () => document.removeEventListener(HOLD_EVENT, hold)
-  }, [])
   const review = r.data.value
   // A new version (it changed meanwhile): what still applies of the person's choices stays, worked out
   // from the choices as they are now (an older render's would undo what was typed since).
@@ -695,13 +704,24 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       setFocusOp(null)
     }
   }, [review, focusOp])
-  if (!brain) return gate
   const w = T.proposals
-  if (!review) {
-    return r.error.value ? (
+  if (!brain || !review) {
+    const failed = brain ? r.error.value : brainResource(slug).error.value
+    const shown = !brain ? (
+      gate
+    ) : r.error.value ? (
       <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
     ) : (
       <Skeleton rows={5} />
+    )
+    if (!queue) return shown
+    // It is no longer there, or no longer mine to see: the list goes on without it.
+    return (
+      <div class="proposal-view">
+        <QueueBar id={id} f={queue} skip={false} />
+        {shown}
+        {failed ? <Onward id={id} f={queue} /> : null}
+      </div>
     )
   }
   const p = review.proposal
@@ -771,22 +791,13 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       setBusy(null)
     }
   }
-  // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is. `a`
-  // presses it only with nothing chosen and nothing written; otherwise the keyboard goes where the person
-  // meant to go (the chosen ones' button, or the comment), so a second key (Enter) cannot approve it all.
+  // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is.
   const stuck = busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)
-  // With nothing chosen nor written it goes to the button all the same: one key alone approves nothing.
-  const kept = approveKeyHold(choices)
-  const hold = kept ?? (stuck ? null : w.holdEnter)
   const approveAll = (
     <p class="decide-row">
       <Button
         kind={chose ? 'secondary' : 'primary'}
         id="approve-all"
-        data-shortcut="approve"
-        data-hold={hold ?? undefined}
-        data-hold-to={!kept ? 'approve-all' : chose && several ? 'approve-some' : 'proposal-comment'}
-        aria-keyshortcuts="a"
         pending={busy === 'all'}
         pendingLabel={w.approving}
         blocked={stuck}
@@ -805,13 +816,19 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       : p.status === 'withdrawn'
         ? w.withdrawnMeanwhile
         : (decidedMsg ?? w.decidedAlready(w.statuses[p.status] ?? p.status, '—', '—'))
-  const decided = decidedMeanwhile && decidedLine
+  // The feed may have said it already.
+  const decided = decidedMeanwhile && !(queue && notice) && decidedLine
+  const onward = queue ? <Onward id={id} f={queue} /> : null
 
   return (
     <div class="proposal-view">
-      <p class="back-link">
-        <a href={backHref}>{w.back}</a>
-      </p>
+      {queue ? (
+        <QueueBar id={id} f={queue} skip={waits && !notice && !result} mine={review.canDecide} />
+      ) : (
+        <p class="back-link">
+          <a href={backHref}>{w.back}</a>
+        </p>
+      )}
       <WikiHead title={inSight(p.title)}>
         <span class={`tag${PROPOSAL_TONE[p.status] ?? ''}`}>{w.statusWord[p.status] ?? p.status}</span>
         {p.old && p.status === 'pending' ? (
@@ -828,6 +845,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
           <span class="kind">{T.kind.warning}</span>
           <span>{notice}</span>
           <NotSent comment={choices.comment} />
+          {onward}
         </div>
       ) : null}
       {decided ? (
@@ -838,16 +856,26 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
             {w.seeLog} <a href={logHref(slug)}>{w.brainLog}</a>.
           </span>
           <NotSent comment={choices.comment} />
+          {onward}
         </div>
       ) : null}
-      {result ? <Result slug={slug} d={result} next={waiting[0]?.id ?? null} /> : null}
+      {queue && !waits && !result && !notice && !decided ? (
+        <div class="alert warn" role="status">
+          <span class="kind">{T.kind.warning}</span>
+          <span>
+            {p.decidedByName ? <DecidedLine p={p} /> : (w.statuses[p.status] ?? p.status)}. {T.queue.already}
+          </span>
+          {onward}
+        </div>
+      ) : null}
+      {result ? <Result slug={slug} d={result} next={waiting[0]?.id ?? null} onward={onward} /> : null}
       {said ? (
         <p class="alert warn" role="status">
           <span class="kind">{T.kind.warning}</span>
           <span>{said}</span>
         </p>
       ) : null}
-      {p.decidedByName && !result && !decided ? (
+      {p.decidedByName && !result && !decided && !(queue && !notice) ? (
         <p class="meta decided-line">
           <DecidedLine p={p} />
         </p>
@@ -985,7 +1013,6 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
                   <Button
                     id="approve-some"
                     kind={chose ? 'primary' : 'secondary'}
-                    data-shortcut="approve-some"
                     data-needs={b.someNeedsComment ? 'proposal-comment' : undefined}
                     pending={busy === 'some'}
                     pendingLabel={w.approving}
@@ -1000,9 +1027,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
               <p class="decide-row">
                 <Button
                   kind="secondary"
-                  data-shortcut="return"
                   data-needs={b.backNeedsComment ? 'proposal-comment' : undefined}
-                  aria-keyshortcuts="r"
                   pending={busy === 'back'}
                   pendingLabel={w.returning}
                   blocked={busy && busy !== 'back' ? blockedNow(true) : (blockedNow(false) ?? b.back)}

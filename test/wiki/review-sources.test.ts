@@ -45,7 +45,7 @@ describe('a proposal review names its source entries', { skip: skipPg }, () => {
     )
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     ana = await w.person('Ana')
     factory = await w.service('RSC Factory')

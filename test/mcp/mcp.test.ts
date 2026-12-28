@@ -69,7 +69,7 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
   }
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'alpha', purpose: 'The channel.' })
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'beta' })
@@ -550,11 +550,11 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     assert.equal(unknownTool.body.error?.code, -32602)
   })
 
-  it('the two guides are offered as prompts', async () => {
+  it('the three guides are offered as prompts', async () => {
     const list = (await mcp(eric.key, 'prompts/list')).body.result as { prompts: Array<{ name: string }> }
     assert.deepEqual(
       list.prompts.map((p) => p.name),
-      ['compile_brain', 'close_session'],
+      ['compile_brain', 'sleep_brain', 'close_session'],
     )
     const got = (
       await mcp(eric.key, 'prompts/get', { name: 'close_session', arguments: { session: 'ses_x' } })

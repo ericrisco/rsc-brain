@@ -2,10 +2,12 @@
 // the compile pack; send, read, list and withdraw proposals. Deciding is in the web only.
 import { invalid } from '../../core/errors.ts'
 import { limitOf } from '../../domain/listing.ts'
-import { pageOrigin, track, trackPageRead } from '../../domain/trail.ts'
+import { originOf, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
-import { wikiGraph } from '../../domain/wiki/graph.ts'
-import { wikiHealth } from '../../domain/wiki/health.ts'
+import { GRAPH_MOST, wikiGraph } from '../../domain/wiki/graph.ts'
+import { cleanupDone, HEALTH_LIMIT_MAX, wikiHealth } from '../../domain/wiki/health.ts'
+import { setFine } from '../../domain/wiki/health-ok.ts'
+import { HEALTH_KINDS } from '../../domain/wiki/health-todo.ts'
 import {
   getPage,
   historyOf,
@@ -26,14 +28,22 @@ import {
   withdrawProposal,
 } from '../../domain/wiki/proposals.ts'
 import { readPages, SYNC, wikiIndex } from '../../domain/wiki/sync.ts'
+import {
+  followsQueue,
+  QUEUE_REASONS,
+  type QueueReason,
+  waitingFor,
+  waitingMark,
+} from '../../domain/wiki/waiting.ts'
 import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
 import { chunkedReply } from '../chunked-reply.ts'
-import { bool, compact, obj, oneOf, reqStr, str } from '../input.ts'
+import { bool, compact, flag, int, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
+import { whileKeyLasts } from '../state-feed.ts'
 import { inTurn } from '../turns.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
@@ -48,22 +58,39 @@ function whole(v: string | null, name: string, min: number, max: number): number
   return n
 }
 
-// "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
-function unreviewedOf(v: string | null): true | 'nobody' | undefined {
-  if (v === null) return undefined
-  if (v !== '1' && v !== 'nobody')
-    throw invalid(
-      '"unreviewed" is "1", "nobody" or left out.',
-      'Send unreviewed=1 for the pages no person has seen, or "nobody" for those no agent has reviewed either.',
-    )
-  return v === '1' ? true : v
+// The list of the health to go on in.
+function healthList(v: string | null) {
+  if (v === null || v === '') return undefined
+  const known = [...HEALTH_KINDS, 'marked' as const].find((k) => k === v)
+  if (!known) throw invalid(`"kind" is one of: ${HEALTH_KINDS.join(', ')}, marked.`, 'Fix "kind".')
+  return known
 }
 
+// The problems to mark: [{"address": "…", "other"?: "…"}].
+function okItems(v: unknown): { address: string; other?: string | undefined }[] | undefined {
+  if (v === undefined || v === null) return undefined
+  if (!Array.isArray(v)) throw invalid('"items" must be a list.', 'Send "items" as [{"address": "…"}].')
+  return v.map((x) => {
+    const o = obj(x)
+    const other = str(o, 'other', { max: 200 })
+    return { address: reqStr(o, 'address', 200), ...(other === undefined ? {} : { other }) }
+  })
+}
+
+// "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
 function looseOf(v: string | null): true | undefined {
   if (v === null) return undefined
   if (v !== '1')
     throw invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
   return true
+}
+// Of a list, also "loose=all": the pages that are in no area.
+const looseIn = (v: string | null): true | 'all' | undefined => {
+  if (v === null || v === '1' || v === 'all') return v === 'all' ? v : looseOf(v)
+  throw invalid(
+    '"loose" is "1", "all" or left out.',
+    'Send loose=1 for the pages gathered at a level, loose=all for those in no area.',
+  )
 }
 
 export const wikiRoutes: Route[] = [
@@ -71,13 +98,20 @@ export const wikiRoutes: Route[] = [
     const status = q(r.query.get('status'))
     if (status !== undefined && status !== 'all')
       throw invalid('"status" is "all", or left out for current pages only.', 'Fix "status".')
-    // The web asks for a big wiki by its areas; without «areas» every page comes, as always.
-    if (r.query.get('areas') === '1') {
-      const areas = await wikiAreas(ctxOf(r), r.params.slug as string)
+    // By areas: a big wiki alone (1), or any wiki, its largest areas (top) or every one (all). Without «areas» every page
+    // comes, as always.
+    const by = r.query.get('areas')
+    if (by === '1' || by === 'top' || by === 'all') {
+      const areas = await inTurn(r, () =>
+        wikiAreas(ctxOf(r), r.params.slug as string, {
+          ...(by === '1' ? {} : { show: by }),
+          tz: q(r.query.get('tz')),
+        }),
+      )
       // Thousands of areas do not fit in one answer either: they come in parts, as the whole map does.
       if (areas) return { body: chunkedReply('map', areas, r.query, r.viaMcp === true), compress: true }
     }
-    const map = await wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' })
+    const map = await inTurn(r, () => wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' }))
     return { body: chunkedReply('map', map, r.query, r.viaMcp === true), compress: true }
   }),
   route('GET /v1/brains/:slug/wiki/decisions', async (r) => ({
@@ -96,52 +130,65 @@ export const wikiRoutes: Route[] = [
     ),
   })),
   // The pages by pages, filtered and sorted (plan §3.5 G9): the list beside the graph.
-  route('GET /v1/brains/:slug/wiki/pages', async (r) => ({
-    body: await listPages(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        q: q(r.query.get('q')),
-        prefix: q(r.query.get('prefix')),
-        loose: looseOf(r.query.get('loose')),
-        unreviewed: unreviewedOf(r.query.get('unreviewed')),
-        type: q(r.query.get('type')),
-        status: q(r.query.get('status')),
-        tag: q(r.query.get('tag')),
-        linkKind: q(r.query.get('linkKind')),
-        sort: q(r.query.get('sort')),
-        cursor: q(r.query.get('cursor')),
-        limit: limitOf(r.query.get('limit')),
-      }),
-    ),
-  })),
+  route('GET /v1/brains/:slug/wiki/pages', async (r) => {
+    if (r.query.has('unreviewed'))
+      throw invalid(
+        '"unreviewed" is no longer a filter: what comes in with a valid key is accepted, and no page waits for a review.',
+        'Leave "unreviewed" out. What waits for a person is in GET /v1/brains/{slug}/proposals.',
+      )
+    const body = await inTurn(r, () =>
+      listPages(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          q: q(r.query.get('q')),
+          words: r.query.get('words') === '1' || undefined,
+          facets: r.query.get('facets') === '1' || undefined,
+          prefix: q(r.query.get('prefix')),
+          loose: looseIn(r.query.get('loose')),
+          type: q(r.query.get('type')),
+          status: q(r.query.get('status')),
+          tag: q(r.query.get('tag')),
+          linkKind: q(r.query.get('linkKind')),
+          sort: q(r.query.get('sort')),
+          cursor: q(r.query.get('cursor')),
+          limit: limitOf(r.query.get('limit')),
+        }),
+      ),
+    )
+    return { body }
+  }),
   // The same list for an agent that lists or counts (the MCP tool brain_pages): short rows.
   route('GET /v1/brains/:slug/wiki/list', async (r) => ({
-    body: await listShort(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        q: q(r.query.get('q')),
-        prefix: q(r.query.get('prefix')),
-        type: q(r.query.get('type')),
-        status: q(r.query.get('status')),
-        tag: q(r.query.get('tag')),
-        sort: q(r.query.get('sort')),
-        cursor: q(r.query.get('cursor')),
-        limit: limitOf(r.query.get('limit')),
-      }),
+    body: await inTurn(r, () =>
+      listShort(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          q: q(r.query.get('q')),
+          prefix: q(r.query.get('prefix')),
+          type: q(r.query.get('type')),
+          status: q(r.query.get('status')),
+          tag: q(r.query.get('tag')),
+          sort: q(r.query.get('sort')),
+          cursor: q(r.query.get('cursor')),
+          limit: limitOf(r.query.get('limit')),
+        }),
+      ),
     ),
   })),
   // Keeping a copy up to date: what changed, in one short answer, and many pages at once.
   route('GET /v1/brains/:slug/wiki/index', async (r) => ({
-    body: await wikiIndex(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        stamp: q(r.query.get('stamp')),
-        cursor: q(r.query.get('cursor')),
-        limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
-      }),
+    body: await inTurn(r, () =>
+      wikiIndex(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          stamp: q(r.query.get('stamp')),
+          cursor: q(r.query.get('cursor')),
+          limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
+        }),
+      ),
     ),
     compress: true,
   })),
@@ -156,32 +203,76 @@ export const wikiRoutes: Route[] = [
   route('GET /v1/brains/:slug/wiki/graph', async (r) => {
     // The graph takes the list's filters only; anything else (a sort, a cursor) is a mistake worth saying.
     for (const k of r.query.keys())
-      if (!['prefix', 'loose', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
+      if (!['prefix', 'loose', 'most', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
         throw invalid(
           `"${k}" is not a parameter of the graph.`,
-          'Use prefix, loose, q, type, status, tag or linkKind.',
+          'Use prefix, loose, most, q, type, status, tag or linkKind.',
         )
     const loose = looseOf(r.query.get('loose'))
     return {
-      body: await wikiGraph(
-        ctxOf(r),
-        r.params.slug as string,
-        compact({
-          prefix: q(r.query.get('prefix')),
-          loose,
-          q: q(r.query.get('q')),
-          type: q(r.query.get('type')),
-          status: q(r.query.get('status')),
-          tag: q(r.query.get('tag')),
-          linkKind: q(r.query.get('linkKind')),
-          maxChars: MAX_REPLY_CHARS,
-        }),
+      body: await inTurn(r, () =>
+        wikiGraph(
+          ctxOf(r),
+          r.params.slug as string,
+          compact({
+            prefix: q(r.query.get('prefix')),
+            loose,
+            most: whole(r.query.get('most'), 'most', 1, GRAPH_MOST),
+            q: q(r.query.get('q')),
+            type: q(r.query.get('type')),
+            status: q(r.query.get('status')),
+            tag: q(r.query.get('tag')),
+            linkKind: q(r.query.get('linkKind')),
+            maxChars: MAX_REPLY_CHARS,
+          }),
+        ),
       ),
       compress: true,
     }
   }),
   route('GET /v1/brains/:slug/wiki/health', async (r) => ({
-    body: await wikiHealth(ctxOf(r), r.params.slug as string),
+    body: await inTurn(r, () =>
+      wikiHealth(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          limit: whole(r.query.get('limit'), 'limit', 1, HEALTH_LIMIT_MAX),
+          offset: whole(r.query.get('offset'), 'offset', 0, 1_000_000),
+          kind: healthList(r.query.get('kind')),
+          maxChars: MAX_REPLY_CHARS,
+          small: flag(r.query.get('small')) || undefined,
+        }),
+      ),
+    ),
+  })),
+  // «Fine as it is»: a curator in the web, or a key a curator let write to the wiki.
+  route('POST /v1/brains/:slug/wiki/health/ok', async (r) => {
+    const b = obj(r.body)
+    if (typeof b.ok !== 'boolean')
+      throw invalid(
+        '"ok" is true or false.',
+        'Send "ok": true to mark it as fine, false to take the mark off.',
+      )
+    return {
+      body: await setFine(ctxOf(r), r.params.slug as string, {
+        kind: reqStr(b, 'kind', 40),
+        ok: b.ok,
+        items: okItems(b.items),
+        all: bool(b, 'all'),
+        count: int(b, 'count', { min: 0, max: 1_000_000 }),
+        reason: str(b, 'reason', { max: 4000 }),
+        checkedAt: str(b, 'checkedAt', { max: 40 }),
+      }),
+    }
+  }),
+  // An agent looked and left the rest for a person.
+  route('POST /v1/brains/:slug/wiki/health/done', async (r) => ({
+    body: await cleanupDone(
+      ctxOf(r),
+      r.params.slug as string,
+      str(obj(r.body), 'note', { max: 4000 }) ?? '',
+      str(obj(r.body), 'checkedAt', { max: 40 }),
+    ),
   })),
   route('GET /v1/brains/:slug/wiki/guide', async (r) => ({
     body: await getGuide(ctxOf(r), r.params.slug as string),
@@ -256,7 +347,7 @@ export const wikiRoutes: Route[] = [
             id: reading.page.id,
             type: reading.page.type,
             via: 'direct',
-            origin: pageOrigin(reading.page.unreviewed),
+            origin: originOf('page'),
             shown: true,
           },
         ],
@@ -267,7 +358,7 @@ export const wikiRoutes: Route[] = [
   route('POST /v1/brains/:slug/proposals', async (r) => {
     const b = obj(r.body)
     const out = await submitProposal(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.slug as string,
       compact({
         title: reqStr(b, 'title'),
@@ -286,7 +377,7 @@ export const wikiRoutes: Route[] = [
   route('POST /v1/brains/:slug/wiki/write', async (r) => {
     const b = obj(r.body)
     const out = await writeWiki(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.slug as string,
       compact({
         title: reqStr(b, 'title'),
@@ -347,6 +438,34 @@ export const wikiRoutes: Route[] = [
   route('DELETE /v1/brains/:slug/wiki/writers/:keyId', async (r) => {
     await revokeWriter(ctxOf(r), r.params.slug as string, r.params.keyId as string)
     return { body: { removed: r.params.keyId } }
+  }),
+  // What waits in all the brains the caller curates (spec rsc-brain-one-queue), and the feed that says when it changes.
+  // Before «:id», which would take the word for a proposal.
+  route('GET /v1/proposals', async (r) => ({
+    body: await waitingFor(
+      ctxOf(r),
+      compact({
+        brain: q(r.query.get('brain')),
+        reason: oneOf({ reason: q(r.query.get('reason')) }, 'reason', QUEUE_REASONS) as
+          | QueueReason
+          | undefined,
+        cursor: q(r.query.get('cursor')),
+        after: q(r.query.get('after')),
+        limit: limitOf(r.query.get('limit')),
+      }),
+    ),
+  })),
+  route('GET /v1/proposals/events', async (r) => {
+    await followsQueue(ctxOf(r))
+    const release = r.hub.admit(r.who.credential.id)
+    return {
+      body: null,
+      stream: (out) =>
+        whileKeyLasts(r, out, release, async (who) => {
+          const { total, mark } = await waitingMark({ ...ctxOf(r), who })
+          return { total, mark }
+        }),
+    }
   }),
   route('GET /v1/proposals/:id', async (r) => ({ body: await getProposal(ctxOf(r), r.params.id as string) })),
   route('POST /v1/proposals/:id/withdraw', async (r) => ({

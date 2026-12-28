@@ -98,13 +98,13 @@ test('open at first, the rail is 228px with the names; folded it is 56px, and st
   const fold = page.getByRole('button', { name: 'Collapse the side bar' })
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   expect(await railWidth(page)).toBeCloseTo(228, 0)
-  expect((await nav.getByText('Wiki', { exact: true }).boundingBox())?.width ?? 0).toBeGreaterThan(20)
+  expect((await nav.getByText('Pages', { exact: true }).boundingBox())?.width ?? 0).toBeGreaterThan(20)
   await fold.click()
   const toggle = page.getByRole('button', { name: 'Expand the side bar' })
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   // Folded, a name is in the page for screen readers but not drawn.
-  expect((await nav.getByText('Wiki', { exact: true }).boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
+  expect((await nav.getByText('Pages', { exact: true }).boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
   await page.reload()
   await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible()
   expect(await railWidth(page)).toBeCloseTo(56, 0)
@@ -126,7 +126,7 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await page.setViewportSize(WIDE)
   await page.goto('/b/growth')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  const wiki = nav.getByRole('link', { name: 'Wiki' })
+  const wiki = nav.getByRole('link', { name: 'Pages' })
   const tip = wiki.locator('.rail-label')
   await expect(wiki).toBeVisible()
   const shown = async () => ((await tip.boundingBox())?.width ?? 0) > 20
@@ -145,10 +145,10 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await expect(wiki).toBeFocused()
   // The next item shows its own.
   await page.keyboard.press('Tab')
-  const journal = nav.getByRole('link', { name: 'Journal' })
-  await expect(journal).toBeFocused()
+  const graph = nav.getByRole('link', { name: 'Graph' })
+  await expect(graph).toBeFocused()
   await expect
-    .poll(async () => ((await journal.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
+    .poll(async () => ((await graph.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
     .toBe(true)
   // Hover.
   await page.locator('main').click({ position: { x: 600, y: 600 } })
@@ -252,12 +252,12 @@ test('at 1920×1080 the overview shows what waits and its figures in a row each,
     expect(l.x + l.width).toBeLessThan(r.x)
   }
   const tiles = page.getByRole('region', { name: 'In numbers' }).getByRole('listitem')
-  await expect(tiles).toHaveCount(8)
+  await expect(tiles).toHaveCount(7)
   await expect(tiles.first()).toContainText('proposals waiting for approval')
   const tops = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
-  expect(new Set(tops.slice(0, 3)).size, 'one row of what waits').toBe(1)
-  expect(new Set(tops.slice(3)).size, 'one row of figures').toBe(1)
-  expect(tops[3]).toBeGreaterThan(tops[0] as number)
+  expect(new Set(tops.slice(0, 2)).size, 'one row of what waits').toBe(1)
+  expect(new Set(tops.slice(2)).size, 'one row of figures').toBe(1)
+  expect(tops[2]).toBeGreaterThan(tops[0] as number)
   const widths = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
   expect(Math.min(...widths), 'the tiles share the width').toBeGreaterThan(175)
 })
@@ -292,7 +292,7 @@ test('on a tablet the open rail is for the moment: not remembered, closed by a m
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   await expand.click()
   await expect.poll(() => railWidth(page)).toBeCloseTo(228, 0)
-  await nav.getByRole('link', { name: 'Wiki' }).click()
+  await nav.getByRole('link', { name: 'Pages' }).click()
   await expect(page).toHaveURL(/\/b\/growth\/wiki$/)
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   // Review A6: Esc in a menu of the open rail closes the menu only; the rail stays open.
@@ -334,7 +334,7 @@ test('at 1366×650 the folded rail scrolls its sections without cutting off a to
   await page.setViewportSize({ width: 1366, height: 650 })
   await page.goto('/b/growth/wiki')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  const wiki = nav.getByRole('link', { name: 'Wiki' })
+  const wiki = nav.getByRole('link', { name: 'Pages' })
   await expect(wiki).toHaveAttribute('aria-current', 'page')
   await wiki.focus()
   const tip = wiki.locator('.rail-label')
@@ -374,7 +374,7 @@ test('folded, a section the screen is inside is marked by the grey pill, not by 
   await page.goto('/b/growth/pages/audience/retention')
   const wiki = page
     .getByRole('navigation', { name: 'Sections of this brain' })
-    .getByRole('link', { name: 'Wiki' })
+    .getByRole('link', { name: 'Pages' })
   await expect(wiki).toHaveAttribute('aria-current', 'true')
   const look = await wiki.evaluate((el) => ({
     bar: getComputedStyle(el, '::before').content,
@@ -406,9 +406,13 @@ test('the width measure fails a screen held to 720px', async ({ page, context, b
       line.style.setProperty('height', '12px')
       main.append(line)
     })
-    const { span } = await contentSpan(page)
-    expect(span, `${row.name} held to 720px spans ${Math.round(span)}px`).toBeLessThan(
-      0.9 * (await sheetInner(page)),
-    )
+    // A drawing takes its new width when it is told that its box changed, a frame or two later (ui/charts.tsx).
+    const room = await sheetInner(page)
+    await expect
+      .poll(async () => (await contentSpan(page)).span, {
+        message: `${row.name} held to 720px`,
+        timeout: 5000,
+      })
+      .toBeLessThan(0.9 * room)
   }
 })

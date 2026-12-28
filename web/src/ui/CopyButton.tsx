@@ -10,12 +10,14 @@ export function CopyButton({
   label,
   id,
   name,
+  kind,
   onCopy,
 }: {
   text: string
   label: string
   id?: string
   name?: string
+  kind?: 'primary' | 'quiet'
   // Told when the person asks to copy (whether the clipboard took it or the text shows to copy by hand).
   onCopy?: () => void
 }) {
@@ -42,7 +44,13 @@ export function CopyButton({
   }, [manual, text])
   return (
     <span class="copy">
-      <button type="button" class="button" id={id} aria-label={name} onClick={() => void copy()}>
+      <button
+        type="button"
+        class={kind ? `button ${kind}` : 'button'}
+        id={id}
+        aria-label={name}
+        onClick={() => void copy()}
+      >
         {label}
       </button>
       <span role="status" class="meta">

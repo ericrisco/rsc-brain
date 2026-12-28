@@ -41,7 +41,7 @@ export const MONO = /^"?IBM Plex Mono"?(,|$)/
 
 // What may be written in the monospaced face (spec «La letra»): addresses, ids, keys, commands, code, the
 // figures of tables, the keys of the keyboard help and the source text while editing a page.
-export const MONO_OK = 'code, pre, kbd, samp, .mono, .num, .address, textarea.source, [data-mono]'
+export const MONO_OK = 'code, pre, samp, .mono, .num, .address, textarea.source, [data-mono]'
 
 export const parseRgb = (c: string): [number, number, number, number] => {
   const m = /rgba?\(([^)]+)\)/.exec(c)

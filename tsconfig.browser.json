@@ -8,6 +8,8 @@
     "test/browser",
     "test/e2e",
     "test/web/graph-render.test.ts",
+    "test/web/graph-cloud.test.ts",
+    "test/web/tokens.test.ts",
     "playwright.config.ts",
     "playwright.e2e.config.ts"
   ],

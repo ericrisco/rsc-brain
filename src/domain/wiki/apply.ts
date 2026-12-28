@@ -5,12 +5,16 @@
 import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, reviewedAsWritten } from '../context.ts'
+import { type Ctx, curatorInWeb } from '../context.ts'
 import { emit } from '../events.ts'
+import { errorsBroughtBack, lockItems, takeBackErrors } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
+import { type Before, lift, marksByHand } from '../undone-sources.ts'
+import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
 import { wikiTurn } from './turn.ts'
+import { keyName } from './writers.ts'
 
 export class ApplyError extends AppError {
   constructor(index: number | undefined, message: string) {
@@ -51,12 +55,18 @@ export type RestoreOp = {
   // Who held each address before the change, among the pages undone with it: a link out named by address goes to that
   // page even while another page undone in the same call still holds the address (two merges undone together).
   ownersBefore: Record<string, string>
+  // Its typed links out as the change found them, when it kept them (those of a Sleep): then its revision is not asked, which
+  // names them by addresses that may be of others, or of nobody, since.
+  linksOutBefore: { toPage: string; kind: LinkKind }[] | null
+  // The addresses its text mentioned then, also only when they were kept. The text does not say it: the address a page had when
+  // it was written is no link of it, though it moved since; and one that was taken away has none.
+  mentionsBefore: string[] | null
   note: string
 }
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
 export type ApplyMeta = {
   // 'write': a key with the permission wrote it directly (spec v0.6).
-  // 'undo': a change of «Review later» undone (spec learning-memory A2).
+  // 'undo': a change undone (spec learning-memory A2).
   kind: 'proposal' | 'direct' | 'revert' | 'write' | 'undo'
   proposalId?: string
   summary: string
@@ -64,8 +74,13 @@ export type ApplyMeta = {
   reason?: string
   // The key that wrote it directly, by its name then (spec v0.6 «escrito directamente por <clave>»).
   keyName?: string
+  // The entries the caller will mark besides those the operations cite: locked with the rest of them.
+  entries?: Iterable<string>
   // A maintenance pass: an approved maintenance proposal or a write marked as one (spec v0.6 «Limpieza diaria»).
   maintenance?: boolean
+  // Only to see what it would do: it is undone right after. `taken`: the operations that take off what a person marked.
+  check?: true
+  taken?: Set<number | undefined>
 }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
@@ -81,6 +96,8 @@ export type PageBefore = {
   supersededBy: string | null
   addresses: string[]
   linksIn: { fromPage: string; kind: LinkKind }[]
+  linksOut: { toPage: string; kind: LinkKind }[]
+  mentions: string[]
   created: boolean
 }
 
@@ -142,9 +159,119 @@ function applyGroups(ops: (Op | RestoreOp)[]): number[][] {
   return out
 }
 
+// What undoing a change does to the links into one of its pages from pages outside the change: those the change put there
+// go, and those it took away are there again. None for a change that did not keep how it left them.
+type LinkIn = { fromPage: string; kind: LinkKind }
+export function linksPutBack(
+  pageId: string,
+  before: LinkIn[],
+  after: LinkIn[] | null,
+  changePages: ReadonlySet<string>,
+): { gone: LinkIn[]; again: LinkIn[] } {
+  if (!after) return { gone: [], again: [] }
+  const outside = (l: LinkIn) => l.fromPage !== pageId && !changePages.has(l.fromPage)
+  const key = (l: LinkIn) => `${l.fromPage} ${l.kind}`
+  const [was, left] = [new Set(before.map(key)), new Set(after.map(key))]
+  return {
+    gone: after.filter((l) => outside(l) && !was.has(key(l))),
+    again: before.filter((l) => outside(l) && !left.has(key(l))),
+  }
+}
+
 export function applyOrder(ops: Op[]): number[] {
   return applyGroups(ops).flat()
 }
+
+// What a person marked that a change of a key may not take off, by its pages (`b`: null when it is of one page).
+export type Settled = { kind: HealthKind; a: string; b: string | null }
+export const settledWords = (m: Settled): string =>
+  m.b === null
+    ? `A person marked "${m.a}" as fine as it is`
+    : m.kind === 'conflicts'
+      ? `A person marked the contradiction between "${m.a}" and "${m.b}" as a known debate`
+      : `A person said that "${m.a}" and "${m.b}" are different things`
+
+// The pairs: a contradiction that is fine, while the two are linked; and two titles almost the same, while the two pages
+// are two (a merge makes one of them). With other titles the mark lapses for the list of the health; whoever said that the
+// two are different goes on having said it, until a person merges them or takes the mark off.
+type Pair = Settled & { key: string }
+async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
+  const nowAt = (p: string) =>
+    `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
+  return (
+    await db.query(
+      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b
+         FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
+        WHERE d.brain_id = $1 AND d.key_name IS NULL
+       UNION ALL
+       SELECT m.kind, m.page_id, m.other_page, p.address, q.address
+         FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
+        WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND m.key_name IS NULL AND ${nowAt('p')} <> ${nowAt('q')}`,
+      [brainId],
+    )
+  ).map((r) => ({
+    kind: r.kind as HealthKind,
+    a: String(r.a),
+    b: String(r.b),
+    key: `${r.kind} ${r.x} ${r.y}`,
+  }))
+}
+// What a change made lapse, as the database writes it down (migration 0051).
+async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string })[]> {
+  return (
+    await db.query(
+      `SELECT t.id, t.kind, p.address AS a, q.address AS b
+         FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
+        WHERE t.brain_id = $1 AND t.why = 'changed' AND t.key_name IS NULL`,
+      [brainId],
+    )
+  ).map((r) => ({
+    id: String(r.id),
+    kind: r.kind as HealthKind,
+    a: String(r.a),
+    b: r.b == null ? null : String(r.b),
+  }))
+}
+const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
+  Boolean(
+    (
+      await db.one<{ any: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM wiki_debates WHERE brain_id = $1 AND key_name IS NULL)
+             OR EXISTS (SELECT 1 FROM wiki_health_ok WHERE brain_id = $1 AND key_name IS NULL) AS any`,
+        [brainId],
+      )
+    )?.any,
+  )
+// These bring back what was, and write nothing new: what a person marked does not lapse with them (D2 is of what is written).
+const GOES_BACK = new Set<string>(['revert', 'restore'])
+
+// Which of these operations would take off what a person marked, as far as they can be applied: tried, and undone.
+export async function marksTakenBy(
+  ctx: Ctx,
+  db: Db,
+  brainId: string,
+  items: { op: Op; index: number }[],
+): Promise<number[]> {
+  if (!(await anyOfPeople(db, brainId))) return []
+  const taken = new Set<number | undefined>()
+  await db.query('SAVEPOINT brain_marks')
+  try {
+    await applyOps(ctx, db, brainId, items, { kind: 'proposal', summary: 'check', check: true, taken })
+  } catch (e) {
+    // What cannot be applied says so when it is. A lock not had, or a deadlock, is the database's.
+    if (!(e instanceof ApplyError)) throw e
+  } finally {
+    await db.query('ROLLBACK TO SAVEPOINT brain_marks')
+    await db.query('RELEASE SAVEPOINT brain_marks')
+  }
+  return [...taken].filter((i): i is number => i !== undefined)
+}
+
+export const inForceBefore = (before: PageBefore[]): Before =>
+  before.map((b) => ({
+    pageId: b.pageId,
+    revision: b.status === 'current' || b.status === 'stale' ? b.revision : null,
+  }))
 
 export async function applyOps(
   ctx: Ctx,
@@ -156,6 +283,17 @@ export async function applyOps(
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
   const now = ctx.clock()
+  // For what the database does on its own with the marks of the health (migration 0051).
+  const byKey = ctx.who.credential.kind !== 'web'
+  await db.query(
+    "SELECT set_config('rsc.wiki_who', $1, true), set_config('rsc.wiki_key', $2, true), set_config('rsc.wiki_at', $3, true)",
+    [ctx.who.accountId, byKey ? await keyName(db, ctx) : '', now.toISOString()],
+  )
+  // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
+  const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
+  const settled = watches ? await settledPairs(db, brainId) : []
+  let left = settled
+  const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
@@ -166,24 +304,33 @@ export async function applyOps(
   const startRevision = new Map<string, number>()
   const before: PageBefore[] = []
   const snapped = new Set<string>()
+  type Around = {
+    addresses: string[]
+    links_in: LinkIn[]
+    links_out: PageBefore['linksOut']
+    mentions: string[]
+  }
   const snapshot = async (r: Row) => {
     const id = String(r.id)
-    const addresses = await db.query<{ address: string }>(
-      'SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address',
+    const x = (await db.one<Around>(
+      `SELECT ARRAY(SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address) AS addresses,
+              coalesce((SELECT json_agg(json_build_object('fromPage', from_page, 'kind', kind) ORDER BY from_page, kind)
+                          FROM page_links WHERE to_page = $1), '[]') AS links_in,
+              coalesce((SELECT json_agg(json_build_object('toPage', to_page, 'kind', kind) ORDER BY to_page, kind)
+                          FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL), '[]') AS links_out,
+              ARRAY(SELECT to_address FROM page_links WHERE from_page = $1 AND to_address IS NOT NULL ORDER BY 1) AS mentions`,
       [id],
-    )
-    const linksIn = await db.query<{ from_page: string; kind: LinkKind }>(
-      'SELECT from_page, kind FROM page_links WHERE to_page = $1 ORDER BY from_page, kind',
-      [id],
-    )
+    )) as Around
     before.push({
       pageId: id,
       revision: Number(r.revision),
       address: String(r.address),
       status: String(r.status),
       supersededBy: r.superseded_by == null ? null : String(r.superseded_by),
-      addresses: addresses.map((a) => a.address),
-      linksIn: linksIn.map((l) => ({ fromPage: l.from_page, kind: l.kind })),
+      addresses: x.addresses,
+      linksIn: x.links_in,
+      linksOut: x.links_out,
+      mentions: x.mentions,
       created: false,
     })
   }
@@ -221,9 +368,33 @@ export async function applyOps(
     const found = new Set(rows.map((r) => String(r.id)))
     for (const id of ids) if (!found.has(id)) fail(it, `the source ${id} is not an entry of this brain.`)
   }
-  const setSources = async (pageId: string, sources: Source[]) => {
-    await db.query('DELETE FROM page_sources WHERE page_id = $1', [pageId])
-    await addSources(pageId, sources)
+  // What stays is not written again: the undo of a whole Sleep goes over the same pages many times in one transaction, and each
+  // row it writes for nothing is one more that the next has to pass over.
+  const setSources = async (pageId: string, all: Source[]) => {
+    const sources = [...new Map([...all].reverse().map((s) => [sourceKey(s), s])).values()].reverse()
+    await db.query(
+      `DELETE FROM page_sources WHERE page_id = $1 AND NOT coalesce(entry_id = ANY($2::text[]), false)
+          AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::text[]) w(url, title)
+                           WHERE w.url = page_sources.url AND w.title IS NOT DISTINCT FROM page_sources.title)`,
+      [
+        pageId,
+        sources.flatMap((s) => ('entryId' in s ? [s.entryId] : [])),
+        sources.flatMap((s) => ('entryId' in s ? [] : [s.url])),
+        sources.flatMap((s) => ('entryId' in s ? [] : [s.title ?? null])),
+      ],
+    )
+    const has = new Set(
+      (
+        await db.query<{ k: string }>(
+          'SELECT coalesce(entry_id, url) AS k FROM page_sources WHERE page_id = $1',
+          [pageId],
+        )
+      ).map((r) => r.k),
+    )
+    await addSources(
+      pageId,
+      sources.filter((s) => !has.has('entryId' in s ? s.entryId : s.url)),
+    )
   }
   const addSources = async (pageId: string, sources: Source[]) => {
     for (const s of sources) {
@@ -240,16 +411,20 @@ export async function applyOps(
       }
     }
   }
-  const setMentions = async (p: { id: string; address: string }, body: string) => {
-    await db.query("DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions'", [p.id])
-    for (const a of mentionsOf(body)) {
-      if (a === p.address) continue
+  const setMentions = async (p: { id: string; address: string }, body: string, known?: string[] | null) => {
+    const to = known ?? mentionsOf(body).filter((a) => a !== p.address)
+    await db.query(
+      "DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions' AND NOT coalesce(to_address = ANY($2::text[]), false)",
+      [p.id, to],
+    )
+    if (to.length > 0)
       await db.query(
-        `INSERT INTO page_links (brain_id, from_page, kind, to_address) VALUES ($1, $2, 'mentions', $3)
+        `INSERT INTO page_links (brain_id, from_page, kind, to_address)
+         SELECT $1, $2, 'mentions', a FROM unnest($3::text[]) WITH ORDINALITY w(a, n)
+          WHERE NOT EXISTS (SELECT 1 FROM page_links WHERE from_page = $2 AND to_address = a) ORDER BY n
          ON CONFLICT (from_page, to_address) WHERE to_address IS NOT NULL DO NOTHING`,
-        [brainId, p.id, a],
+        [brainId, p.id, to],
       )
-    }
   }
   const addLink = async (it: ApplyItem, from: Row, kind: LinkKind, to: Row) => {
     if (from.id === to.id) fail(it, 'a page cannot link to itself.')
@@ -260,7 +435,7 @@ export async function applyOps(
     )
   }
   // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
-  // revision it puts back, for every operation that does (whose words they are is told from it: agent-reviews.ts).
+  // revision it puts back, for every operation that does (a purge follows it: purge.ts).
   const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
     const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
     const sources = await db.query(
@@ -329,14 +504,25 @@ export async function applyOps(
     await revise(it, String(p.id))
   }
 
-  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
-  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
-  const seen = await reviewedAsWritten(db, ctx, brainId)
+  // What an undo puts back moves addresses from one of its pages to another: each is kept as it was before all of it.
+  for (const { op } of items) {
+    if (op.op !== 'restore') continue
+    const r = await db.one('SELECT * FROM pages WHERE id = $1 AND brain_id = $2 FOR UPDATE', [
+      op.pageId,
+      brainId,
+    ])
+    if (!r || snapped.has(op.pageId)) continue
+    startRevision.set(op.pageId, Number(r.revision))
+    snapped.add(op.pageId)
+    await snapshot(r)
+  }
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
     for (const { it } of group) {
       const o = it.op
+      const went =
+        watches && GOES_BACK.has(o.op) ? new Set((await lapsedNow(db, brainId)).map((x) => x.id)) : null
       for (const a of bornOf(o)) unborn.set(a, (unborn.get(a) ?? 1) - 1)
       switch (o.op) {
         case 'create': {
@@ -348,9 +534,9 @@ export async function applyOps(
           await checkEntries(it, o.sources)
           const id = newId('pg')
           await db.query(
-            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$10,$9,$9)`,
-            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now, seen ? 1 : 0],
+            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$9,$9)`,
+            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now],
           )
           await db.query(
             'INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1,$2,$3,$4)',
@@ -365,6 +551,8 @@ export async function applyOps(
             supersededBy: null,
             addresses: [],
             linksIn: [],
+            linksOut: [],
+            mentions: [],
             created: true,
           })
           await addSources(id, o.sources)
@@ -497,11 +685,27 @@ export async function applyOps(
                 AND (l.kind, t.address) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
               [y.id, o.dropLinks.map((l) => l.kind), o.dropLinks.map((l) => l.to)],
             )
+          await db.query("SELECT set_config('rsc.wiki_merging', 'on', true)")
+          // What a person said of y holds over what an agent had said of x and the same page.
+          await db.query(
+            `WITH gone AS (
+               DELETE FROM wiki_debates d USING wiki_debates m
+                WHERE m.brain_id = $3 AND m.key_name IS NULL AND (m.page_a = $1 OR m.page_b = $1)
+                  AND d.brain_id = $3 AND d.key_name IS NOT NULL
+                  AND d.page_a = least($2::text, CASE WHEN m.page_a = $1 THEN m.page_b ELSE m.page_a END)
+                  AND d.page_b = greatest($2::text, CASE WHEN m.page_a = $1 THEN m.page_b ELSE m.page_a END)
+               RETURNING d.*)
+             INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, reason, marked_by, marked_at, key_name, why,
+                                            ended_by, ended_key, ended_at)
+             SELECT brain_id, 'conflicts', page_a, page_b, reason, acknowledged_by, acknowledged_at, key_name, 'merged',
+                    w.who, w.key, w.at FROM gone, brain_wiki_writer() w`,
+            [y.id, x.id, brainId],
+          )
           // y's known debates pass to x (not with x itself); the links y loses below take the old ones away.
           await db.query(
-            `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at)
+            `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name)
              SELECT brain_id, least($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END),
-                    greatest($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END), acknowledged_by, acknowledged_at
+                    greatest($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END), acknowledged_by, acknowledged_at, reason, key_name
                FROM wiki_debates WHERE brain_id = $3 AND (page_a = $1 OR page_b = $1)
                 AND CASE WHEN page_a = $1 THEN page_b ELSE page_a END <> $2
              ON CONFLICT DO NOTHING`,
@@ -529,11 +733,18 @@ export async function applyOps(
           await db.query('UPDATE page_addresses SET page_id = $2 WHERE page_id = $1', [y.id, x.id])
           // Older data may contain a mark without a link. Leave only actual debates on the survivor.
           await db.query(
-            `DELETE FROM wiki_debates d WHERE d.brain_id = $2 AND (d.page_a = $1 OR d.page_b = $1)
-               AND NOT EXISTS (SELECT 1 FROM page_links l WHERE l.kind = 'contradicts'
-                 AND ((l.from_page = d.page_a AND l.to_page = d.page_b) OR (l.from_page = d.page_b AND l.to_page = d.page_a)))`,
+            `WITH gone AS (
+               DELETE FROM wiki_debates d WHERE d.brain_id = $2 AND (d.page_a = $1 OR d.page_b = $1)
+                 AND NOT EXISTS (SELECT 1 FROM page_links l WHERE l.kind = 'contradicts'
+                   AND ((l.from_page = d.page_a AND l.to_page = d.page_b) OR (l.from_page = d.page_b AND l.to_page = d.page_a)))
+               RETURNING *)
+             INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, reason, marked_by, marked_at, key_name, why,
+                                            ended_by, ended_key, ended_at)
+             SELECT brain_id, 'conflicts', page_a, page_b, reason, acknowledged_by, acknowledged_at, key_name, 'merged',
+                    w.who, w.key, w.at FROM gone, brain_wiki_writer() w`,
             [x.id, brainId],
           )
+          await db.query("SELECT set_config('rsc.wiki_merging', '', true)")
           await bump(String(x.id), 'body = $3', [o.body])
           await setMentions({ id: String(x.id), address: String(x.address) }, o.body)
           await revise(it, String(x.id), `merged "${y.address}" into it`)
@@ -548,11 +759,6 @@ export async function applyOps(
           if (!p) fail(it, `the page "${o.address}" is gone.`)
           const row = p as Row
           const id = String(row.id)
-          if (!startRevision.has(id)) startRevision.set(id, Number(row.revision))
-          if (!snapped.has(id)) {
-            snapped.add(id)
-            await snapshot(row)
-          }
           if (o.created) {
             // Created by the change: retired, out of search and context, its links gone and its address free (M7).
             await db.query('DELETE FROM page_links WHERE from_page = $1', [id])
@@ -574,7 +780,7 @@ export async function applyOps(
             // Only from a page of the change (a merge): an address another page took since is a conflict undo.ts
             // refused before getting here (review round 1, U4).
             await db.query(
-              'UPDATE page_addresses SET page_id = $3 WHERE brain_id = $1 AND address = $2 AND page_id = ANY($4)',
+              'UPDATE page_addresses SET page_id = $3 WHERE brain_id = $1 AND address = $2 AND page_id = ANY($4) AND page_id <> $3',
               [brainId, a, id, o.changePages],
             )
             await db.query(
@@ -587,19 +793,21 @@ export async function applyOps(
           const drop = o.addressesAdded.filter((a) => !keep.has(a))
           if (drop.length)
             await db.query('DELETE FROM page_addresses WHERE page_id = $1 AND address = ANY($2)', [id, drop])
+          // Only what is not so already: its words are made ready to be searched again whenever any of them is written.
+          const goes = Object.entries({
+            type: was.type,
+            title: was.title,
+            summary: was.summary,
+            body: was.body,
+            tags: was.tags,
+            status: o.statusBefore ?? was.status,
+            superseded_by: o.supersededByBefore,
+            address: o.addressBefore ?? row.address,
+          }).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(row[k]))
           await bump(
             id,
-            'type = $3, title = $4, summary = $5, body = $6, tags = $7, status = $8, superseded_by = $9, address = $10',
-            [
-              was.type,
-              was.title,
-              was.summary,
-              was.body,
-              was.tags,
-              o.statusBefore ?? was.status,
-              o.supersededByBefore,
-              o.addressBefore ?? row.address,
-            ],
+            goes.map(([k], n) => `${k} = $${n + 3}`).join(', '),
+            goes.map(([, v]) => v),
           )
           // Sources purged since do not come back.
           const before = (was.sources as Source[]) ?? []
@@ -620,7 +828,21 @@ export async function applyOps(
           )
           // Its typed links out, as the revision lists them.
           const want: { kind: LinkKind; to: string }[] = []
-          for (const l of (was.links as { kind: LinkKind; to: string }[]) ?? []) {
+          const undone = new Set(Object.values(o.ownersBefore))
+          for (const l of o.linksOutBefore ?? []) {
+            // A page that others merged since into another has no address: its links went to the one that took it in.
+            const t = undone.has(l.toPage)
+              ? null
+              : await db.one(
+                  `SELECT a.page_id AS id FROM pages p JOIN page_addresses a ON a.brain_id = p.brain_id AND a.address = p.address
+                    WHERE p.id = $1 AND NOT EXISTS (SELECT 1 FROM page_addresses WHERE page_id = p.id)
+                      AND NOT EXISTS (SELECT 1 FROM page_links WHERE from_page = $2 AND kind = $3 AND to_page = p.id)`,
+                  [l.toPage, id, l.kind],
+                )
+            const to = t ? String(t.id) : l.toPage
+            if (to !== id) want.push({ kind: l.kind, to })
+          }
+          for (const l of o.linksOutBefore ? [] : ((was.links as { kind: LinkKind; to: string }[]) ?? [])) {
             const owner = o.ownersBefore[l.to]
             if (owner) {
               if (owner !== id) want.push({ kind: l.kind, to: owner })
@@ -646,22 +868,16 @@ export async function applyOps(
           // The links into it from pages outside the change, back as they were before (replanteo of CA-A10). undo.ts
           // restores only when it found them exactly as the change left them, so this puts back what the change did and
           // nothing else. Links from pages of the change are theirs: each page's own links out are set above.
-          if (o.linksInAfter && o.restoreIncoming) {
-            const ours = new Set(o.changePages)
-            const key = (l: { fromPage: string; kind: string }) => `${l.fromPage} ${l.kind}`
-            const outside = (l: { fromPage: string }) => l.fromPage !== id && !ours.has(l.fromPage)
-            const before = new Set(o.linksInBefore.filter(outside).map(key))
-            const after = new Set(o.linksInAfter.filter(outside).map(key))
-            for (const l of o.linksInAfter.filter(outside)) {
-              if (before.has(key(l))) continue
+          if (o.restoreIncoming) {
+            const back = linksPutBack(id, o.linksInBefore, o.linksInAfter, new Set(o.changePages))
+            for (const l of back.gone) {
               await db.query('DELETE FROM page_links WHERE from_page = $1 AND kind = $2 AND to_page = $3', [
                 l.fromPage,
                 l.kind,
                 id,
               ])
             }
-            for (const l of o.linksInBefore.filter(outside)) {
-              if (after.has(key(l))) continue
+            for (const l of back.again) {
               await db.query(
                 `INSERT INTO page_links (brain_id, from_page, kind, to_page)
                  SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM pages WHERE id = $2)
@@ -670,7 +886,12 @@ export async function applyOps(
               )
             }
           }
-          await setMentions({ id, address: String(o.addressBefore ?? row.address) }, String(was.body))
+          await setMentions(
+            { id, address: String(o.addressBefore ?? row.address) },
+            String(was.body),
+            // Those that the text still says: a purge may have taken some off it since.
+            o.mentionsBefore?.filter((a) => mentionsOf(String(was.body)).includes(a)),
+          )
           await revise(it, id, o.note, Number(was.revision))
           break
         }
@@ -734,6 +955,16 @@ export async function applyOps(
           break
         }
       }
+      if (meta.taken && left.length) {
+        const now = new Set((await settledPairs(db, brainId)).map((x) => x.key))
+        if (left.some((x) => !now.has(x.key))) meta.taken.add(it.index)
+        left = left.filter((x) => now.has(x.key))
+      }
+      if (went) {
+        const more = (await lapsedNow(db, brainId)).filter((x) => !went.has(x.id))
+        if (more.length) meta.taken?.add(it.index)
+        lapsed.push(...more)
+      }
     }
 
     for (const [pageId, { it, links }] of deferred) {
@@ -753,12 +984,23 @@ export async function applyOps(
     deferred.clear()
   }
 
-  // Only what is not so yet: to write a page again is to index all of it again.
-  if (revised.length > 0 && seen)
-    await db.query(
-      'UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1) AND reviewed_revision <> revision',
-      [[...new Set(revised.map((r) => r.pageId))]],
-    )
+  // Whatever the way it came (written directly, approved by a key, undone), a key does not take off what a person marked.
+  if (watches && !meta.taken) {
+    const now = new Set(settled.length ? (await settledPairs(db, brainId)).map((x) => x.key) : [])
+    const still = new Set(lapsed.length ? (await lapsedNow(db, brainId)).map((x) => x.id) : [])
+    const gone = settled.find((x) => !now.has(x.key)) ?? lapsed.find((x) => still.has(x.id))
+    if (gone)
+      throw new AppError(
+        403,
+        'waits_for_person',
+        `${settledWords(gone)}, and this would take the mark off. Nothing was changed.`,
+        meta.kind === 'undo'
+          ? 'Leave it, and tell the person: a curator undoes it in the log of the wiki, in the web.'
+          : meta.kind === 'write'
+            ? 'Leave that part out, or propose it (brain_propose): a curator decides it in the web.'
+            : 'Leave it, and tell the person: a curator decides it in the web.',
+      )
+  }
   const pages = [...touched]
   const logId = newId('wlg')
   await db.query(
@@ -785,7 +1027,31 @@ export async function applyOps(
     kind: 'wiki.changed',
     targetId: meta.proposalId ?? null,
     label: meta.summary,
+    at: now,
   })
+  // What a person undid and now brings back is no longer an error (spec learning-memory A2, CA-A15), nor undone (CA-A28).
+  if (!meta.check && (await curatorInWeb(db, ctx, brainId))) {
+    const cited = items.flatMap(({ op }) =>
+      (op.op === 'create' || op.op === 'edit' ? (op.sources ?? []) : []).flatMap((s) =>
+        'entryId' in s ? [s.entryId] : [],
+      ),
+    )
+    const was = inForceBefore(before)
+    const errors = await errorsBroughtBack(db, brainId, was)
+    const marks = await marksByHand(db, was)
+    if (errors.length > 0 || marks.length > 0) {
+      // With what else of the journal this transaction will lock, all together and in order, or it could wait for
+      // whoever has one of them and waits for another (relate).
+      await lockItems(db, brainId, [
+        ...cited,
+        ...(meta.entries ?? []),
+        ...errors.map((r) => r.item_id),
+        ...marks.map((m) => m.entry_id),
+      ])
+      await takeBackErrors(db, ctx, errors)
+      await lift(db, marks)
+    }
+  }
   // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
   await noteWikiWrite(
     db,

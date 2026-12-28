@@ -1,11 +1,7 @@
-// What «Review later» reads (spec learning-memory A2 through v1), as shared resources under `brain:<slug>:review`:
-// a Keep or an Undo here, or a wiki.changed event of the live feed, reloads them.
+// A change of the wiki as the web reads it (spec learning-memory A2 through v1), a shared resource under
+// `brain:<slug>:review`: an Undo here, or a wiki.changed event of the live feed, reloads it. It is reached from the log.
 import { api } from '../../api/index.ts'
 import { invalidate, resource } from '../../api/resource.ts'
-
-// What agents kept has a tab of its own: «Kept» is what people kept (spec rsc-brain-agent-review).
-export const STATES = ['pending_review', 'kept', 'kept_by_agent', 'undone', 'all'] as const
-export type State = (typeof STATES)[number]
 
 export type Change = {
   id: string
@@ -16,13 +12,14 @@ export type Change = {
   proposalId: string | null
   title: string
   parts: number
-  state: 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
+  // `kept` and `kept_by_agent`: what somebody kept while changes were reviewed, before v0.16.
+  state: 'accepted' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
   decidedBy: string | null
   decidedAt: string | null
   pages?: Array<{ address: string; op: string | null }>
   comment?: string | null
   correction?: string | null
-  // The agent that kept it, also once a person reviewed or undid it.
+  // The agent that kept it then, also once a person undid it.
   agentReview?: {
     agent: string
     account: { id: string; name: string }
@@ -31,9 +28,6 @@ export type Change = {
     at: string
   } | null
 }
-// `asOf`: when the list was read; keeping all of it means what was there then (older servers do not say it).
-export type ChangePage = { items: Change[]; total: number; next: string | null; asOf?: string }
-export type KeptMany = { kept: number; left: number }
 export type Part = {
   part: number
   op: string | null
@@ -89,35 +83,14 @@ export type Conflict = {
   addresses?: Array<{ address: string; heldBy: string }>
 }
 
-export const PAGE_SIZE = 20
+export const changeHref = (slug: string, id: string) =>
+  `/b/${encodeURIComponent(slug)}/wiki/log/${encodeURIComponent(id)}`
 
-const base = (slug: string) => `/b/${encodeURIComponent(slug)}/review-later`
-export const reviewHref = (slug: string, state?: string) =>
-  state && state !== 'pending_review' ? `${base(slug)}?state=${state}` : base(slug)
-export const changeHref = (slug: string, id: string) => `${base(slug)}/${encodeURIComponent(id)}`
-
-// «Since» of the tray, as the server takes it: a date and time.
-export const SINCE = ['all', 'today', '7d'] as const
-export type Since = (typeof SINCE)[number]
-export function sinceOf(s: Since, now = new Date()): string | undefined {
-  if (s === 'today') return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
-  if (s === '7d') return new Date(now.getTime() - 7 * 86_400_000).toISOString()
-  return undefined
-}
-
-export const changesResource = (slug: string, state: State, since: Since = 'all') =>
-  resource(`brain:${slug}:review:list:${state}:${since}`, () => {
-    const from = sinceOf(since)
-    return api.call<ChangePage>('changes', {
-      path: { slug },
-      query: { state, limit: PAGE_SIZE, ...(from ? { since: from } : {}) },
-    })
-  })
 export const changeResource = (slug: string, id: string) =>
   resource(`brain:${slug}:review:one:${id}`, () => api.call<ChangeDetail>('change', { path: { id } }))
 
-// After a Keep or an Undo: the tray, the change, the brain's numbers and the pages it touched read again.
-export function reviewed(slug: string): void {
+// After an undo: the change, the brain's numbers and the pages it touched read again.
+export function undone(slug: string): void {
   invalidate(`brain:${slug}:review`)
   invalidate('brains')
   invalidate(`brain:${slug}:wiki`)

@@ -10,13 +10,13 @@ import {
   lifetimeOrder,
   lifetimeShare,
   memberRows,
-  peopleRows,
   refsLabel,
   repoKey,
   rolesLabel,
   type SettingsRead,
   serviceRows,
   settingsSave,
+  sleepProblems,
   textDrafts,
   thresholdProblems,
 } from '../../web/src/lib/settings.ts'
@@ -112,6 +112,9 @@ describe('what a save sends: only the fields changed, each with the value it was
     meaningExcluded: false,
     staleDays: 90,
     longChars: 20000,
+    sleepEnabled: true,
+    sleepHours: 24,
+    sleepEntries: 20,
   }
   it('nothing changed still sends the base of what the part shows: the server compares it', () => {
     assert.deepEqual(settingsSave(read, { guide: 'Default guide.' }), { base: { guide: null } })
@@ -139,6 +142,15 @@ describe('what a save sends: only the fields changed, each with the value it was
     assert.deepEqual(settingsSave(read, { staleDays: 90, longChars: 20000 }), {
       base: { staleDays: 90, longChars: 20000 },
     })
+  })
+})
+
+describe('when a Sleep is due (spec rsc-brain-sleep)', () => {
+  it('the hours and the entries keep to the ranges of the server', () => {
+    assert.deepEqual(sleepProblems({ sleepHours: '1', sleepEntries: '1000' }), {})
+    const p = sleepProblems({ sleepHours: '721', sleepEntries: '0' })
+    assert.match(String(p.sleepHours), /1 to 720/)
+    assert.match(String(p.sleepEntries), /1 to 1000/)
   })
 })
 
@@ -178,27 +190,6 @@ describe('the administration', () => {
     lastSeenAt: null,
     createdAt: '2026-10-01T10:00:00.000Z',
     ...o,
-  })
-  it('people only, active first; the last active administrator is marked', () => {
-    const rows = peopleRows([
-      acc({ id: 'zed', status: 'removed', isAdmin: true }),
-      acc({ id: 'eric', isAdmin: true }),
-      acc({ id: 'ana' }),
-      acc({ id: 'svc', kind: 'service' }),
-    ])
-    assert.deepEqual(
-      rows.map((r) => r.id),
-      ['ana', 'eric', 'zed'],
-    )
-    assert.equal(rows.find((r) => r.id === 'eric')?.lastAdmin, true)
-    assert.equal(rows.find((r) => r.id === 'ana')?.lastAdmin, false)
-  })
-  it('with two active administrators, neither is the last', () => {
-    const rows = peopleRows([acc({ id: 'a', isAdmin: true }), acc({ id: 'b', isAdmin: true })])
-    assert.deepEqual(
-      rows.map((r) => r.lastAdmin),
-      [false, false],
-    )
   })
   it('names each role in each brain, or says there is none', () => {
     assert.equal(rolesLabel([]), 'No brains yet')

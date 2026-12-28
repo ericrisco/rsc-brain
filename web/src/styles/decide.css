@@ -1,5 +1,5 @@
-/* Deciding (spec web-decidir-brain-factory): the tray of changes, one change with its index and its parts, and the bar
-   that keeps the decision at the foot of the screen; and the rows that open the areas of a big wiki. */
+/* Deciding (spec web-decidir-brain-factory): one change with its index and its parts, and the bar
+   that keeps Undo at the foot of the screen; and the rows that open the areas of a big wiki. */
 
 /* What sits under a title and before the first block: the title and its sentence go together, and 24px separate them
    from what follows, the same on every screen. */
@@ -13,18 +13,6 @@
 
 .title-row + .lead.purpose {
   margin-top: 0;
-}
-
-/* Keys are told where there is a keyboard to press them on. */
-@media (pointer: coarse) {
-  .keys-hint {
-    display: none;
-  }
-}
-
-.keys-hint {
-  color: var(--muted);
-  font-size: var(--fs-small);
 }
 
 /* Filters that are a choice of one: quiet words, the chosen one filled. */
@@ -66,121 +54,8 @@
   font-weight: 400;
 }
 
-.tabs + .chips,
-.list-tools {
+.tabs + .chips {
   margin-bottom: var(--space-4);
-}
-
-.list-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-}
-
-.since {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
-.since select {
-  width: auto;
-}
-
-/* ── The tray ─────────────────────────────────────────────────────────── */
-
-.tray {
-  background: var(--surface);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-card);
-}
-
-/* The number, and what can be done with several, stay in sight while the list goes by. */
-.tray-head {
-  position: sticky;
-  /* The sheet's own padding goes under it: no row shows between it and the edge. */
-  top: calc(-1 * var(--pad));
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 56px;
-  padding: var(--space-2) var(--space-5);
-  background: var(--surface);
-  border-bottom: var(--line) solid var(--border);
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
-}
-
-.tray-acts {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
-.tray-all,
-.tray-pick {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  min-height: 24px;
-  cursor: pointer;
-}
-
-.tray-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tray-list > li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border-bottom: var(--line) solid var(--rule);
-}
-
-.tray-list > li:hover {
-  background: color-mix(in srgb, var(--raised) 50%, transparent);
-}
-
-.tray-list > li.chosen {
-  background: var(--raised);
-}
-
-.tray-row {
-  display: grid;
-  flex: 1 1 auto;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.tray-row .meta {
-  overflow-wrap: anywhere;
-}
-
-.touched strong {
-  font-weight: 500;
-}
-
-p.touched {
-  font-size: var(--fs-small);
-  line-height: var(--lh-small);
-}
-
-.tray-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-5);
 }
 
 /* ── One change ───────────────────────────────────────────────────────── */
@@ -333,10 +208,6 @@ p.touched {
   justify-content: space-between;
   min-height: 36px;
   margin-bottom: var(--space-2);
-}
-
-.change-list > .keys-hint {
-  margin-top: var(--space-3);
 }
 
 .part-card {
@@ -570,17 +441,6 @@ p.touched {
     padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
   }
 
-  .tray-head {
-    top: var(--topbar-height);
-    flex-wrap: wrap;
-    padding: var(--space-2) var(--space-3);
-  }
-
-  .tray-list > li,
-  .tray-foot {
-    padding: var(--space-3);
-  }
-
   .part-head {
     flex-wrap: wrap;
     gap: 0 var(--space-3);
@@ -645,59 +505,6 @@ p.touched {
   .chips a {
     min-height: var(--touch);
   }
-
-  .tray-all,
-  .tray-pick {
-    width: 32px;
-    min-height: var(--touch);
-  }
-}
-
-/* ── A big wiki, by its areas ─────────────────────────────────────────── */
-
-.area-list > li {
-  padding: 0;
-}
-
-.area-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px var(--space-4);
-  min-height: 52px;
-  padding: var(--space-2);
-  margin: 0 calc(-1 * var(--space-2));
-  border-radius: var(--radius-control);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.area-row:hover {
-  background: var(--raised);
-}
-
-.area-name {
-  display: grid;
-  flex: 1 1 24ch;
-  min-width: 0;
-}
-
-.area-title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.area-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px var(--space-4);
-  font-variant-numeric: tabular-nums;
-}
-
-.area-open {
-  margin-bottom: var(--space-3);
 }
 
 /* ── Reading ──────────────────────────────────────────────────────────── */
@@ -745,13 +552,6 @@ p.touched {
 /* A long mark in the narrow column of a page wraps instead of leaving it. */
 .page-aside .tag {
   white-space: normal;
-}
-
-/* The tabs of the wiki over the canvas: in the strip, without a rule of their own. */
-.graph-strip .tabs {
-  flex: none;
-  margin: 0;
-  border-bottom: 0;
 }
 
 /* On a phone the choices stay on one line and slide. */
@@ -919,7 +719,7 @@ section + section:has(> .section-title) {
 }
 
 /* One column: the decision comes after the changes, and the way to it stays at the foot of the screen, in the bar where
-   «Review later» decides. */
+   a change is undone. */
 .decide-jump {
   position: sticky;
   bottom: calc(-1 * var(--pad));
@@ -948,6 +748,7 @@ section + section:has(> .section-title) {
 }
 
 .undo-form .hint + .actions,
+.sleep-undo > p + .actions,
 .said.ok + .meta {
   margin-top: var(--space-4);
 }
@@ -966,5 +767,191 @@ section + section:has(> .section-title) {
 
   .part-card {
     scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
+  }
+}
+
+/* A proposal opened from the list of all the brains: the way back, how many are left, and on without deciding it. */
+.queue-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.queue-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* A line of that list: what it is and why it waits, and under it where, whose and since when. */
+.queue-list .list-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  align-items: center;
+}
+
+.queue-list .list-title .tag {
+  margin-left: 0;
+}
+
+.queue-list time {
+  white-space: nowrap;
+}
+
+/* What happened to a proposal does not touch what is around it. */
+.proposal-view > .alert {
+  margin-block: var(--space-3);
+}
+
+.onward {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+
+.onward p {
+  overflow-wrap: anywhere;
+}
+
+/* On the tint of the message, in the ink of the message: the muted one does not read there in dark. */
+.onward-what {
+  font-size: var(--fs-small);
+}
+
+/* Sleep (spec rsc-brain-sleep): its panel in Memory use, its card in the log, and what it leaves for a person. */
+.sleep > p,
+.sleep-text {
+  max-width: 72ch;
+}
+
+.sleep:focus {
+  outline: none;
+}
+
+.sleep-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sleep-now,
+.sleep-last,
+.sleep-charge {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.sleep-last,
+.sleep-charge {
+  padding-top: var(--space-4);
+  border-top: var(--line) solid var(--rule);
+}
+
+.sleep-last :is(h3, h4),
+.sleep-charge h3 {
+  margin: 0;
+  font: 600 var(--fs-body) / var(--lh-body) var(--font-sans);
+}
+
+.sleep .actions,
+.log-sleep .actions {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.sleep :is(p, .alert),
+.sleep-charge p {
+  margin: 0;
+}
+
+/* What an undo did stands out, and what comes instead of the answer keeps off the text before it. */
+.sleep > .said:not(:empty) {
+  margin-top: var(--space-4);
+  font-size: var(--fs-body);
+}
+
+.sleep > :is(.state, .skeleton) {
+  margin-top: var(--space-4);
+}
+
+.sleep-undo .field-label {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+/* Lists with their marks: things to read one by one, as a person would write them. */
+.sleep-why,
+.sleep-leaves {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+
+.sleep-leaves li {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.sleep-left {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border-radius: var(--radius-control);
+}
+
+:is(.sleep-pages, .sleep-changes) > summary {
+  min-height: 32px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.sleep-pages ul {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--space-2);
+  padding-left: 1.25em;
+  overflow-wrap: anywhere;
+}
+
+.log-sleep > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.log-sleep p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.log-sleep .log {
+  margin-top: var(--space-2);
+}
+
+.sleep-for-you {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--gap);
+}
+
+.sleep-for-you p {
+  margin: 0;
+}
+
+.sleep-conflict {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  :is(.sleep-pages, .sleep-changes) > summary {
+    min-height: 44px;
+    padding: 10px 0;
   }
 }

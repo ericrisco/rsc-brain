@@ -45,7 +45,7 @@ describe('validateArgs', () => {
     )
   })
 
-  it('brain_proposals accepts and describes the Review later filters', () => {
+  it('brain_proposals accepts and describes the states of a proposal', () => {
     const proposals = tool('brain_proposals')
     for (const status of ['applied', 'partially_applied', 'stale']) {
       assert.deepEqual(validateArgs(proposals.inputSchema, { status }), [])
@@ -89,6 +89,49 @@ describe('E2: the types an agent may save', () => {
     assert.doesNotMatch(d, /discovery/)
     assert.doesNotMatch(INSTRUCTIONS, /each discovery/)
     assert.doesNotMatch(tool('mem_save').description, /discovery/)
+  })
+
+  it('spec rsc-brain-health-for-agents: the care nobody asked for is small, and the whole answer goes last; asked for, it goes on until nothing is left', () => {
+    assert.match(
+      INSTRUCTIONS,
+      /^1\. Start every session with mem_context, even for one question or with no repository/m,
+    )
+    assert.match(
+      INSTRUCTIONS,
+      /If an answer says the wiki needs care, finish what you were asked; then, without asking, brain_health with "small": true and its own change with "maintenance": true\./,
+    )
+    assert.match(
+      INSTRUCTIONS,
+      /A page a newer decision contradicts: correct it, do not ask, without "maintenance" \(only for what brain_health asked for\)\. After either, end with ONE message: the whole answer again/,
+    )
+    // A correction marked as care would count as the cleanup of the day, and the rest would not be offered.
+    for (const name of ['brain_propose', 'brain_write']) {
+      const { maintenance } = tool(name).inputSchema.properties as Record<string, { description: string }>
+      assert.equal(
+        maintenance?.description,
+        'true only for what brain_health asked for: it counts as the cleanup of the day. A correction of your own, such as a page you found outdated while answering, goes without it.',
+        name,
+      )
+    }
+    assert.match(INSTRUCTIONS, /Asked for it: without "small", until "todo" is empty\./)
+  })
+
+  it('spec rsc-brain-sleep: the instructions name what to do when asked for Sleep, and the prompt says how', async () => {
+    assert.match(INSTRUCTIONS, /Asked for Sleep: brain_sleep\./)
+    assert.match(INSTRUCTIONS, /Asked to compile: brain_compile_pack, then brain_propose/)
+    assert.ok(INSTRUCTIONS.length < 2000, `${INSTRUCTIONS.length} characters`)
+    const { PROMPTS } = await import('../../src/mcp/instructions.ts')
+    const prompt = PROMPTS.find((p) => p.name === 'sleep_brain')
+    const text = prompt?.text({ brain: 'mc' }) ?? ''
+    for (const said of [/"mc"/, /brain_sleep/, /"guide"/, /"remaining"/, /brain_sleep_done/, /undo/])
+      assert.match(text, said)
+    assert.doesNotMatch(prompt?.text({}) ?? '', /undefined|""/)
+  })
+
+  it('spec rsc-brain-sleep: brain_health says that the small care may bring candidates to a page', () => {
+    const small = (tool('brain_health').inputSchema.properties as Record<string, { description: string }>)
+      .small
+    assert.match(small?.description ?? '', /"candidates"/)
   })
 
   it('spec learning-memory B3: closing asks for the lists — in the instructions, the close prompt and the summary tool', async () => {

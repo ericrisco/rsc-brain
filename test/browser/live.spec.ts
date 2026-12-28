@@ -3,7 +3,7 @@
 // brains list is asked again every 30 seconds and when the tab comes back; and the top bar's counter of
 // proposals to review leads to the inbox (it came back with the Proposals screen, PR21).
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { ended, expect, scenario, test } from './fixture.ts'
 
 // The tab hidden or shown, as the browser tells the page.
 async function tab(page: Page, hidden: boolean) {
@@ -65,11 +65,12 @@ test('L4: home asks for the brains again every 30 seconds and when the tab comes
   await page.clock.install()
   const s = await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/')
+  await page.getByText('1 archived brain').click()
   const card = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Legal archive' }) })
-  await expect(card).toContainText('Nothing to review')
+  await expect(card).not.toContainText('proposal')
   await s.emit('legal-archive', 'proposal.submitted')
   await page.waitForTimeout(200)
-  await expect(card).toContainText('Nothing to review')
+  await expect(card).not.toContainText('proposal')
   await page.clock.fastForward(30_000)
   await expect(card).toContainText('1 proposal', { timeout: 3_000 })
   await s.emit('legal-archive', 'proposal.submitted')
@@ -86,7 +87,7 @@ test('P6: the counter of the top bar leads to the inbox, also on a phone', async
   await scenario(context, baseURL as string, 'signed-in')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  const counter = page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })
+  const counter = page.getByRole('banner').getByRole('link', { name: /^To review 3 pending/ })
   await expect(counter).toBeVisible()
   await expect(counter).toHaveAttribute('href', '/b/growth/proposals')
 })
@@ -131,4 +132,31 @@ test('L6: a hidden tab does not ask for the overview while step 1 waits', async 
   await page.clock.fastForward(15_000)
   await page.waitForTimeout(200)
   await expect(items.nth(0)).toContainText('To do')
+})
+
+test('the feed of a brain ended for a passing reason comes back by itself; ended by a change of role, it does not', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  let feeds = 0
+  const isFeed = (url: string) => url.includes('/v1/brains/growth/events')
+  // Answered: from then on the server knows that somebody listens.
+  page.on('response', (r) => {
+    if (isFeed(r.url())) feeds += 1
+  })
+  await page.clock.install()
+  await page.goto('/b/growth/proposals')
+  await expect.poll(() => feeds).toBe(1)
+  for (const [reason, then] of [
+    ['internal', 2],
+    ['role_changed', 2],
+  ] as const) {
+    const over = ended(page, (r) => isFeed(r.url()))
+    await s.close('growth', reason, 'Over.')
+    await over
+    await page.clock.runFor(31_000)
+    await expect.poll(() => feeds).toBe(then)
+  }
 })

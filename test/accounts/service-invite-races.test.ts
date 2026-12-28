@@ -101,7 +101,7 @@ describe('service invitations under concurrency', { skip: skipPg }, () => {
     await blocked()
     // What an acceptance does under that lock: the account of the email.
     await other.query(
-      "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_late', 'person', $1, 'Late', now())",
+      "INSERT INTO accounts (id, kind, email, confirmed_email, name, created_at) VALUES ('acc_late', 'person', $1, $1, 'Late', now())",
       [email],
     )
     await other.query('COMMIT')

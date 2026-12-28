@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
+import { hashSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { ROUTES } from '../../src/http/app.ts'
@@ -27,7 +28,17 @@ const tokenOf = (link: unknown) => /#token=([A-Za-z0-9_-]+)/.exec(String(link))?
 // The fields a program relies on in the main answers. `[]` marks the items of a list.
 const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/me': {
-    account: ['id', 'kind', 'name', 'email', 'isAdmin', 'canCreateBrains', 'canInvite', 'totp'],
+    account: [
+      'id',
+      'kind',
+      'name',
+      'email',
+      'emailConfirmed',
+      'isAdmin',
+      'canCreateBrains',
+      'canInvite',
+      'totp',
+    ],
     key: ['id', 'kind', 'perm', 'ref', 'agent'],
     installation: ['name', 'factoryUrl'],
   },
@@ -47,6 +58,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'createdByYou',
     ],
     'brains[].stats': ['pages', 'entries', 'uncompiled', 'conflicts', 'pendingProposals', 'lastActivityAt'],
+  },
+  'GET /v1/home': {
+    '': ['brains', 'latest'],
+    'brains[]': ['slug', 'own', 'week', 'areas', 'areasLeft', 'between'],
+    'brains[].week[]': ['at', 'uses'],
+    'latest[]': ['brain', 'at', 'kind', 'who', 'client', 'onBehalf', 'label', 'to', 'times'],
   },
   // Home and the overview of a brain (spec B6, PR18: G5, G7, G8).
   'GET /v1/brains/{slug}': {
@@ -70,6 +87,16 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'read',
     ],
     'points[]': ['at', 'reads', 'searches', 'contexts', 'changes', 'pages', 'entries'],
+  },
+  'GET /v1/brains/{slug}/pulse': {
+    '': ['now', 'since', 'until', 'own', 'lastAt', 'recent', 'who', 'where', 'cells'],
+    recent: ['minutes', 'reads', 'searches', 'writes', 'wiki'],
+    'who[]': ['kind', 'id', 'name', 'client', 'service', 'lastAt', 'keys'],
+    'where[]': ['kind', 'area', 'title', 'areas'],
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    '': ['total', 'items'],
+    'items[]': ['area', 'title', 'times'],
   },
   'GET /v1/brains/{slug}/overview': {
     '': ['cursor', 'stats', 'todaySessions', 'pending', 'health', 'firstSteps'],
@@ -96,13 +123,42 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/invitations': {
     '': ['invitations', 'next'],
-    'invitations[]': ['id', 'email', 'status', 'brains', 'isAdmin', 'invitedBy', 'createdAt', 'expiresAt'],
+    'invitations[]': [
+      'id',
+      'email',
+      'status',
+      'brains',
+      'isAdmin',
+      'canCreateBrains',
+      'invitedBy',
+      'createdAt',
+      'expiresAt',
+      'linkEnded',
+    ],
   },
   'POST /v1/invitations/{id}/resend': {
     invitation: ['id', 'email', 'link', 'expiresAt', 'mailed', 'mailError'],
   },
   'DELETE /v1/invitations/{id}': {
     '': ['revoked'],
+  },
+  'GET /v1/people': {
+    '': ['scope', 'brains', 'people'],
+    'brains[]': ['slug', 'name', 'status', 'yourRole'],
+    'people[]': [
+      'id',
+      'kind',
+      'name',
+      'email',
+      'emailConfirmed',
+      'emailToConfirm',
+      'emailsTakenOff',
+      'invitationOpen',
+      'status',
+      'brains',
+      'lastSeenAt',
+      'rights',
+    ],
   },
   'GET /v1/admin/accounts': {
     'accounts[]': [
@@ -136,6 +192,11 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'PUT /v1/brains/{slug}/wiki/settings': {
     '': ['guide', 'customGuide', 'usageNote', 'meaningExcluded'],
   },
+  'GET /v1/admin/accounts/{id}/to-check': {
+    '': ['staysOpen', 'mail', 'services'],
+    mail: ['at', 'host'],
+    'services[]': ['id', 'name'],
+  },
   'GET /v1/admin/accounts/{id}/keys': {
     'keys[]': ['id', 'kind', 'name', 'last4', 'createdAt', 'lastUsedAt', 'status'],
   },
@@ -147,7 +208,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     key: ['id', 'secret'],
   },
   'POST /v1/admin/accounts/{id}/reset-link': {
-    '': ['link', 'expiresAt'],
+    '': ['link', 'expiresAt', 'recovery'],
   },
   'GET /v1/admin/brains': {
     'brains[]': ['slug', 'name', 'status', 'members', 'curators', 'pendingCurator', 'youAreMember'],
@@ -298,6 +359,28 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/brains/{slug}/proposals': {
     '': ['items', 'next'],
   },
+  // What waits in all the brains one curates (spec rsc-brain-one-queue).
+  'GET /v1/proposals': {
+    '': ['items', 'total', 'next', 'brains', 'reasons', 'lastDecisionAt', 'mark'],
+    'items[]': [
+      'id',
+      'title',
+      'reason',
+      'status',
+      'old',
+      'agent',
+      'authorId',
+      'authorName',
+      'createdAt',
+      'opCount',
+      'waiting',
+      'reasons',
+      'brain',
+    ],
+    'items[].brain': ['slug', 'name'],
+    'brains[]': ['slug', 'name', 'count'],
+    'reasons[]': ['reason', 'count'],
+  },
   // The inbox of the web (PR21): a page of proposals with who proposed and decided, and the count of each
   // status on the first page; the review a person reads before deciding; what a decision answers.
   'GET /v1/brains/{slug}/proposals +inbox': {
@@ -379,21 +462,35 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['signedOut'],
   },
   'POST /v1/invitations/look': {
-    invitation: ['email', 'installation', 'brains', 'isAdmin', 'expiresAt'],
+    invitation: ['email', 'hasAccount', 'accountOff', 'installation', 'brains', 'isAdmin', 'expiresAt'],
   },
   'POST /v1/invitations/accept': {
     '': ['account', 'brains'],
     account: ['id', 'name', 'email', 'isAdmin'],
     'brains[]': ['slug', 'name', 'role'],
   },
+  'POST /v1/invitations/join': {
+    '': ['account', 'brains', 'notGiven'],
+    account: ['id', 'name', 'email', 'isAdmin'],
+    'brains[]': ['slug', 'name', 'role'],
+  },
+  'POST /v1/admin/accounts/{id}/email/confirm': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
+  'POST /v1/admin/accounts/{id}/email/free': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
   'POST /v1/auth/reset': {
     '': ['message'],
   },
   'POST /v1/auth/reset/look': {
-    '': ['valid'],
+    '': ['valid', 'recovery'],
   },
   'POST /v1/auth/reset/confirm': {
-    '': ['reset'],
+    '': ['reset', 'recovery'],
   },
   // The profile (spec B6, PR24): the fixture answers these in CI.
   'GET /v1/me/tokens': {
@@ -472,7 +569,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/brains/{slug}/members': {
     '': ['members', 'former', 'pendingCurator'],
-    'members[]': ['accountId', 'kind', 'name', 'email', 'role'],
+    'members[]': ['accountId', 'kind', 'name', 'email', 'emailConfirmed', 'role'],
   },
   'GET /v1/sessions/{id}': {
     session: [
@@ -572,6 +669,24 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['mode', 'prefix', 'total', 'kinds', 'nodes', 'edges', 'across', 'groups', 'groupEdges'],
     'groups[]': ['prefix', 'count', 'types'],
   },
+  'GET /v1/brains/{slug}/wiki/compile': {
+    '': [
+      'brain',
+      'guide',
+      'operations',
+      'entries',
+      'candidates',
+      'remaining',
+      'remainingCandidates',
+      'remainingCorrections',
+      'corrections',
+      'map',
+      'pages',
+      'maxChars',
+    ],
+    'corrections[]': ['id', 'type', 'title', 'content'],
+    'pages[]': ['address', 'title', 'summary', 'type', 'status', 'revision', 'why'],
+  },
   'GET /v1/brains/{slug}/wiki/map': {
     '': ['intro', 'groups', 'count'],
     'groups[]': ['type', 'area', 'pages'],
@@ -634,6 +749,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['revised', 'page'],
     'revised[]': ['pageId', 'address', 'revision'],
   },
+  // A direct write of which a part waits (spec rsc-brain-trust-valid-keys, A1): the fields it had, and what waits.
+  'POST /v1/brains/{slug}/wiki/write': {
+    '': ['applied', 'logId', 'undo', 'revised', 'coherence', 'neighbours', 'held', 'proposalId', 'message'],
+    'revised[]': ['address', 'revision'],
+    'held[]': ['op', 'address', 'reason', 'detail'],
+  },
 }
 
 type Json = Record<string, unknown>
@@ -692,7 +813,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
   let doc: Json
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     fresh = await world({ fresh: true })
     eric = await w.person('Eric')
   })
@@ -818,13 +939,22 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ],
     })
     assert.equal(proposed.status, 201, proposed.text)
+    await w.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages)
+       SELECT 'wlg_pinned', id, $1, $2, 'write', 'x', '{growth/retention}' FROM brains WHERE slug = 'contract'`,
+      [w.now, eric.id],
+    )
     const answers: Record<string, Json> = {
       'GET /v1/me': (await w.call(eric.key, 'GET', '/v1/me')).body,
       'POST /v1/brains': brain.body,
       'GET /v1/brains': (await w.call(eric.key, 'GET', '/v1/brains')).body,
+      'GET /v1/home': (await w.call(eric.key, 'GET', '/v1/home')).body,
       'GET /v1/brains/{slug}': (await w.call(eric.key, 'GET', '/v1/brains/contract')).body,
       'GET /v1/brains/{slug}/overview': (await w.call(eric.key, 'GET', '/v1/brains/contract/overview')).body,
       'GET /v1/brains/{slug}/charts': (await w.call(eric.key, 'GET', '/v1/brains/contract/charts')).body,
+      'GET /v1/brains/{slug}/pulse': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse')).body,
+      'GET /v1/brains/{slug}/pulse/areas': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse/areas'))
+        .body,
       'POST /v1/brains/{slug}/sessions': session.body,
       'POST /v1/brains/{slug}/entries': saved.body,
       'GET /v1/entries/{id}': (await w.call(eric.key, 'GET', `/v1/entries/${entryId}`)).body,
@@ -1218,6 +1348,38 @@ describe('the v1 contract', { skip: skipPg }, () => {
       next: 'a newer passphrase',
     })
     assert.deepEqual([changed.status, changed.text], [204, ''])
+    out['PUT /v1/me/name'] = (await w.callWeb(web, 'PUT', '/v1/me/name', { name: 'Contract' })).body
+    out['POST /v1/me/email'] = (
+      await w.callWeb(web, 'POST', '/v1/me/email', {
+        current: 'a newer passphrase',
+        email: 'contract.new@example.com',
+      })
+    ).body
+    const [boss, own] = [
+      await withPassword('Emailer', { isAdmin: true }),
+      { email: 'contract.new@example.com' },
+    ]
+    const bossWeb = await w.web(boss.id)
+    const sent = await w.callWeb(bossWeb, 'POST', '/v1/invitations', {
+      emails: [own.email],
+      brains: [{ slug: 'doors', role: 'reader' }],
+    })
+    const token = tokenOf((sent.body.invitations as Json[])[0]?.link)
+    out['POST /v1/invitations/join'] = (await w.callWeb(web, 'POST', '/v1/invitations/join', { token })).body
+    await w.callWeb(web, 'POST', '/v1/me/email', {
+      current: 'a newer passphrase',
+      email: 'other@example.com',
+    })
+    const other = { email: 'other@example.com' }
+    out['POST /v1/admin/accounts/{id}/email/free'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/free`, other)
+    ).body
+    out['POST /v1/admin/accounts/{id}/email/allow'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/allow`, other)
+    ).body
+    out['POST /v1/admin/accounts/{id}/email/confirm'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, own)
+    ).body
     out['POST /v1/me/revoke-all'] = (await w.callWeb(web, 'POST', '/v1/me/revoke-all', {})).body
     out['POST /v1/auth/logout-everywhere'] = (
       await w.callWeb(web, 'POST', '/v1/auth/logout-everywhere', {})
@@ -1264,6 +1426,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       await w.callWeb(web, 'POST', `/v1/invitations/${id}/resend`)
     ).body
     out['DELETE /v1/invitations/{id}'] = (await w.callWeb(web, 'DELETE', `/v1/invitations/${id}`)).body
+    out['GET /v1/people'] = (await w.callWeb(web, 'GET', '/v1/people')).body
     out['GET /v1/admin/accounts'] = (await w.callWeb(web, 'GET', '/v1/admin/accounts')).body
     const link = await w.callWeb(web, 'POST', `/v1/admin/accounts/${eric.id}/reset-link`)
     assert.equal(link.status, 201, link.text)
@@ -1292,6 +1455,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       fromAddress: 'brain@example.com',
       password: 'contract-pass',
     })
+    out['GET /v1/admin/accounts/{id}/to-check'] = (
+      await w.callWeb(web, 'GET', `/v1/admin/accounts/${admin.id}/to-check`)
+    ).body
     out['GET /v1/admin/mail'] = (await w.callWeb(web, 'GET', '/v1/admin/mail')).body
     out['GET /v1/admin/meaning'] = (await w.callWeb(web, 'GET', '/v1/admin/meaning')).body
     out['GET /v1/admin/system'] = (await w.callWeb(web, 'GET', '/v1/admin/system')).body
@@ -1312,6 +1478,19 @@ describe('the v1 contract', { skip: skipPg }, () => {
       })
     ).body
     return out
+  }
+
+  // A token of a curator that may write to the wiki of a brain.
+  async function wikiKey(web: string, slug: string): Promise<string> {
+    const r = await w.callWeb(web, 'POST', '/v1/me/tokens', {
+      name: 'Writer',
+      perm: 'write',
+      brains: [slug],
+      wikiWrite: [slug],
+      days: 30,
+    })
+    assert.ok(r.status < 300, r.text)
+    return (r.body.token as { secret: string }).secret
   }
 
   // The wiki as the web reads and edits it (PR19): two pages, a link, an edit by hand.
@@ -1343,6 +1522,28 @@ describe('the v1 contract', { skip: skipPg }, () => {
       page: 'growth/intros',
     })
     assert.equal(corrected.status, 201, corrected.text)
+    // Only the correction above makes a part of it wait.
+    const waits = w.allWait
+    w.allWait = false
+    const written = await w.call(await wikiKey(web, 'contract'), 'POST', '/v1/brains/contract/wiki/write', {
+      title: 'Longer intros',
+      ops: [
+        { op: 'edit', address: 'growth/intros', baseRevision: 2, body: 'Make them long.', reason: 'x' },
+        {
+          op: 'create',
+          address: 'growth/outros',
+          type: 'topic',
+          title: 'Outros',
+          summary: 'The end.',
+          body: 'See [[growth/retention]].',
+          sources: [{ entryId }],
+          reason: 'From the journal.',
+        },
+      ],
+    })
+    w.allWait = waits
+    assert.equal(written.status, 201, written.text)
+    out['POST /v1/brains/{slug}/wiki/write'] = written.body
     // A page of another group that mentions intros: the graph of one group names the groups it links with.
     const other = await w.callWeb(web, 'POST', '/v1/brains/contract/wiki/changes', {
       op: 'create',
@@ -1360,6 +1561,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['GET /v1/brains/{slug}/wiki/pages'] = await get('/wiki/pages')
     out['GET /v1/brains/{slug}/wiki/graph'] = await get('/wiki/graph')
     out['GET /v1/brains/{slug}/wiki/graph +prefix'] = await get('/wiki/graph?prefix=growth')
+    out['GET /v1/brains/{slug}/wiki/compile'] = await get('/wiki/compile')
     out['GET /v1/brains/{slug}/wiki/map'] = await get('/wiki/map')
     out['GET /v1/brains/{slug}/wiki/decisions'] = await get('/wiki/decisions')
     out['GET /v1/brains/{slug}/wiki/log'] = await get('/wiki/log')
@@ -1462,6 +1664,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['GET /v1/brains/{slug}/proposals +inbox'] = (
       await w.callWeb(web, 'GET', '/v1/brains/contract/proposals')
     ).body
+    out['GET /v1/proposals'] = (await w.callWeb(web, 'GET', '/v1/proposals')).body
     const review = await w.callWeb(web, 'GET', `/v1/proposals/${three}/review`)
     assert.equal(review.status, 200, review.text)
     out['GET /v1/proposals/{id}/review'] = review.body
@@ -1521,6 +1724,40 @@ describe('the v1 contract', { skip: skipPg }, () => {
     const boss = await withPassword('Boss', { isAdmin: true })
     const bossWeb = await w.web(boss.id)
     await add('email_taken', w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: [lou.email] }))
+    // The email a person put on themselves.
+    for (let i = 0; i < 5; i++)
+      await w.db.query(
+        "INSERT INTO audit (at, actor_id, action, outcome) VALUES ($1, $2, 'auth.email_change', 'ok')",
+        [w.clock(), lou.id],
+      )
+    await add(
+      'too_many_changes',
+      w.callWeb(await w.web(lou.id), 'POST', '/v1/me/email', { current: PW, email: 'lou.new@example.com' }),
+    )
+    const off = await withPassword('Off')
+    await w.db.query("UPDATE accounts SET emails_off = '{off.true@example.com}' WHERE id = $1", [off.id])
+    await add(
+      'email_taken_off',
+      w.callWeb(await w.web(off.id), 'POST', '/v1/me/email', { current: PW, email: 'off.true@example.com' }),
+    )
+    // A Sleep of a key that a person stopped.
+    const asleep = ((await w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {})).body.sleep as Json).id
+    await w.callWeb(await w.web(eric.id), 'POST', `/v1/sleeps/${asleep}/end`, {})
+    await add('sleep_stopped', w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {}))
+    const emailOfLou = `/v1/admin/accounts/${lou.id}/email`
+    await add(
+      'email_changed',
+      w.callWeb(bossWeb, 'POST', `${emailOfLou}/confirm`, { email: 'x@example.com' }),
+    )
+    await add('email_confirmed', w.callWeb(bossWeb, 'POST', `${emailOfLou}/free`, { email: lou.email }))
+    const his = await w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: ['his@example.com'] })
+    const hisToken = { token: tokenOf((his.body.invitations as Json[])[0]?.link) }
+    await add(
+      'invitation_for_another',
+      w.callWeb(await w.web(lou.id), 'POST', '/v1/invitations/join', hisToken),
+    )
+    await w.db.query("UPDATE accounts SET email = 'his@example.com' WHERE id = $1", [boss.id])
+    await add('invitation_own', w.callWeb(bossWeb, 'POST', '/v1/invitations/join', hisToken))
     await add('not_found', w.callWeb(bossWeb, 'POST', '/v1/invitations/inv_nope/resend'))
     const once = await w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: ['once@example.com'] })
     const onceId = String((once.body.invitations as Json[])[0]?.id)
@@ -1640,9 +1877,18 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'proposal_changed',
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${old}/approve`, { fingerprint: fpOld }),
     )
+    // It waits, and the page is written meanwhile.
+    const at = Number(
+      (await w.db.one("SELECT revision FROM pages WHERE address = 'conflict/page'"))?.revision,
+    )
     const behind = await propose([
-      { op: 'edit', address: 'conflict/page', baseRevision: 1, body: 'Four.', reason: 'Old base.' },
+      { op: 'edit', address: 'conflict/page', baseRevision: at, body: 'Four.', reason: 'Old base.' },
     ])
+    const meanwhile = await w.callWeb(ericWeb, 'PATCH', '/v1/brains/contract/pages/conflict/page', {
+      baseRevision: at,
+      body: 'Written meanwhile.',
+    })
+    assert.equal(meanwhile.status, 200, meanwhile.text)
     await add(
       'stale_base',
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${behind}/approve`, { fingerprint: await seen(behind) }),
@@ -1798,9 +2044,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'request_key_reused',
       w.call(eric.key, 'POST', '/v1/brains/contract/entries', { ...keyed, content: 'Another.' }),
     )
-    // «Review later» (spec learning-memory A2, A4), in a brain that applies agents' changes at once.
+    // Undoing (spec learning-memory A2), in a brain where what an agent changes applies at once.
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract-undo', purpose: 'Undo refusals.' })
-    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/wiki/settings', { writeMode: 'auto' })
+    w.allWait = false
     const undoEntry = String(
       (
         (
@@ -1817,31 +2063,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ops: [{ ...page('undo/one'), sources: [{ entryId: undoEntry }] }],
     })
     const chg = String(applied.body.undo)
-    // A key that keeps a change (spec rsc-brain-agent-review): another account's with the permission, and Eric's own.
-    const reviewer = await w.service('Contract reviewer')
-    await w.member('contract-undo', reviewer.id, 'contributor')
-    const main = await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [reviewer.id])
-    const own = (
-      await w.callWeb(ericWeb, 'POST', '/v1/me/tokens', {
-        name: 'Keeps',
-        perm: 'write',
-        brains: ['contract-undo'],
-        days: 30,
-      })
-    ).body.token as { id: string; secret: string }
-    for (const id of [main?.id, own.id]) {
-      const r = await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-undo/wiki/writers/${id}`)
-      assert.equal(r.status, 200, r.text)
-    }
-    const kept = { fingerprint: 'not what was read', reason: 'Contract.' }
-    await add('own_change', w.call(own.secret, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
-    await add('change_changed', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
-    const extra = await w.call(eric.key, 'POST', '/v1/brains/contract-undo/proposals', {
-      title: 'To keep',
-      ops: [{ ...page('undo/kept'), sources: [{ entryId: undoEntry }] }],
-    })
-    await w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`)
-    await add('already_kept', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`, kept))
+    await add('change_changed', w.call(eric.key, 'GET', `/v1/wiki/changes/${chg}?offset=1&snapshot=older`))
     await w.callWeb(ericWeb, 'PATCH', '/v1/brains/contract-undo/pages/undo/one', {
       baseRevision: 1,
       body: 'By hand.',
@@ -1851,8 +2073,15 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'protect_web_only',
       w.call(eric.key, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: true }),
     )
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: true })
+    await add(
+      'undo_needs_person',
+      w.call(await wikiKey(ericWeb, 'contract-undo'), 'POST', `/v1/wiki/changes/${chg}/undo`, {
+        overwrite: ['undo/one'],
+      }),
+    )
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: false })
     await w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${chg}/undo`, { overwrite: ['undo/one'] })
-    await add('already_undone', w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${chg}/keep`))
     // A revision the undo would go back to, purged since.
     await w.callWeb(ericWeb, 'POST', '/v1/brains/contract-undo/wiki/changes', {
       op: 'create',
@@ -1910,6 +2139,40 @@ describe('the v1 contract', { skip: skipPg }, () => {
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${halfId}/approve`, {
         fingerprint: await halfSeen(),
         approve: [1],
+      }),
+    )
+    // «Fine as it is»: a page that is no problem, a number that is another now, and a key against a protected page.
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract-health', purpose: 'Health.' })
+    const fine = '/v1/brains/contract-health/wiki/health/ok'
+    for (const address of ['fine/a', 'fine/b'])
+      await w.callWeb(ericWeb, 'POST', '/v1/brains/contract-health/wiki/changes', {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: address,
+        summary: '',
+        body: 'x',
+        ...(address === 'fine/b' ? { links: [{ kind: 'contradicts', to: 'fine/a' }] } : {}),
+      })
+    const [items, reason] = [[{ address: 'fine/a' }], 'Contract.']
+    await add('not_a_problem', w.callWeb(ericWeb, 'POST', fine, { kind: 'long', ok: true, items, reason }))
+    await add(
+      'health_changed',
+      w.callWeb(ericWeb, 'POST', fine, { kind: 'conflicts', ok: true, all: true, count: 7, reason }),
+    )
+    // He has more than one key by now: the one used below.
+    const ericKey = await w.db.one('SELECT id FROM credentials WHERE secret_hash = $1', [
+      hashSecret(eric.key),
+    ])
+    await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-health/wiki/writers/${ericKey?.id}`)
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-health/protection/fine/a', { protected: true })
+    await add(
+      'waits_for_person',
+      w.call(eric.key, 'POST', fine, {
+        kind: 'conflicts',
+        ok: true,
+        items: [{ address: 'fine/a', other: 'fine/b' }],
+        reason,
       }),
     )
     await add('no_such_route', w.raw('GET', '/v1/nowhere'))

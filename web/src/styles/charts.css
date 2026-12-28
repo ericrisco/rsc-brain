@@ -5,6 +5,7 @@
   --viz-1: #0788a8;
   --viz-2: #c9760a;
   --viz-3: #b8336f;
+  --viz-4: #3f6b1f;
   --viz-grid: var(--rule);
   --viz-ink: #101314;
   --viz-stale: #e2a33b;
@@ -22,6 +23,7 @@
     --viz-1: #1fa2bd;
     --viz-2: #d28e05;
     --viz-3: #d65a94;
+    --viz-4: #5f7d22;
     --viz-old: #7f848b;
     --shade-0: #2d2e31;
     --shade-1: #1f3d47;
@@ -36,6 +38,7 @@
   --viz-1: #1fa2bd;
   --viz-2: #d28e05;
   --viz-3: #d65a94;
+  --viz-4: #5f7d22;
   --viz-old: #7f848b;
   --shade-0: #2d2e31;
   --shade-1: #1f3d47;
@@ -50,8 +53,13 @@
     --viz-1: #0b4f60;
     --viz-2: #8a4b00;
     --viz-3: #8a1c54;
+    --viz-4: #078345;
     --viz-grid: var(--border);
     --viz-ink: #ffffff;
+    --shade-2: #a9d8e4;
+    --shade-3: #7cc5d6;
+    --shade-4: #4fb1c8;
+    --shade-ink: #000000;
   }
 }
 
@@ -59,8 +67,47 @@
   --viz-1: #0b4f60;
   --viz-2: #8a4b00;
   --viz-3: #8a1c54;
+  --viz-4: #078345;
   --viz-grid: var(--border);
   --viz-ink: #ffffff;
+  --shade-2: #a9d8e4;
+  --shade-3: #7cc5d6;
+  --shade-4: #4fb1c8;
+  --shade-ink: #000000;
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --viz-1: #6fd3ea;
+    --viz-2: #ffb347;
+    --viz-3: #ff94c6;
+    --viz-4: #b4e85a;
+    --viz-grid: var(--border);
+    --viz-ink: #000000;
+    --viz-old: #a3a3a3;
+    --shade-0: #262626;
+    --shade-1: #1a3a44;
+    --shade-2: #164653;
+    --shade-3: #115161;
+    --shade-4: #0a5d70;
+    --shade-ink: #ffffff;
+  }
+}
+
+:root[data-theme="contrast-dark"] {
+  --viz-1: #6fd3ea;
+  --viz-2: #ffb347;
+  --viz-3: #ff94c6;
+  --viz-4: #b4e85a;
+  --viz-grid: var(--border);
+  --viz-ink: #000000;
+  --viz-old: #a3a3a3;
+  --shade-0: #262626;
+  --shade-1: #1a3a44;
+  --shade-2: #164653;
+  --shade-3: #115161;
+  --shade-4: #0a5d70;
+  --shade-ink: #ffffff;
 }
 
 .chart-card {
@@ -473,7 +520,7 @@
   box-shadow: inset 0 0 0 var(--line) var(--border);
 }
 
-:root[data-theme="dark"] .range button[aria-pressed="true"] {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) .range button[aria-pressed="true"] {
   background: var(--active);
 }
 

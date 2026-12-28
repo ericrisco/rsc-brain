@@ -117,8 +117,8 @@ describe('text goes only where the warning was accepted for', { skip: skipPg }, 
       ...w.db,
       query: (async (sql: string, params?: unknown[]) => {
         const rows = await w.db.query(sql, params)
-        // The last thing asked before sending.
-        if (/meaning_excluded AND brain_id/.test(sql) && changed++ === 0)
+        // Whether the texts may still be sent: after it, only where to is asked.
+        if (/AS s\(kind, id, hash\)/.test(sql) && changed++ === 0)
           await setProvider({ ...ctx, meaning: {} }, 'ollama', { url: b.url })
         return rows
       }) as Pool['query'],
@@ -134,7 +134,7 @@ describe('text goes only where the warning was accepted for', { skip: skipPg }, 
       ...w.db,
       query: (async (sql: string, params?: unknown[]) => {
         const rows = await w.db.query(sql, params)
-        if (/meaning_excluded AND brain_id/.test(sql) && changed++ === 0) {
+        if (/AS s\(kind, id, hash\)/.test(sql) && changed++ === 0) {
           await setProvider(ctx, 'ollama', { url: b.url })
           await enableMeaning(ctx, { provider: 'ollama', accept: true })
         }

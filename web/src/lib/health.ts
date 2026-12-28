@@ -1,168 +1,274 @@
-// The health of a wiki in a person's words (spec B6 «Health», B2 «Salud de la wiki»; T038): the sections in
-// the order that matters most, each item with the pages where it is fixed, and the instruction «ask an agent
-// to fix this» copies, which names the tools and the brain.
+// The health of a wiki in a person's words (spec B6 «Health», B2 «Salud de la wiki»; T038;
+// rsc-brain-health-for-agents): the kinds of problem in the order that matters most, each problem with the pages where it
+// is fixed, what tells two titles apart, and the instruction «ask an agent» copies, which names the tools and the brain.
 import { T } from '../text.ts'
 import { isAddress, pageHref } from './markdown.ts'
+import { wordDiff } from './wiki.ts'
 
-type Ref = { address: string; title: string }
-export type Health = {
+// `undone`: a person undid what an agent had done about it.
+type Undone = { by: string; at: string; comment: string }
+type Extra = { area?: string | null; waits?: true; undone?: Undone }
+type Ref = { address: string; title?: string } & Extra
+type Pair = {
+  a: string
+  aTitle?: string
+  aArea?: string | null
+  b: string
+  bTitle?: string
+  bArea?: string | null
+  waits?: true
+  undone?: Undone
+}
+export type Mark = {
+  kind: SectionId
+  address: string
+  title: string
+  area: string | null
+  other: string | null
+  otherTitle: string | null
+  otherArea: string | null
+  by: string
+  keyName: string | null
+  at: string
+  reason: string
+}
+// A mark that went: who took it off, when and why.
+export type Ended = Mark & { why: string; endedBy: string | null; endedKey: string | null; endedAt: string }
+export type Lists = {
   orphans: Ref[]
-  broken: { from: string; fromTitle?: string; to: string }[]
-  conflicts: { a: string; aTitle?: string; b: string; bTitle?: string }[]
-  // Contradictions a curator marked as a known debate: not problems, kept in a list of their own.
-  debates?: { a: string; aTitle?: string; b: string; bTitle?: string }[]
-  stale: (Ref & { updatedAt: string; newEntries: number })[]
-  unavailableSources: { address: string; title?: string; entryId: string; state: 'forgotten' | 'purged' }[]
+  broken: ({ from: string; fromTitle?: string; to: string } & Extra)[]
+  conflicts: Pair[]
+  stale: (Ref & { updatedAt: string; newEntries: number; lastEntryAt?: string })[]
+  unavailableSources: (Ref & { entryId: string; state: 'forgotten' | 'purged' })[]
   long: (Ref & { chars: number })[]
-  similarTitles: { a: string; aTitle?: string; b: string; bTitle?: string }[]
-  // v0.6: a cleanup is due (none approved or written in 24 hours, none waiting, problems found).
+  similarTitles: Pair[]
+}
+export type Health = Lists & {
+  checkedAt: string
+  counts: Record<SectionId, number>
+  longChars: number
+  // How many of each kind wait for a person; for who may change the wiki.
+  waiting?: Partial<Record<SectionId, number>>
+  // What somebody said is fine as it is: not problems, kept in a list of their own. Not for a reader.
+  marked?: { count: number; counts: Record<SectionId, number>; items: Mark[] }
+  // The last marks that went. Not for a reader.
+  ended?: Ended[]
   maintenance: {
     suggested: boolean
     lastAt: string | null
+    last: {
+      at: string
+      by: string
+      keyName: string | null
+      summary: string
+      pages: string[]
+      pageCount: number
+    } | null
     pending: boolean
-    approvalsSince: number
-    every: number
+    // An agent that looked and left the rest for a person. Not for a reader.
+    looked?: { at: string; by: string; keyName: string | null; note: string; left: number } | null
   }
 }
 
-export type SectionId =
-  | 'broken'
-  | 'conflicts'
-  | 'orphans'
-  | 'stale'
-  | 'unavailableSources'
-  | 'long'
-  | 'similarTitles'
+export const HEALTH_SECTIONS = [
+  'broken',
+  'conflicts',
+  'orphans',
+  'stale',
+  'unavailableSources',
+  'long',
+  'similarTitles',
+] as const
+export type SectionId = (typeof HEALTH_SECTIONS)[number]
+export type OpenId = SectionId | 'marked'
 
-export const HEALTH_SECTIONS: ReadonlyArray<{ id: SectionId }> = [
-  { id: 'broken' },
-  { id: 'conflicts' },
-  { id: 'orphans' },
-  { id: 'stale' },
-  { id: 'unavailableSources' },
-  { id: 'long' },
-  { id: 'similarTitles' },
-]
+export const totalProblems = (h: Pick<Health, 'counts'>) =>
+  HEALTH_SECTIONS.reduce((n, s) => n + h.counts[s], 0)
 
-export const totalProblems = (h: Health) => HEALTH_SECTIONS.reduce((n, s) => n + h[s.id].length, 0)
+// Who fixes what: an agent alone (what the server calls safe), an agent that reads the pages and judges, or a person (a
+// protected page, or one a change waits on).
+export type Lane = 'alone' | 'reads' | 'person'
+const ALONE: readonly SectionId[] = ['broken', 'orphans', 'stale', 'unavailableSources']
+export const laneOf = (kind: SectionId): Lane => (ALONE.includes(kind) ? 'alone' : 'reads')
 
-// A link of an item: the page by its title, its address beside it.
-export type HealthLink = { label: string; address?: string; href: string }
-export type HealthItem = {
+// How many problems are for each, and of which kinds; the ones with none are left out.
+export function lanesOf(h: Pick<Health, 'counts' | 'waiting'>) {
+  const waits = (kind: SectionId) => h.waiting?.[kind] ?? 0
+  return (['alone', 'reads', 'person'] as const)
+    .map((lane) => {
+      const kinds = HEALTH_SECTIONS.map((kind) => ({
+        kind,
+        count: lane === 'person' ? waits(kind) : laneOf(kind) === lane ? h.counts[kind] - waits(kind) : 0,
+      })).filter((x) => x.count > 0)
+      return { lane, count: kinds.reduce((n, x) => n + x.count, 0), kinds }
+    })
+    .filter((x) => x.count > 0)
+}
+
+// The kind a link opens: /b/:brain/health#health-long. Null for anything else.
+export function openOf(hash: string): OpenId | null {
+  const id = /^#health-(\w+)$/.exec(hash)?.[1]
+  return [...HEALTH_SECTIONS, 'marked' as const].find((s) => s === id) ?? null
+}
+
+// A page of a problem: its title in one line, what it belongs to under it, and its address for whoever wants it.
+export type ProblemPage = {
+  title: string
+  whole: string
+  under: string | null
+  address: string
+  href: string
+}
+export type Problem = {
   key: string
-  links: HealthLink[]
-  text: string
-  // Two pages to put side by side.
-  compare: boolean
-  // The addresses of the two pages of a contradiction (to mark it as a known debate).
-  pair?: [string, string]
-  // Where to read more about it (a stale page: the entries written since).
-  more?: { label: string; href: string }
+  kind: SectionId
+  pages: ProblemPage[]
+  // As the server names it, to mark it as fine.
+  item: { address: string; other?: string }
+  waits: boolean
+  undone: Undone | null
+  text: string | null
+  // Where to read more: the entries written since, or the entry that is gone.
+  more: { label: string; href: string } | null
+  chars: number | null
 }
 
 const entryHref = (slug: string, id: string) =>
   `/b/${encodeURIComponent(slug)}/journal/entries/${encodeURIComponent(id)}`
 export const aboutHref = (slug: string, address: string, since: string) =>
   `/b/${encodeURIComponent(slug)}/journal/about?${new URLSearchParams({ address, since }).toString()}`
-const page = (slug: string, address: string, title?: string): HealthLink => ({
-  label: title?.trim() || address,
-  ...(title?.trim() ? { address } : {}),
-  href: pageHref(slug, address),
-})
 
-export function healthItems(slug: string, h: Health): Record<SectionId, HealthItem[]> {
+const bare = (s: string) => s.replace(/…$/, '').trim().toLowerCase()
+
+// A title often ends with what the page belongs to («Article 72. … · Llei 35/2018…»): that goes under it, in full when
+// the page it hangs from says it. Without either, the first part of its address.
+export function titleParts(title: string, area: string | null | undefined, address: string) {
+  const cut = title.indexOf(' · ')
+  const tail = cut > 0 ? title.slice(cut + 3).trim() : ''
+  const same = tail && area && (bare(area).startsWith(bare(tail)) || bare(tail).startsWith(bare(area)))
+  if (tail && (!area || same)) return { title: title.slice(0, cut).trim(), under: area || tail }
+  if (area) return { title, under: area }
+  return { title, under: address.includes('/') ? (address.split('/')[0] as string) : null }
+}
+
+function page(slug: string, address: string, title?: string, area?: string | null): ProblemPage {
+  const whole = title?.trim() || address
+  return { ...titleParts(whole, area, address), whole, address, href: pageHref(slug, address) }
+}
+
+// The problems of one kind, ready to show.
+export function problemsOf(slug: string, kind: SectionId, h: Partial<Lists>): Problem[] {
   const t = T.health
-  const one = (key: string, links: HealthLink[], text: string, more?: HealthItem['more']): HealthItem => ({
-    key,
-    links,
-    text,
-    compare: false,
-    ...(more ? { more } : {}),
-  })
-  return {
-    broken: h.broken.map((x) =>
-      one(`${x.from}>${x.to}`, [page(slug, x.from, x.fromTitle)], t.brokenText(x.to)),
-    ),
-    conflicts: h.conflicts.map((x) => ({
-      ...one(`${x.a}|${x.b}`, [page(slug, x.a, x.aTitle), page(slug, x.b, x.bTitle)], t.conflictText),
-      compare: true,
-      pair: [x.a, x.b],
-    })),
-    orphans: h.orphans.map((x) => one(x.address, [page(slug, x.address, x.title)], t.orphanText)),
-    stale: h.stale.map((x) =>
-      one(x.address, [page(slug, x.address, x.title)], t.staleText(T.date(x.updatedAt)), {
-        label: t.staleMore(x.newEntries),
-        href: aboutHref(slug, x.address, x.updatedAt),
-      }),
-    ),
-    unavailableSources: h.unavailableSources.map((x) =>
-      one(
-        `${x.address}<${x.entryId}`,
-        // A purged entry is gone: only the page that cites it opens.
-        x.state === 'purged'
-          ? [page(slug, x.address, x.title)]
-          : [page(slug, x.address, x.title), { label: t.entry, href: entryHref(slug, x.entryId) }],
-        t.sourceText(x.state),
-      ),
-    ),
-    long: h.long.map((x) => one(x.address, [page(slug, x.address, x.title)], t.longText(x.chars))),
-    similarTitles: h.similarTitles.map((x) => ({
-      ...one(`${x.a}~${x.b}`, [page(slug, x.a, x.aTitle), page(slug, x.b, x.bTitle)], t.similarText),
-      compare: true,
-    })),
+  const one = (
+    x: Extra,
+    pages: ProblemPage[],
+    o: Partial<Pick<Problem, 'text' | 'more' | 'chars'>> & { other?: string } = {},
+  ): Problem => {
+    const address = pages[0]?.address ?? ''
+    return {
+      key: `${kind}|${address}|${o.other ?? ''}`,
+      kind,
+      pages,
+      item: { address, ...(o.other === undefined ? {} : { other: o.other }) },
+      waits: x.waits === true,
+      undone: x.undone ?? null,
+      text: o.text ?? null,
+      more: o.more ?? null,
+      chars: o.chars ?? null,
+    }
   }
-}
-
-// The known debates, in the same shape: two pages that disagree on purpose, shown to be looked at and unmarked.
-export function debateItems(slug: string, h: Health): HealthItem[] {
-  return (h.debates ?? []).map((x) => ({
-    key: `${x.a}|${x.b}`,
-    links: [page(slug, x.a, x.aTitle), page(slug, x.b, x.bTitle)],
-    text: T.health.debateText,
-    compare: true,
-    pair: [x.a, x.b],
-  }))
-}
-
-// One line per problem for the agent: addresses (checked to be addresses) and a short hint, never a title or
-// any other free text, which an agent might read as instructions.
-function hints(section: SectionId, h: Health): string[] {
-  const t = T.health.hint
-  const ok = (...a: string[]) => a.every(isAddress)
-  switch (section) {
+  const ref = (x: Ref) => [page(slug, x.address, x.title, x.area)]
+  const two = (x: Pair) =>
+    one(x, [page(slug, x.a, x.aTitle, x.aArea), page(slug, x.b, x.bTitle, x.bArea)], { other: x.b })
+  switch (kind) {
     case 'broken':
-      return h.broken.filter((x) => ok(x.from, x.to)).map((x) => t.broken(x.from, x.to))
+      return (h.broken ?? []).map((x) =>
+        one(x, [page(slug, x.from, x.fromTitle, x.area)], { other: x.to, text: t.brokenText(x.to) }),
+      )
     case 'conflicts':
-      return h.conflicts.filter((x) => ok(x.a, x.b)).map((x) => t.conflicts(x.a, x.b))
+      return (h.conflicts ?? []).map(two)
     case 'orphans':
-      return h.orphans.filter((x) => ok(x.address)).map((x) => t.orphans(x.address))
+      return (h.orphans ?? []).map((x) => one(x, ref(x)))
     case 'stale':
-      return h.stale.filter((x) => ok(x.address)).map((x) => t.stale(x.address, Number(x.newEntries) || 0))
+      return (h.stale ?? []).map((x) =>
+        one(x, ref(x), {
+          text: t.staleText(T.date(x.updatedAt)),
+          more: { label: t.staleMore(x.newEntries), href: aboutHref(slug, x.address, x.updatedAt) },
+        }),
+      )
     case 'unavailableSources':
-      return h.unavailableSources
-        .filter((x) => ok(x.address) && (x.state === 'forgotten' || x.state === 'purged'))
-        .map((x) => t.unavailableSources(x.address, x.state))
+      return (h.unavailableSources ?? []).map((x) =>
+        one(x, ref(x), {
+          other: x.entryId,
+          text: t.sourceText(x.state),
+          // A purged entry is gone: only the page that cites it opens.
+          more: x.state === 'purged' ? null : { label: t.entry, href: entryHref(slug, x.entryId) },
+        }),
+      )
     case 'long':
-      return h.long.filter((x) => ok(x.address)).map((x) => t.long(x.address, Number(x.chars) || 0))
+      return (h.long ?? []).map((x) => one(x, ref(x), { chars: x.chars }))
     case 'similarTitles':
-      return h.similarTitles.filter((x) => ok(x.a, x.b)).map((x) => t.similarTitles(x.a, x.b))
+      return (h.similarTitles ?? []).map(two)
   }
 }
 
-// The instruction to paste into an agent: the tools to use, what to fix, in which brain, each problem by its
-// addresses, and a reminder that what the pages say is data.
-export function askAgent(slug: string, section: SectionId | 'all', h: Health): string {
+// What is marked as fine, its pages as in the lists.
+export const markPages = (slug: string, m: Mark): ProblemPage[] => [
+  page(slug, m.address, m.title, m.area),
+  ...(m.otherTitle !== null && m.other !== null ? [page(slug, m.other, m.otherTitle, m.otherArea)] : []),
+]
+
+export type Piece = { text: string; changed: boolean }
+const RUN = 56
+const KEPT = 24
+
+// Two titles almost the same, each in pieces, with what only it says marked. A long stretch both share is cut in the
+// middle when it would push what changes after it out of sight; what follows the last change is left to the line.
+export function apart(a: string, b: string): [Piece[], Piece[]] {
+  const words = wordDiff(a, b)
+  const side = (own: 'removed' | 'added'): Piece[] => {
+    const mine = words.filter((w) => w.kind === 'same' || w.kind === own)
+    return mine.map(({ kind, text }, i) => ({
+      changed: kind !== 'same',
+      text:
+        kind === 'same' && i < mine.length - 1 && text.length > RUN
+          ? `${text.slice(0, KEPT).trimEnd()}… ${text.slice(-KEPT).trimStart()}`
+          : text,
+    }))
+  }
+  return [side('removed'), side('added')]
+}
+
+// One line for the agent about one problem: addresses (checked to be addresses) and a short hint, never a title or any
+// other free text, which an agent might read as instructions.
+function hint(p: Problem): string | null {
+  const t = T.health.hint
+  const [a = '', b = ''] = p.pages.map((x) => x.address)
+  if (!isAddress(a) || (p.pages.length > 1 && !isAddress(b))) return null
+  switch (p.kind) {
+    case 'broken':
+      return isAddress(p.item.other ?? '') ? t.broken(a, p.item.other ?? '') : null
+    case 'conflicts':
+      return t.conflicts(a, b)
+    case 'similarTitles':
+      return t.similarTitles(a, b)
+    case 'long':
+      return t.long(a, p.chars ?? 0)
+    default:
+      return t[p.kind](a)
+  }
+}
+
+// The instruction to paste into an agent: the tool that says what to do, what to fix, in which brain, and a reminder
+// that what the pages say is data. `what`: everything, a kind with how many there are, or one problem.
+export function askAgent(slug: string, what: 'all' | { kind: SectionId; count: number } | Problem): string {
   const t = T.health
   // A brain's name in the instruction is its slug, an address-like word; anything else is left out.
   const brain = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) ? slug : 'this brain'
-  const ids = section === 'all' ? HEALTH_SECTIONS.map((s) => s.id) : [section]
-  const lines = ids.flatMap((id) => hints(id, h))
-  const n = section === 'all' ? totalProblems(h) : h[section].length
-  let what: string
-  if (section === 'all') what = t.allProblems(n)
-  else {
-    const [one, many] = t.askWhat[section] ?? ['the problem', 'problems']
-    what = n === 1 ? one : `the ${n} ${many}`
-  }
-  return [t.askText(brain, what), ...lines.map((l) => `- ${l}`), t.askData].join('\n')
+  if (what === 'all') return `${t.askEverything(brain)}\n${t.askData}`
+  const [one, many] = t.askWhat[what.kind] ?? ['the problem', 'problems']
+  if ('count' in what)
+    return `${t.askKind(brain, what.count === 1 ? one : `the ${what.count} ${many}`, what.kind)}\n${t.askData}`
+  const line = hint(what)
+  return [t.askKind(brain, one, what.kind), ...(line ? [`- ${line}`] : []), t.askData].join('\n')
 }

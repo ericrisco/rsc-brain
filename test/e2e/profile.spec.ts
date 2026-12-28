@@ -415,7 +415,7 @@ test('CA13: a token made in the profile is shown once, then never again, on the 
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
-  await page.goto('/profile')
+  await page.goto('/profile/agents')
   const tokens = page.getByRole('region', { name: 'Tokens' })
   await tokens.getByRole('button', { name: 'Create a token' }).click()
   await tokens.getByLabel('Name').fill('CA13 e2e')
@@ -477,7 +477,7 @@ test('G6: a new password from the profile signs the person out of their other se
   await p.getByLabel('Password').fill(ADMIN.password)
   await p.getByRole('button', { name: 'Sign in' }).click()
   await expect(p.getByRole('heading', { level: 1, name: 'Your brains' })).toBeVisible()
-  await p.goto('/profile')
+  await p.goto('/profile/security')
   const form = p.getByRole('form', { name: 'Change your password' })
   await form.getByLabel('Current password').fill(ADMIN.password)
   await form.getByLabel('New password').fill('a brand new passphrase for pia')
@@ -487,4 +487,61 @@ test('G6: a new password from the profile signs the person out of their other se
   expect((await elsewhere.request.get('/v1/me')).status()).toBe(401)
   await here.close()
   await elsewhere.close()
+})
+
+// Spec own-email-and-address, D19, on the real server: a person puts on themselves the email of another. What is given to it
+// waits for whoever it belongs to, who finds on the page of the invitation what to do; an administrator frees it in People,
+// and the same link then makes their account. The one who had it signs in with theirs again, with nothing gained.
+test('D19: an email somebody put on themselves gives them nothing, and goes back to its owner', async ({
+  browser,
+  page,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const at = Date.now()
+  await page.request.post('/v1/brains', { headers: WEB, data: { slug: 'd19', purpose: 'For the owner.' } })
+  const [mallory, owner] = [`mallory-${at}@example.test`, `owner-${at}@example.test`]
+  const invite = async (email: string, brains: object[]) => {
+    const r = await page.request.post('/v1/invitations', { headers: WEB, data: { emails: [email], brains } })
+    expect(r.status()).toBe(201)
+  }
+  const come = async (link: string, name: string) => {
+    const p = await (await browser.newContext()).newPage()
+    await p.goto(link)
+    await p.getByLabel('Your name').fill(name)
+    await p.getByLabel('Choose a password').fill(`a long passphrase for ${name}`)
+    await p.getByRole('button', { name: 'Create my account' }).click()
+    await expect(p.getByRole('heading', { level: 1, name: 'Your brains' })).toBeVisible()
+    return p
+  }
+  await invite(mallory, [])
+  const m = await come(await mailLink(page.request, mallory), 'Mallory')
+  await m.goto('/profile')
+  const box = m.getByRole('region', { name: 'Email', exact: true })
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await box.getByLabel('New email').fill(owner)
+  await box.getByLabel('Current password', { exact: true }).fill('a long passphrase for Mallory')
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await expect(box).toContainText('Email not confirmed')
+
+  await invite(owner, [{ slug: 'd19', role: 'curator' }])
+  expect((await m.request.get('/v1/brains/d19')).status()).toBe(404)
+  const link = await mailLink(page.request, owner)
+  const o = await (await browser.newContext()).newPage()
+  await o.goto(link)
+  await expect(o.getByText('An account here already signs in with this email.')).toBeVisible()
+
+  await page.goto('/people')
+  await page.getByRole('main').getByRole('button', { name: 'Mallory', exact: true }).click()
+  const card = page.locator('dialog.side')
+  await card.getByRole('button', { name: 'Take this email off them' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Take this email off them' }).last().click()
+  await expect(card.getByRole('status').filter({ hasText: 'Done.' })).toContainText(mallory)
+
+  const mine = await come(link, 'Olivia')
+  expect((await mine.request.get('/v1/brains/d19')).status()).toBe(200)
+  expect((await m.request.get('/v1/brains/d19')).status()).toBe(404)
+  await m.goto('/profile')
+  await expect(box).toContainText(`You sign in with ${mallory}`)
+  await expect(box).not.toContainText('not confirmed')
 })

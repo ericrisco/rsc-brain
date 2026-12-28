@@ -3,10 +3,10 @@ import { signal } from '@preact/signals'
 import { leftAdmin } from '../lib/flags.ts'
 import { maintenanceOn } from '../lib/maintenance.ts'
 import { textDrafts } from '../lib/settings.ts'
-import { helpOpen, searchOpen } from '../shell/keys.ts'
+import { searchOpen } from '../shell/keys.ts'
 import { createClient, type Upload, xhrFailure } from './client.ts'
 import { clearDrafts } from './draft.ts'
-import { resetResources } from './resource.ts'
+import { lose, resetResources } from './resource.ts'
 
 // Where the app should go next; the router follows it (an expired session, from anywhere).
 export const goTo = signal<{ to: string; replace: boolean } | null>(null)
@@ -23,7 +23,6 @@ export function forgetSession(): void {
   textDrafts.clearAll()
   leftAdmin.value = false
   searchOpen.value = false
-  helpOpen.value = false
 }
 
 // An upload by XMLHttpRequest: fetch cannot say how much of a body has gone yet.
@@ -57,6 +56,8 @@ export const api = createClient({
     goTo.value = { to, replace: true }
   },
   here: () => location.pathname + location.search,
+  // Nothing of a brain stays on screen, nor for when it is opened again, once it says one is not in it.
+  onBrainGone: (slug, why) => lose(`brain:${slug}:`, why),
   onMaintenance: () => {
     maintenanceOn.value = true
   },

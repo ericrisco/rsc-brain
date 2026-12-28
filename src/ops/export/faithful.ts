@@ -13,7 +13,8 @@
 
 import type { Zip } from '../../core/zip.ts'
 import type { Db } from '../../db/db.ts'
-import { agentNameSql, reviewedByAgentSql } from '../../domain/wiki/agent-reviews.ts'
+import { isConfirmed } from '../../domain/accounts.ts'
+import { UNDONE_WAITS } from '../../domain/wiki/health.ts'
 import type { ExportOptions } from './readable.ts'
 import { rowsOf } from './rows.ts'
 
@@ -24,11 +25,6 @@ export const FAITHFUL_VERSION = 1
 const KEPT = `SELECT id FROM entries WHERE brain_id = $1 AND (state = 'active' OR ($2 AND state = 'forgotten'))`
 const kept = (column: string) => `(${column} IS NULL OR ${column} IN (${KEPT}))`
 const keptOrNull = (column: string) => `CASE WHEN ${column} IN (${KEPT}) THEN ${column} END AS ${column}`
-
-// The agent's review a page stands on (spec rsc-brain-agent-review): who, what the agent is called, why and when; null
-// when a person reviewed the page, or nobody did.
-const agentReview = (column: string) =>
-  `CASE WHEN ${reviewedByAgentSql('pages')} THEN ${column} END AS ${column}`
 
 type Kind = { name: string; sql: string; people: string[] }
 
@@ -66,13 +62,9 @@ export const KINDS: readonly Kind[] = [
   {
     name: 'pages',
     sql: `SELECT id, address, type, title, summary, body, tags, status, superseded_by, revision, created_at, updated_at,
-                 protected, protected_by, protected_at, ${agentReview('agent_reviewed_by')},
-                 CASE WHEN ${reviewedByAgentSql('pages')} THEN (
-                   SELECT ${agentNameSql('a', 'pages.agent_reviewed_key')} FROM accounts a WHERE a.id = pages.agent_reviewed_by
-                 ) END AS agent_reviewed_key,
-                 ${agentReview('agent_reviewed_reason')}, ${agentReview('agent_reviewed_at')}
+                 protected, protected_by, protected_at
             FROM pages WHERE brain_id = $1 ORDER BY id`,
-    people: ['protected_by', 'agent_reviewed_by'],
+    people: ['protected_by'],
   },
   {
     name: 'page_addresses',
@@ -100,6 +92,34 @@ export const KINDS: readonly Kind[] = [
            WHERE p.brain_id = $1 AND ${kept('s.entry_id')} ORDER BY s.page_id, s.entry_id NULLS LAST, s.url`,
     people: [],
   },
+  // What is fine as it is in the health of the wiki, with who said it and why (spec rsc-brain-health-for-agents).
+  {
+    name: 'wiki_debates',
+    sql: `SELECT page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name
+            FROM wiki_debates WHERE brain_id = $1 ORDER BY page_a, page_b`,
+    people: ['acknowledged_by'],
+  },
+  {
+    name: 'wiki_health_ok',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by, marked_at, covers,
+                 key_name
+            FROM wiki_health_ok WHERE brain_id = $1 AND ${kept('entry_id')}
+           ORDER BY kind, page_id, other_page, to_address COLLATE "C", entry_id, key_name IS NOT NULL`,
+    people: ['marked_by'],
+  },
+  {
+    name: 'wiki_health_ended',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, why, ended_by,
+                 ended_key, ended_at
+            FROM wiki_health_ended WHERE brain_id = $1 AND ${kept('entry_id')} ORDER BY ended_at, id`,
+    people: ['marked_by', 'ended_by'],
+  },
+  {
+    name: 'wiki_health_undone',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, comment, undone_by, undone_at, since
+            FROM wiki_health_undone u WHERE brain_id = $1 AND ${kept('entry_id')} AND ${UNDONE_WAITS} ORDER BY undone_at, id`,
+    people: ['undone_by'],
+  },
   {
     name: 'proposals',
     sql: `SELECT id, title, reason, author_id, agent, status, supersedes_id, superseded_by, collected, comment,
@@ -118,7 +138,7 @@ export const KINDS: readonly Kind[] = [
   {
     name: 'wiki_settings',
     sql: `SELECT guide, map_intro, stale_days, long_chars, maintenance_every, approvals_since, usage_note,
-                 meaning_excluded, write_mode, entry_lifetimes
+                 meaning_excluded, entry_lifetimes, sleep_enabled, sleep_hours, sleep_entries
             FROM wiki_settings WHERE brain_id = $1`,
     people: [],
   },
@@ -192,10 +212,11 @@ export async function writeFaithful(db: Db, zip: Zip, o: ExportOptions): Promise
   }
   const people =
     // The email only of whoever is a member of the brain now (its curators see those anyway); someone who left
-    // is there by reference and name (review of PR31).
+    // is there by reference and name (review of PR31). Nor one they put on themselves: where this is imported it would
+    // sign what they wrote as whoever's it is.
     (
       await db.query(
-        `SELECT a.id, a.kind, a.name, CASE WHEN m.account_id IS NOT NULL THEN a.email END AS email
+        `SELECT a.id, a.kind, a.name, CASE WHEN m.account_id IS NOT NULL AND ${isConfirmed('a')} THEN a.email END AS email
          FROM accounts a LEFT JOIN memberships m ON m.account_id = a.id AND m.brain_id = $2
         WHERE a.id = ANY($1)`,
         [[...refs.keys()], brainId],

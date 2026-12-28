@@ -6,7 +6,7 @@ import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { disableTotp, newReset, startTotp } from '../../src/domain/login.ts'
-import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
+import { outside, skipPg, waitsFor, withoutAudit } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
@@ -57,6 +57,27 @@ describe('signing in', { skip: skipPg }, () => {
     })
     assert.equal(csrf.status, 403)
     await w.db.query('DELETE FROM login_brakes')
+  })
+
+  it('answers with the rights of the moment it lets in, not those before the password was checked', async () => {
+    const [max, nou] = [await w.person('Max', { isAdmin: true }), await w.person('Nou')]
+    for (const [p, is] of [
+      [max, false],
+      [nou, true],
+    ] as const) {
+      await setPassword(p.id)
+      const email = await emailOf(p.id)
+      let coming: ReturnType<typeof login> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('UPDATE accounts SET is_admin = $2 WHERE id = $1', [p.id, is])
+        coming = outside(() => login(email, PW))
+        assert.ok(await waitsFor(db, coming))
+      })
+      const r = await coming
+      assert.ok(r)
+      assert.equal(r.status, 200, r.text)
+      assert.equal((r.body.account as { isAdmin: boolean }).isAdmin, is)
+    }
   })
 
   it('CA21: after five failures in a row the sixth is refused until the wait, and says when', async () => {
@@ -231,7 +252,7 @@ describe('signing in', { skip: skipPg }, () => {
     const token = await make()
     const good = await look(token)
     assert.equal(good.status, 200, good.text)
-    assert.deepEqual(good.body, { valid: true })
+    assert.deepEqual(good.body, { valid: true, recovery: null })
     assert.equal((await look(token)).status, 200, 'looking twice does not spend it')
     const used = await w.raw('POST', '/v1/auth/reset/confirm', {
       body: { token, password: 'a brand new long password' },
@@ -480,7 +501,7 @@ describe('signing in', { skip: skipPg }, () => {
         // Until it waits for the account, with its code found right.
         for (let i = 0; ; i++) {
           const waits = await db.one(
-            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE accounts SET totp_last_step%'",
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'SELECT password_hash%FROM accounts%FOR NO KEY UPDATE'",
           )
           if (waits) break
           assert.ok(i < 400, `${what} never got there`)

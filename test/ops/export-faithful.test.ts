@@ -60,7 +60,7 @@ describe('the faithful export and the export route (CA13 shape, CA15)', { skip: 
   const all = (files: Map<string, string>) => [...files.values()].join('\n')
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     rita = await w.person('Rita')
     carl = await w.person('Carl')
@@ -167,6 +167,14 @@ describe('the faithful export and the export route (CA13 shape, CA15)', { skip: 
     // Someone who left the brain is there by reference and name, without the email (review of PR31).
     assert.deepEqual(byName.Dora, { ref: byName.Dora?.ref, kind: 'person', name: 'Dora', email: null })
     assert.ok(!all(files).includes('dora'))
+    // Nor one that a member put on themselves: imported elsewhere, it would sign for whoever's it is.
+    const his = await w.db.one(
+      "UPDATE accounts SET confirmed_email = NULL WHERE name = 'Carl' RETURNING email",
+    )
+    const later = JSON.parse((await zipOf('format=faithful')).get('manifest.json') as string) as Json
+    await w.db.query("UPDATE accounts SET confirmed_email = email WHERE name = 'Carl'")
+    assert.equal(byName.Carl?.email, his?.email)
+    assert.equal((later.people as typeof people).find((p) => p.name === 'Carl')?.email, null)
     const carls = ndjson(files.get('entries.ndjson')).find((e) => e.id === ids.carls) as Json
     assert.equal(carls.author, byName.Carl?.ref)
     assert.ok(!('author_id' in carls))

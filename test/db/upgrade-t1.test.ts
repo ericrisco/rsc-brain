@@ -2,7 +2,7 @@
 // with brains, curators, entries, pages and a pending proposal, then the rest of the migrations. What existed keeps
 // working as before: the proposal still waits (CA-U2), the old pages count as reviewed (CA-U6), the old entries start
 // their per-type expiry on the day of the upgrade (CA-U1), every brain is in «Apply automatically» and each curator has
-// a notice that says so, with the way back to «Ask first» (CA-U3). A new installation notifies nobody.
+// a notice that says so (CA-U3). A new installation notifies nobody.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
@@ -111,11 +111,11 @@ describe('upgrade from v0.7.15 (migrations 0032 and 0033)', { skip: skipPg }, ()
     assert.deepEqual({ ...o }, { status: 'pending', hold_reason: null, stale_current: null })
   })
 
-  it('CA-U6: pages that existed count as reviewed and none is protected (CA-A19)', async () => {
-    const p = await t.db.one("SELECT revision, reviewed_revision, protected FROM pages WHERE id = 'pg_1'")
-    assert.deepEqual({ ...p }, { revision: 3, reviewed_revision: 3, protected: false })
+  it('CA-U6: the pages that existed stay as they were and none is protected (CA-A19)', async () => {
+    const p = await t.db.one("SELECT revision, protected FROM pages WHERE id = 'pg_1'")
+    assert.deepEqual({ ...p }, { revision: 3, protected: false })
     const changes = await t.db.one('SELECT count(*)::int AS n FROM wiki_changes')
-    assert.equal(changes?.n, 0, 'nothing enters Review later')
+    assert.equal(changes?.n, 0, 'nothing is recorded as a change')
   })
 
   it('CA-U1: old entries start counting on the day of the upgrade, not on their creation', async () => {
@@ -130,7 +130,7 @@ describe('upgrade from v0.7.15 (migrations 0032 and 0033)', { skip: skipPg }, ()
       )
   })
 
-  it('CA-U3: every brain applies at once; each active curator has a notice with the way back', async () => {
+  it('CA-U3: every brain applies at once; each active curator has a notice that says so', async () => {
     const modes = await t.db.query('SELECT brain_id, write_mode, entry_lifetimes FROM wiki_settings')
     assert.deepEqual(
       modes.map((m) => ({ ...m })),
@@ -151,8 +151,7 @@ describe('upgrade from v0.7.15 (migrations 0032 and 0033)', { skip: skipPg }, ()
       String(yt?.text),
       /The wiki of "Our channel" now applies agents' changes at once, with undo\./,
     )
-    assert.match(String(yt?.text), /Settings › Memory: \/b\/[a-z0-9-]+\/settings\/memory$/)
-    assert.match(String(yt?.text), /\/b\/yt\/settings/)
+    assert.match(String(yt?.text), / To make a page wait for a curator, protect it\.$/)
     const audit = await t.db.query(
       "SELECT brain_id, outcome, detail FROM audit WHERE action = 'wiki.mode' ORDER BY brain_id",
     )

@@ -14,6 +14,7 @@
 import { newId } from '../../core/ids.ts'
 import { UnzipError } from '../../core/unzip.ts'
 import type { Db } from '../../db/db.ts'
+import { isConfirmed } from '../../domain/accounts.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
 import { nearHash } from '../../domain/near.ts'
@@ -54,6 +55,8 @@ type Spec = {
   refs: Record<string, IdKind>
   // Set after every row is in (they point within the same table).
   later?: string[]
+  // What only an export of before v0.16 says: read, and left behind.
+  gone?: string[]
 }
 const people = (...cols: string[]) => Object.fromEntries(cols.map((c) => [c.replace(/_id$/, ''), c]))
 export const FILES: Record<string, Spec> = {
@@ -102,12 +105,18 @@ export const FILES: Record<string, Spec> = {
     id: 'page',
     columns:
       `id address type title summary body tags status superseded_by revision created_at updated_at protected
-      protected_by protected_at agent_reviewed_by agent_reviewed_key agent_reviewed_reason agent_reviewed_at`.split(
-        /\s+/,
-      ),
-    people: people('protected_by', 'agent_reviewed_by'),
+      protected_by protected_at`.split(/\s+/),
+    people: people('protected_by'),
     refs: { superseded_by: 'page' },
     later: ['superseded_by'],
+    // An agent's review of a page: every page is seen as it is (spec rsc-brain-trust-valid-keys, D3).
+    gone: [
+      'reviewed_revision',
+      'agent_reviewed_by',
+      'agent_reviewed_key',
+      'agent_reviewed_reason',
+      'agent_reviewed_at',
+    ],
   },
   page_addresses: {
     table: 'page_addresses',
@@ -153,13 +162,46 @@ export const FILES: Record<string, Spec> = {
     people: {},
     refs: { page_id: 'page', entry_id: 'entry' },
   },
+  // Older exports have none of these three.
+  wiki_debates: {
+    table: 'wiki_debates',
+    columns: 'page_a page_b acknowledged_by acknowledged_at reason key_name'.split(' '),
+    people: people('acknowledged_by'),
+    refs: { page_a: 'page', page_b: 'page' },
+  },
+  wiki_health_ok: {
+    table: 'wiki_health_ok',
+    columns:
+      'kind page_id other_page to_address entry_id chars titles reason marked_by marked_at covers key_name'.split(
+        ' ',
+      ),
+    people: people('marked_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
+  wiki_health_ended: {
+    table: 'wiki_health_ended',
+    columns:
+      'kind page_id other_page to_address entry_id reason marked_by marked_at key_name why ended_by ended_key ended_at'.split(
+        ' ',
+      ),
+    people: people('marked_by', 'ended_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
+  wiki_health_undone: {
+    table: 'wiki_health_undone',
+    columns: 'kind page_id other_page to_address entry_id comment undone_by undone_at since'.split(' '),
+    people: people('undone_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
   wiki_settings: {
     table: 'wiki_settings',
     columns:
-      `guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded write_mode
-      entry_lifetimes`.split(/\s+/),
+      `guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
+      entry_lifetimes sleep_enabled sleep_hours sleep_entries`.split(/\s+/),
     people: {},
     refs: {},
+    // Every wiki applies at once (D8), also one whose export says «ask_first».
+    gone: ['write_mode'],
   },
   wiki_log: {
     table: 'wiki_log',
@@ -182,9 +224,31 @@ const ORDER = [
   'page_revisions',
   'page_links',
   'page_sources',
+  'wiki_debates',
+  'wiki_health_ok',
+  'wiki_health_ended',
+  'wiki_health_undone',
   'wiki_settings',
   'wiki_log',
 ]
+// A pair of pages is kept smaller id first, as this database orders them: under new ids, or in another collation, the
+// order of the export may not be that one.
+const PAIR_SORTED: Record<string, string> = {
+  'wiki_debates.page_a': 'least(page_a, page_b)',
+  'wiki_debates.page_b': 'greatest(page_a, page_b)',
+  'wiki_health_undone.page_id':
+    'CASE WHEN other_page IS NULL THEN page_id ELSE least(page_id, other_page) END',
+  'wiki_health_undone.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
+  'wiki_health_ok.page_id': 'least(page_id, other_page)',
+  'wiki_health_ok.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
+}
+// What was said of the health: when it was, and up to when they had read. A moment to come would hide what is new for ever.
+const SAID_BY_NOW: Record<string, string[]> = {
+  wiki_debates: ['acknowledged_at'],
+  wiki_health_ok: ['marked_at', 'covers'],
+  wiki_health_ended: ['marked_at', 'ended_at'],
+  wiki_health_undone: ['undone_at', 'since'],
+}
 // Tables that need a key of this installation: the importer's.
 const KEYED = new Set(['sessions', 'page_revisions', 'proposals'])
 // The ids an export may hold: what this product makes ("ent_…"), and nothing that could be anything else.
@@ -289,7 +353,7 @@ export async function planFaithful(tree: FileTree): Promise<FaithfulPlan> {
       if (!row || typeof row !== 'object' || Array.isArray(row))
         throw bad(`line ${line} of ${name}.ndjson is not a row`)
       for (const k of Object.keys(row))
-        if (!spec.columns.includes(k))
+        if (!spec.columns.includes(k) && !spec.gone?.includes(k))
           throw bad(`${name}.ndjson has a column "${k.slice(0, 40)}" an export never writes`)
       list.push(row as Record<string, unknown>)
     }
@@ -446,7 +510,7 @@ export async function writeFaithful(
   const wrong = await importOrderProblems(db)
   if (wrong.length) throw new Error(`The faithful import does not know how to fill ${wrong.join(', ')}.`)
   const fixes = addressFixes(plan)
-  // People: a member of this brain with that email, or an author made now.
+  // People: a member of this brain whose email that is, or an author made now.
   const who = new Map<string, string>()
   let matched = 0
   let authors = 0
@@ -454,7 +518,7 @@ export async function writeFaithful(
     const found = p.email
       ? await db.one(
           `SELECT a.id FROM accounts a JOIN memberships m ON m.account_id = a.id AND m.brain_id = $2
-            WHERE a.email = $1 AND a.kind = 'person' AND a.status = 'active'`,
+            WHERE a.email = $1 AND a.kind = 'person' AND a.status = 'active' AND ${isConfirmed('a')}`,
           [p.email, brainId],
         )
       : null
@@ -472,28 +536,6 @@ export async function writeFaithful(
     ])
     who.set(p.ref, id)
     authors += 1
-  }
-  // Who reviewed a page through their agent, always as an author of the import, also when they are a member here: that
-  // review was not made in this installation (spec rsc-brain-agent-review).
-  const reviewers = new Map<string, { id: string; service: string | null }>()
-  const byRef = new Map(plan.people.map((p) => [p.ref, p]))
-  const reviewerOf = async (r: string) => {
-    const known = reviewers.get(r)
-    if (known) return known
-    const p = byRef.get(r)
-    let id = who.get(r)
-    if (!p || !id) throw bad(`pages names someone (${r.slice(0, 20)}) its manifest does not`)
-    if ((await db.one('SELECT kind FROM accounts WHERE id = $1', [id]))?.kind !== 'author') {
-      id = newId('acc')
-      await db.query("INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', $2, $3)", [
-        id,
-        authorName(p.name),
-        o.now,
-      ])
-    }
-    const made = { id, service: p.kind === 'service' ? p.name : null }
-    reviewers.set(r, made)
-    return made
   }
   // The ids of the export, kept unless one is already here.
   const own: Record<IdKind, Set<string>> = {
@@ -594,19 +636,9 @@ export async function writeFaithful(
       // An import line of the export named who imported in its text, a name this installation could not anonymise:
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
-      // A person imports: every page comes in reviewed (spec learning-memory A1); «Review later» starts empty here.
-      // What an agent reviewed stays an agent's review, never a person's (spec rsc-brain-agent-review).
-      if (name === 'pages') {
-        const byAgent = row.agent_reviewed_at != null
-        row.reviewed_revision = byAgent ? 0 : row.revision
-        row.agent_reviewed_revision = byAgent ? row.revision : 0
-        // Named as imported, the agent as well as whose it is. A service is the agent itself, whatever its key is called.
-        if (typeof raw.agent_reviewed_by === 'string') {
-          const by = await reviewerOf(raw.agent_reviewed_by)
-          row.agent_reviewed_by = by.id
-          row.agent_reviewed_key = authorName(by.service ?? String(row.agent_reviewed_key ?? ''))
-        }
-      }
+      // The key a mark was made with is one of the installation it comes from.
+      if (['wiki_debates', 'wiki_health_ok', 'wiki_health_ended'].includes(name))
+        for (const c of ['key_name', 'ended_key']) if (row[c] != null) row[c] = authorName(String(row[c]))
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
@@ -646,10 +678,14 @@ export async function writeFaithful(
       const batch = out.slice(i, i + 500)
       await datesFit(db, dates, spec.table, batch)
       const cols = [...new Set(batch.flatMap((r) => Object.keys(r)))]
+      const value = (c: string) =>
+        SAID_BY_NOW[spec.table]?.includes(c)
+          ? `CASE WHEN ${c} IS NOT NULL THEN least(${c}, '${o.now.toISOString()}'::timestamptz) END`
+          : (PAIR_SORTED[`${spec.table}.${c}`] ?? c)
       await fits(spec.table, () =>
         db.query(
           `INSERT INTO ${spec.table} (${cols.join(', ')})
-           SELECT ${cols.join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
+           SELECT ${cols.map(value).join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
           [JSON.stringify(batch)],
         ),
       )
@@ -659,6 +695,18 @@ export async function writeFaithful(
     const [col, v] = Object.entries(l.sets)[0] as [string, unknown]
     await fits(l.table, () => db.query(`UPDATE ${l.table} SET ${col} = $2 WHERE id = $1`, [l.key.id, v]))
   }
+  // An export of before v0.16 may bring a proposal purged when it had applied only in part, whose emptied parts wait: they are
+  // discarded, as the update does with those that were here (migration 0049; spec rsc-brain-trust-valid-keys, A7).
+  await db.query(
+    `UPDATE proposal_ops o SET status = 'undone'
+       FROM proposals p WHERE p.id = o.proposal_id AND p.brain_id = $1 AND p.purged_at IS NOT NULL AND o.status = 'pending'`,
+    [brainId],
+  )
+  await db.query(
+    `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+      WHERE brain_id = $1 AND purged_at IS NOT NULL AND status IN ('pending', 'partially_applied')`,
+    [brainId],
+  )
   const count = async (sql: string) => Number((await db.one(sql, [brainId]))?.n ?? 0)
   const addresses = (
     await db.query('SELECT address FROM pages WHERE brain_id = $1 ORDER BY address', [brainId])

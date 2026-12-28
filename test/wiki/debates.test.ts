@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { lastWrite } from '../../src/ops/backup/backup.ts'
+import { careSaving } from '../helpers/care.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -70,19 +71,19 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
     assert.deepEqual([h.conflicts.length, h.debates.length], [1, 0])
   })
 
-  it('a known debate does not make the wiki need a cleanup, and the agent is not told to settle it', async () => {
-    w.advance(25 * 3_600_000)
-    assert.equal((await health()).maintenance.suggested, true)
-    const context = async () =>
-      ((await w.call(ana.key, 'GET', '/v1/brains/yt/context')).body as { cleanup?: unknown }).cleanup ?? null
-    // Positive control: before the debate is marked, the agent is asked for a cleanup.
-    assert.notEqual(await context(), null)
+  it('an agent asked to clean is told to settle a contradiction, not a known debate; nobody is asked for it unasked', async () => {
+    const told = async () =>
+      ((await w.call(ana.key, 'GET', '/v1/brains/yt/wiki/health')).body as { todo: { kind: string }[] }).todo
+        .map((t) => t.kind)
+        .includes('conflicts')
+    assert.equal(await told(), true)
     await debate(ericWeb, true)
-    const h = await health()
-    assert.equal(h.maintenance.suggested, false)
-    assert.equal(await context(), null)
+    assert.equal(await told(), false)
     await debate(ericWeb, false)
-    assert.equal((await health()).maintenance.suggested, true)
+    assert.equal(await told(), true)
+    // It is for whoever asks for the cleaning: nothing an agent saves offers it.
+    assert.equal((await health()).maintenance.suggested, false)
+    assert.equal('cleanup' in ((await w.call(ana.key, 'GET', '/v1/brains/yt/context')).body as object), false)
   })
 
   it('only a curator, in the web, marks a debate, and only between pages that contradict each other', async () => {
@@ -326,6 +327,7 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
   })
 
   it('an import is a baseline: the cleanup is not due for 24 hours after it', async () => {
+    assert.equal((await make('lone')).status, 201)
     assert.equal((await health()).maintenance.suggested, true)
     await w.db.query("UPDATE brains SET imported_at = $1, imported_from = 'a folder' WHERE slug = 'yt'", [
       w.clock(),
@@ -333,14 +335,8 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
     assert.equal((await health()).maintenance.suggested, false)
     w.advance(25 * 3_600_000)
     assert.equal((await health()).maintenance.suggested, true)
-    const cleanup = (
-      (await w.call(ana.key, 'GET', '/v1/brains/yt/context')).body as {
-        cleanup?: { suggestion: string }
-      }
-    ).cleanup
-    assert.ok(cleanup)
-    assert.doesNotMatch(cleanup.suggestion, /never been cleaned/)
-    assert.match(cleanup.suggestion, /no cleanup since it was imported/)
+    w.advance(25 * 3_600_000)
+    assert.ok(await careSaving(w, ana.key, 'yt'))
   })
 
   it('restore impact records both debate changes and ignores repeated requests', async () => {

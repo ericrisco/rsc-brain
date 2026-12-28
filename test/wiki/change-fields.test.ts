@@ -1,5 +1,4 @@
-// A change of «Review later» shows all it changed, not only the body (spec rsc-brain-agent-review, CA4: an agent keeps
-// only what it read): the title, summary, type, tags, status, what supersedes it, sources, links and address, each
+// A change of the wiki shows all it changed, not only the body (spec rsc-brain-agent-review, CA4): the title, summary, type, tags, status, what supersedes it, sources, links and address, each
 // before and after, and only those that changed. What was purged, or the caller may not read, is said and never shown.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -11,7 +10,6 @@ type Field = { field: string; before: unknown; after: unknown; purged?: true }
 type Detail = {
   parts: Array<{ address: string; diff: string; created: boolean; fields: Field[] }>
   sourceEntries: Array<{ id: string; title: string | null; state: string }>
-  fingerprint: string
 }
 
 describe('a change shows every field it changed', { skip: skipPg }, () => {
@@ -202,7 +200,7 @@ describe('a change shows every field it changed', { skip: skipPg }, () => {
     ])
   })
 
-  it('a source forgotten since: its title only for a curator; purged, for nobody; in a conflict too', async () => {
+  it('a source forgotten since: its title only for a curator; purged, for nobody', async () => {
     const [mine, lost] = [await save('Forgotten entry'), await save('Purged entry')]
     const address = await page()
     const id = await propose([
@@ -223,13 +221,6 @@ describe('a change shows every field it changed', { skip: skipPg }, () => {
       ['Forgotten entry', 'forgotten'],
       [null, 'purged'],
     ])
-    const r = await w.call(hermes.key, 'POST', `/v1/wiki/changes/${id}/keep`, {
-      fingerprint: 'an old one',
-      reason: 'R.',
-    })
-    assert.equal(r.body.error?.code, 'change_changed')
-    assert.deepEqual((r.body.error as unknown as { current: Detail }).current, await read(id))
-    assert.doesNotMatch(r.text, /Forgotten entry|Purged entry/)
   })
 
   it('a purged revision: what was purged is said, not shown; its type, status and address stay', async () => {
@@ -253,37 +244,5 @@ describe('a change shows every field it changed', { skip: skipPg }, () => {
       ...['title', 'summary', 'tags', 'sources', 'links'].map(gone),
     ])
     assert.doesNotMatch(JSON.stringify(await read(id)), /zerzura|Old title/i)
-  })
-
-  it('the fingerprint moves when any of them changes after it was read', async () => {
-    const other = await page()
-    const by = await page()
-    const after: Record<string, (address: string) => Json[]> = {
-      title: (address) => [{ op: 'edit', address, baseRevision: 2, title: 'Later' }],
-      summary: (address) => [{ op: 'edit', address, baseRevision: 2, summary: 'Later.' }],
-      type: (address) => [{ op: 'edit', address, baseRevision: 2, type: 'guide' }],
-      tags: (address) => [{ op: 'edit', address, baseRevision: 2, tags: ['later'] }],
-      sources: (address) => [{ op: 'edit', address, baseRevision: 2, sources: [{ entryId: entry[1] }] }],
-      links: (address) => [{ op: 'link', address, kind: 'related', to: other }],
-      status: (address) => [{ op: 'status', address, status: 'stale' }],
-      supersededBy: (address) => [
-        { op: 'link', address: by, kind: 'supersedes', to: address },
-        { op: 'status', address, status: 'superseded', supersededBy: by },
-      ],
-      address: (address) => [{ op: 'move', address, to: `${address}/later` }],
-    }
-    for (const [field, ops] of Object.entries(after)) {
-      const address = await page()
-      const id = await propose([{ op: 'edit', address, baseRevision: 1, body: 'Read.' }])
-      const { fingerprint } = await read(id)
-      assert.equal((await read(id)).fingerprint, fingerprint, 'it is the same while nothing changes')
-      await propose(ops(address))
-      assert.notEqual((await read(id)).fingerprint, fingerprint, field)
-      const r = await w.call(hermes.key, 'POST', `/v1/wiki/changes/${id}/keep`, {
-        fingerprint,
-        reason: 'As read.',
-      })
-      assert.equal(r.body.error?.code, 'change_changed', field)
-    }
   })
 })

@@ -7,7 +7,7 @@ import { brainNotFound, invalid, notFound } from '../core/errors.ts'
 import { endGrant } from './connections.ts'
 import { type Ctx, ok } from './context.ts'
 import { inWeb } from './guards.ts'
-import { mintPersonToken } from './keys.ts'
+import { mintPersonToken, stillOpen } from './keys.ts'
 import { EXPIRY_NOTICE_DAYS } from './notices.ts'
 import { grantOnCreate, wikiWriteOf } from './wiki/writers.ts'
 
@@ -71,6 +71,7 @@ export async function createToken(
   const perm = input.perm
   const k = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    await stillOpen(db, ctx.who.credential.id)
     const k = await mintPersonToken(db, ctx.clock, {
       accountId: ctx.who.accountId,
       name,

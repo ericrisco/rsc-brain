@@ -9,7 +9,6 @@
 import type { Zip } from '../../core/zip.ts'
 import type { Db, Row } from '../../db/db.ts'
 import type { Brain } from '../../domain/context.ts'
-import { agentNameSql, isReviewedByAgent } from '../../domain/wiki/agent-reviews.ts'
 import { LINK_KINDS } from '../../domain/wiki/model.ts'
 import { rowsOf } from './rows.ts'
 import {
@@ -134,9 +133,7 @@ export async function writeReadable(db: Db, zip: Zip, o: ExportOptions): Promise
   // The pages, by pieces.
   for await (const r of rowsOf(
     db,
-    `SELECT id, address, type, title, summary, body, tags, status, superseded_by, revision, created_at, updated_at,
-            reviewed_revision, agent_reviewed_revision, agent_reviewed_at, agent_reviewed_reason,
-            (SELECT ${agentNameSql('a', 'pages.agent_reviewed_key')} FROM accounts a WHERE a.id = agent_reviewed_by) AS agent
+    `SELECT id, address, type, title, summary, body, tags, status, superseded_by, revision, created_at, updated_at
        FROM pages WHERE brain_id = $1 AND status <> 'retired' ORDER BY address COLLATE "C", id`,
     [brainId],
   )) {
@@ -174,9 +171,6 @@ export async function writeReadable(db: Db, zip: Zip, o: ExportOptions): Promise
     const srcs = sources.get(id) ?? []
     const left = srcs.filter((s) => !s.ok).length
     const superseded = r.superseded_by == null ? null : byId.get(String(r.superseded_by))?.address
-    // Who reviewed the page as it is: a person, only an agent (which, when and why), or nobody yet.
-    const byAgent = isReviewedByAgent(r)
-    const review = byAgent ? 'agent' : Number(r.revision) > Number(r.reviewed_revision) ? 'none' : 'person'
     const head = frontmatter([
       ['export', 2],
       ['title', String(r.title)],
@@ -194,10 +188,6 @@ export async function writeReadable(db: Db, zip: Zip, o: ExportOptions): Promise
       ['revision', Number(r.revision)],
       ['created', iso(r.created_at)],
       ['updated', iso(r.updated_at)],
-      ['review', review],
-      ['reviewed-by-agent', byAgent ? String(r.agent) : null],
-      ['agent-review-date', byAgent ? iso(r.agent_reviewed_at) : null],
-      ['agent-review-reason', byAgent ? (r.agent_reviewed_reason ?? null) : null],
     ])
     const parts = [head, `# ${plain(oneLine(String(r.title)))}\n`]
     if (String(r.summary).trim()) parts.push(`> ${plain(oneLine(String(r.summary)))}\n`)

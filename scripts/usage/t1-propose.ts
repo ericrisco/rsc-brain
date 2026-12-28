@@ -1,10 +1,10 @@
-// Usage of T005 (spec learning-memory A1, R1: CA-A1, A4, A5, A7, A8, A11, A20): proposals that apply at once, on a clean
+// Usage of T005 (spec learning-memory A1, R1: CA-A1, A4, A5, A8, A11, A20): proposals that apply at once, on a clean
 // installation, over HTTP and /mcp only, as an agent's key and the web would.
 //   - a contributor's proposal applies: a revision and a log line, and the answer says «applied»;
 //   - half on a protected page: that half waits («held», protected), the other applies;
 //   - an edit on an old revision comes back with the current page («returned»); sent again on it, it applies;
 //   - the same request key twice: one revision; by MCP too;
-//   - «Ask first»: the answer of v0.7.15 plus the new fields, nothing applied; a reader is refused.
+//   - a reader is refused.
 //
 //   RSC_BRAIN_PG_URL=… node scripts/usage/t1-propose.ts [--no-build]
 import { execFile } from 'node:child_process'
@@ -194,28 +194,6 @@ try {
       (await page('by-mcp'))?.revision === 1,
   )
 
-  await call(web, 'PUT', '/v1/brains/demo/wiki/settings', { writeMode: 'ask_first' }, (b) => ({
-    writeMode: b.writeMode,
-  }))
-  const asked = await call(
-    cole,
-    'POST',
-    '/v1/brains/demo/proposals',
-    { title: 'Asked first', ops: [create('asked')] },
-    (b) => ({ ...r1(b), keys: Object.keys(b).sort() }),
-  )
-  const ab = asked.body as unknown as R1 & Record<string, unknown>
-  check(
-    'CA-A7: «Ask first»: nothing applies, the proposal is pending with the fields of v0.7.15 and the new ones',
-    ab.status === 'held' &&
-      ab.proposal.status === 'pending' &&
-      ['proposal', 'ops', 'warnings', 'coherence', 'neighbours', 'held', 'pages'].every((k) => k in ab) &&
-      (await page('asked')) === undefined,
-  )
-  await pause()
-  await call(web, 'PUT', '/v1/brains/demo/wiki/settings', { writeMode: 'auto' }, (b) => ({
-    writeMode: b.writeMode,
-  }))
   const byReader = await call(rita, 'POST', '/v1/brains/demo/proposals', {
     title: 'Reader',
     ops: [create('nope')],

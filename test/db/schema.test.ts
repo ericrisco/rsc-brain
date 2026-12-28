@@ -144,14 +144,14 @@ describe('schema 0032 constraints', { skip: skipPg }, () => {
     await rejects("UPDATE proposals SET status = 'lost' WHERE id = 'prp_0'")
   })
 
-  it('a change for review has a closed list of states; its parts too', async () => {
+  it('a change has a closed list of states; its parts too', async () => {
     await t.db.query(
       `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, created_at)
        VALUES ('chg_1', 'brn_a', 'wlg_1', 'acc_p', 'crd_x', $1)`,
       [now],
     )
     const c = await t.db.one("SELECT state FROM wiki_changes WHERE id = 'chg_1'")
-    assert.equal(c?.state, 'pending_review')
+    assert.equal(c?.state, 'accepted')
     for (const state of ['kept', 'undone', 'partly_undone'])
       await t.db.query("UPDATE wiki_changes SET state = $1 WHERE id = 'chg_1'", [state])
     await rejects("UPDATE wiki_changes SET state = 'forgotten' WHERE id = 'chg_1'")

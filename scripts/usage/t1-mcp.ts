@@ -192,7 +192,7 @@ try {
     (b) => ({ status: (b.proposal as { status: string }).status, undo: b.undo }),
   )
   check(
-    'CA-A18: the key with the permission applies the part that waits, into «Review later»',
+    'CA-A18: the key with the permission applies the part that waits',
     /^chg_/.test(String(d.result?.undo)),
   )
   const nope = await cole.call('brain_undo', { id: r1.undo })

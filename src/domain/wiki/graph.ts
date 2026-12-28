@@ -12,6 +12,8 @@ import { LINK_KINDS, PAGE_STATUSES, PAGE_TYPES } from './model.ts'
 export const GRAPH_MAX_PAGES = 2000
 // How many groups or pages of what cannot be drawn whole; fewer when they would not fit in an answer.
 export const GRAPH_PART = 500
+// The most a reader can ask for instead (`most`).
+export const GRAPH_MOST = 1000
 // A body mentions a page with [[address]]; the typed links come after. Edges carry the index of their kind.
 export const GRAPH_KINDS = ['mentions', ...LINK_KINDS] as const
 
@@ -140,11 +142,18 @@ export const LOOSE_MAX = 50
 // more pages with nothing deeper to split them by: only a part (GRAPH_PART), the largest groups or the most linked
 // pages. Whether it comes as pages or groups is decided once, on all the pages at the prefix; the filters (the same
 // as the list's) only narrow what is counted and drawn, so filtering never reshapes the picture, and what they leave
-// of something drawn in part is drawn whole when it is few.
+// of something drawn in part is drawn whole when it is few. `most`: how many to send of what comes in part.
 export function graphView(
   allPages: GraphPage[],
   allLinks: GraphLink[],
-  o: { prefix?: string; max?: number; maxChars?: number; filters?: GraphFilters; loose?: boolean } = {},
+  o: {
+    prefix?: string
+    max?: number
+    maxChars?: number
+    filters?: GraphFilters
+    loose?: boolean
+    most?: number
+  } = {},
 ): GraphView {
   const max = o.max ?? GRAPH_MAX_PAGES
   // The route passes the size of an answer (spec B5); without it nothing is too big.
@@ -307,9 +316,10 @@ export function graphView(
   }
 
   const keptMembers = filtering ? members.filter((p) => keptSet.has(p.address)) : members
-  // As many as fit, from GRAPH_PART down.
+  // As many as fit, from GRAPH_PART down by halves; from the number asked for, by smaller steps.
   const part = (total: number, draw: (most: number) => GraphView): GraphView => {
-    for (let most = Math.min(GRAPH_PART, max); most >= 1; most = Math.floor(most / 2)) {
+    const less = o.most ? 0.85 : 0.5
+    for (let most = Math.min(o.most ?? GRAPH_PART, max); most >= 1; most = Math.floor(most * less)) {
       const v = draw(most)
       if (fits(v, maxChars)) return v
     }
@@ -397,7 +407,7 @@ export const PREFIX = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
 export async function wikiGraph(
   ctx: Ctx,
   slug: string,
-  o: GraphFilters & { prefix?: string; loose?: boolean; maxChars: number },
+  o: GraphFilters & { prefix?: string; loose?: boolean; most?: number; maxChars: number },
 ): Promise<GraphView> {
   if (o.prefix !== undefined && !PREFIX.test(o.prefix))
     throw invalid(
@@ -407,11 +417,12 @@ export async function wikiGraph(
   checkFilters(o)
   const { brain } = await inBrain(ctx, { slug })
   const { pages, links } = await graphData(ctx.db, brain.id)
-  const { maxChars, prefix, loose, ...filters } = o
+  const { maxChars, prefix, loose, most, ...filters } = o
   return graphView(pages, links, {
     maxChars,
     filters,
     ...(prefix === undefined ? {} : { prefix }),
     ...(loose ? { loose } : {}),
+    ...(most ? { most } : {}),
   })
 }

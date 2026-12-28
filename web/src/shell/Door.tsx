@@ -10,9 +10,6 @@ import { Brand } from '../ui/Brand.tsx'
 import { LanguagePicker } from '../ui/LanguagePicker.tsx'
 import { OfflineStrip } from '../ui/states.tsx'
 import { DoorScene } from './DoorScene.tsx'
-import { HelpDialog } from './HelpDialog.tsx'
-import { Keyboard } from './Keyboard.tsx'
-import { helpOpen } from './keys.ts'
 
 export function Door({
   children,
@@ -39,13 +36,8 @@ export function Door({
       </main>
       <footer>
         <span>{T.product}</span>
-        <button type="button" class="linkish keyboard-only" onClick={() => (helpOpen.value = true)}>
-          {T.shell.shortcuts}
-        </button>
       </footer>
       {quiet ? null : <DoorScene />}
-      <Keyboard signedIn={false} brain={null} />
-      <HelpDialog signedIn={false} inBrain={false} />
     </div>
   )
 }

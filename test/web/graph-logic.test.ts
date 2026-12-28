@@ -18,11 +18,11 @@ import {
   keepInView,
   keyOf,
   LARGEST,
-  largestOf,
   linksOf,
   modelOf,
   NO_FILTERS,
   neighbourhood,
+  partOf,
   placeOf,
   RINGS,
   radial,
@@ -501,7 +501,7 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     ],
   }
   it('keeps the largest, the gathered pages of the level and the links between those kept', () => {
-    const a = largestOf(many)
+    const a = partOf(many, LARGEST)
     assert.equal(a.groups.length, LARGEST + 1)
     assert.ok(a.groups.some((g) => g.prefix === 'law-299') && !a.groups.some((g) => g.prefix === 'law-1'))
     assert.ok(a.groups.some((g) => g.loose))
@@ -509,8 +509,8 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     assert.equal(a.total, 9000, 'the total stays the whole wiki’s')
   })
   it('a graph with few groups, or of pages, is left as it is', () => {
-    assert.equal(largestOf(groups), groups)
-    assert.equal(largestOf(pages), pages)
+    assert.equal(partOf(groups, LARGEST), groups)
+    assert.equal(partOf(pages, LARGEST), pages)
   })
   it('the words find a title whatever its accents, as the server does', () => {
     const m = modelOf({

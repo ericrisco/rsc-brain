@@ -6,7 +6,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { invalidate, invalidateByEvent } from '../api/resource.ts'
 import { follow, type SourceLike, type Stream } from './stream.ts'
 
-export function useStream(slug: string | null): Stream | null {
+// `keep`: how many events the screen holds, when not the usual number.
+export function useStream(slug: string | null, keep?: number): Stream | null {
   const [stream, setStream] = useState<Stream | null>(null)
   useEffect(() => {
     if (!slug || typeof EventSource === 'undefined') return
@@ -17,6 +18,7 @@ export function useStream(slug: string | null): Stream | null {
       { open: (url) => new EventSource(url) as unknown as SourceLike, doc: document },
       {
         history: true,
+        ...(keep === undefined ? {} : { keep }),
         onEvent: (e) => {
           kinds.add(e.kind)
           flush ??= setTimeout(() => {

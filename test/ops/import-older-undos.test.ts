@@ -1,5 +1,5 @@
 // What a purge of a proposal reaches in a brain that came from another installation (review of v0.10.0, third round). A
-// faithful export carries no changes of «Review later», so there the undos of a proposal are told by what they left: the
+// faithful export carries no changes of the wiki, so there the undos of a proposal are told by what they left: the
 // notes of their revisions, their lines of the log and their corrections. With an export the real v0.9.0 made
 // (test/fixtures/v0.9.0-undos.make.ts), whose undos of undos do not say which proposal they came from, and with one of
 // this version. After purging, nothing of it is left, whoever looks.

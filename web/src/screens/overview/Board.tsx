@@ -30,7 +30,6 @@ import type { Stats } from '../Home.tsx'
 import { conflictsHref, sessionsHref } from '../journal/common.tsx'
 import { memoryResource, percent } from '../MemoryHealth.tsx'
 import { inboxHref } from '../proposals/data.ts'
-import { reviewHref } from '../review/data.ts'
 import { useFilters } from '../wiki/common.tsx'
 
 const lang = () => (locale.value === 'es' ? 'es-ES' : 'en-GB')
@@ -127,17 +126,7 @@ function KpiTile({ k }: { k: Kpi }) {
 
 const signed = (per: number) => `${per > 0 ? '+' : ''}${formatNumber(per)} %`
 
-function Numbers({
-  slug,
-  stats,
-  curator,
-  charts,
-}: {
-  slug: string
-  stats: Stats
-  curator: boolean
-  charts: Charts | undefined
-}) {
+function Numbers({ slug, stats, charts }: { slug: string; stats: Stats; charts: Charts | undefined }) {
   const o = T.overview
   const base = `/b/${encodeURIComponent(slug)}`
   const p = charts?.points ?? []
@@ -154,7 +143,6 @@ function Numbers({
   const changed = sum(p, (x) => x.changes)
   const [, conflicts] = o.conflicts(stats.conflicts)
   const [, pending] = o.pending(stats.pendingProposals)
-  const [, later] = o.awaitingReview(stats.pendingReview ?? 0)
   // What waits for the person has its own row, above the figures.
   const waiting: (Kpi | null)[] = [
     stats.pendingProposals
@@ -165,15 +153,6 @@ function Numbers({
           href: inboxHref(slug),
           waits: true,
           more: { text: o.pendingHint },
-        }
-      : null,
-    curator && stats.pendingReview
-      ? {
-          key: 'later',
-          n: stats.pendingReview,
-          label: later,
-          href: reviewHref(slug),
-          more: { text: o.awaitingReviewHint },
         }
       : null,
     stats.conflicts
@@ -591,7 +570,7 @@ export function Board({
   const pages = c !== undefined && c.types.length > 0
   return (
     <>
-      <Numbers slug={slug} stats={stats} curator={curator} charts={c} />
+      <Numbers slug={slug} stats={stats} charts={c} />
       {charts.stale && charts.error ? (
         <ErrorState error={charts.error} onRetry={charts.retry} focus={false} />
       ) : null}

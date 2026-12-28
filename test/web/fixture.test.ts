@@ -11,6 +11,7 @@ import { generate } from '../../web/test/data/generate.ts'
 import { filesOf } from '../helpers/unzip.ts'
 import { type Fixture, startFixture } from './fixture/fixture.ts'
 import { validate, validateSchema } from './fixture/schema.ts'
+import { SLEEP_STATES } from './fixture/sleep.ts'
 
 const doc = openapi(ROUTES, 'http://localhost')
 
@@ -140,6 +141,7 @@ describe('the fixture API', () => {
     const cookie = cookieOf(ok)
     assert.match(cookie, /^rscb_session=/)
     assert.equal((await call('GET', '/v1/me', { scenario: s.id, cookie })).status, 200)
+    assert.equal((await call('GET', '/v1/home', { scenario: s.id, cookie })).status, 200)
     const brains = await call('GET', '/v1/brains', { scenario: s.id, cookie })
     assert.ok((brains.body as { brains: unknown[] }).brains.length > 0)
     assert.equal((await call('GET', '/v1/brains/growth', { scenario: s.id, cookie })).status, 200)
@@ -240,6 +242,67 @@ describe('the fixture API', () => {
     )
   })
 
+  it('an email somebody put on themselves: accepted with its link, confirmed or taken off by an administrator', async () => {
+    const as = async (email: string) => {
+      const s = fx.scenario()
+      const login = (password: string, code?: string) =>
+        call('POST', '/v1/auth/login', {
+          scenario: s.id,
+          body: { email, password, ...(code ? { code } : {}) },
+        })
+      const first = await login(fx.password)
+      return {
+        s,
+        o: {
+          scenario: s.id,
+          cookie: cookieOf(first.status === 200 ? first : await login(fx.password, fx.code)),
+        },
+      }
+    }
+    const put = (o: { scenario: string; cookie: string }, email: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current: fx.password, email, code: fx.code } })
+    const { o } = await as('ana@example.test')
+    const { token } = { token: fx.inviteToken }
+    const early = await call('POST', '/v1/invitations/join', { ...o, body: { token } })
+    assert.equal((early.body as { error: { code: string } }).error.code, 'invitation_for_another')
+    assert.equal(((await put(o, 'marta@example.test')).body as { confirmed: boolean }).confirmed, false)
+    const look = await call('POST', '/v1/invitations/look', { scenario: o.scenario, body: { token } })
+    assert.equal((look.body as { invitation: { hasAccount: boolean } }).invitation.hasAccount, true)
+    const taken = await call('POST', '/v1/invitations/accept', {
+      scenario: o.scenario,
+      body: { token, name: 'Marta', password: fx.password },
+    })
+    assert.equal((taken.body as { error: { code: string } }).error.code, 'email_taken')
+    assert.equal((await call('POST', '/v1/invitations/join', { ...o, body: { token } })).status, 200)
+
+    const eric = await as('eric@example.test')
+    const ana = cookieOf(
+      await call('POST', '/v1/auth/login', {
+        scenario: eric.s.id,
+        body: { email: 'ana@example.test', password: fx.password, code: fx.code },
+      }),
+    )
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.new@example.test')
+    const on = (what: string, id: string, email: string) =>
+      call('POST', `/v1/admin/accounts/${id}/email/${what}`, { ...eric.o, body: { email } })
+    const codeOf = (r: { body: unknown }) => (r.body as { error?: { code: string } }).error?.code
+    assert.equal(codeOf(await on('confirm', 'acc_ana', 'ana@example.test')), 'email_changed')
+    assert.equal((await on('confirm', 'acc_eric', 'eric@example.test')).status, 400)
+    assert.deepEqual((await on('confirm', 'acc_ana', 'ana.new@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+    assert.equal(codeOf(await on('free', 'acc_ana', 'ana.new@example.test')), 'email_confirmed')
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.two@example.test')
+    assert.deepEqual((await on('free', 'acc_ana', 'ana.two@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+    const two = { scenario: eric.s.id, cookie: ana }
+    assert.equal(codeOf(await put(two, 'ana.two@example.test')), 'email_taken_off')
+    assert.equal(codeOf(await on('allow', 'acc_ana', 'ana.x@example.test')), 'email_changed')
+    assert.equal((await on('allow', 'acc_ana', 'ana.two@example.test')).status, 200)
+    assert.equal((await put(two, 'ana.two@example.test')).status, 200)
+  })
+
   it('asks for and confirms a password reset', async () => {
     const s = fx.scenario()
     assert.equal(
@@ -248,7 +311,7 @@ describe('the fixture API', () => {
     )
     assert.deepEqual(
       (await call('POST', '/v1/auth/reset/look', { scenario: s.id, body: { token: fx.resetToken } })).body,
-      { valid: true },
+      { valid: true, recovery: null },
     )
     assert.equal(
       (
@@ -346,6 +409,10 @@ describe('the fixture API', () => {
     assert.equal((growth.body as { todaySessions: unknown[] }).todaySessions.length, 3)
     const charts = await call('GET', '/v1/brains/growth/charts?days=30', { scenario: s.id, cookie })
     assert.equal((charts.body as { points: unknown[] }).points.length, 30)
+    const pulse = await call('GET', '/v1/brains/growth/pulse', { scenario: s.id, cookie })
+    assert.deepEqual((pulse.body as { cells: unknown[] }).cells, [])
+    const areas = await call('GET', '/v1/brains/growth/pulse/areas?q=x', { scenario: s.id, cookie })
+    assert.deepEqual(areas.body, { total: 0, items: [] })
     const made = await call('POST', '/v1/brains', {
       scenario: s.id,
       cookie,
@@ -406,6 +473,16 @@ describe('the fixture API', () => {
     )
     assert.equal((await call('GET', '/v1/admin/accounts', { scenario: s.id, cookie })).status, 200)
     assert.equal((await call('GET', '/v1/admin/brains', { scenario: s.id, cookie })).status, 200)
+    const people = (await call('GET', '/v1/people', { scenario: s.id, cookie })).body as { scope: string }
+    assert.equal(people.scope, 'installation')
+    assert.equal(
+      (await call('GET', '/v1/admin/accounts/acc_ana/apps', { scenario: s.id, cookie })).status,
+      200,
+    )
+    assert.equal(
+      (await call('GET', '/v1/admin/accounts/acc_ana/to-check', { scenario: s.id, cookie })).status,
+      200,
+    )
     const link = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', {
       scenario: s.id,
       cookie,
@@ -421,7 +498,12 @@ describe('the fixture API', () => {
     assert.match(String((token.body as { token: { secret: string } }).token.secret), /^rscb_/)
     const member = fx.scenario('member')
     const ana = 'rscb_session=fx.acc_ana'
-    assert.equal((await call('GET', '/v1/invitations', { scenario: member.id, cookie: ana })).status, 403)
+    // As on the server: whoever does not administer sees the invitations they sent, here none.
+    assert.deepEqual((await call('GET', '/v1/invitations', { scenario: member.id, cookie: ana })).body, {
+      invitations: [],
+      next: null,
+    })
+    assert.equal((await call('GET', '/v1/people', { scenario: member.id, cookie: ana })).status, 403)
     assert.equal((await call('GET', '/v1/admin/accounts', { scenario: member.id, cookie: ana })).status, 403)
     assert.equal(
       (
@@ -433,6 +515,39 @@ describe('the fixture API', () => {
       ).status,
       403,
     )
+  })
+
+  it('answers as the server of an email a person put on themselves: who may invite it, and what goes with them', async () => {
+    const made = async (o: Record<string, unknown>) => {
+      const r = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ ...o, unconfirmed: true }),
+      })
+      return ((await r.json()) as { id: string }).id
+    }
+    const own = await made({ preset: 'member', curator: true, curatorsInvite: true })
+    const mine = await call('POST', '/v1/invitations', {
+      scenario: own,
+      cookie: 'rscb_session=fx.acc_ana',
+      body: { emails: ['marta@example.test'], brains: [{ slug: 'growth', role: 'reader' }] },
+    })
+    assert.equal((mine.body as { error?: { code: string } }).error?.code, 'email_taken')
+
+    const s = await made({ preset: 'signed-in' })
+    const cookie = 'rscb_session=fx.acc_eric'
+    const invited = await call('POST', '/v1/invitations', {
+      scenario: s,
+      cookie,
+      body: { emails: ['ana@example.test'], brains: [] },
+    })
+    assert.equal(invited.status, 201)
+    const gone = await call('POST', '/v1/admin/accounts/acc_ana/remove', { scenario: s, cookie, body: {} })
+    assert.equal((gone.body as { invitationsWithdrawn: number }).invitationsWithdrawn, 1)
+    const { invitations } = (await call('GET', '/v1/invitations', { scenario: s, cookie })).body as {
+      invitations: Array<{ email: string; status: string }>
+    }
+    const of = (email: string) => invitations.find((i) => i.email === email)?.status
+    assert.deepEqual([of('ana@example.test'), of('marta@example.test')], ['revoked', 'pending'])
   })
 
   it('streams the live events of a brain, and an emitted entry marks its first steps', async () => {
@@ -509,7 +624,15 @@ describe('the fixture API', () => {
     assert.equal((await call('GET', '/v1/brains/growth/wiki/health', { scenario: s.id, cookie })).status, 200)
     s.set('health', 'much-data')
     const many = await call('GET', '/v1/brains/growth/wiki/health', { scenario: s.id, cookie })
-    assert.equal((many.body as { orphans: unknown[] }).orphans.length, 60)
+    const laws = many.body as { long: unknown[]; similarTitles: unknown[]; counts: Record<string, number> }
+    assert.deepEqual([laws.long.length, laws.similarTitles.length, laws.counts.long], [217, 222, 217])
+    const next = (
+      await call('GET', '/v1/brains/growth/wiki/health?kind=long&offset=10&limit=50', {
+        scenario: s.id,
+        cookie,
+      })
+    ).body as typeof laws & { left: Record<string, number> }
+    assert.deepEqual([next.long.length, next.similarTitles.length, next.left.long], [50, 0, 157])
     assert.equal(
       (await call('GET', '/v1/brains/nowhere/wiki/health', { scenario: s.id, cookie })).status,
       404,
@@ -540,11 +663,95 @@ describe('the fixture API', () => {
     assert.deepEqual(evAna.body, { counts: null, facts: [] })
     const none = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
     assert.equal((none.body as { usage: { shown: number } }).usage.shown, 0)
+    // The candidates and the most useful, in the shape of the server: some, none, and more than are listed.
+    type Useful = {
+      candidates: { count: number; items: { usefulness: number; sessions: number }[] }
+      mostUseful: { usefulness: number }[]
+    }
+    const some = mh.body as Useful
+    assert.equal(some.candidates.count, some.candidates.items.length)
+    assert.ok(some.candidates.count > 0)
+    assert.ok(some.candidates.items.every((x) => x.usefulness >= 1.5 && x.sessions >= 3))
+    assert.deepEqual((none.body as Useful).candidates, { count: 0, items: [] })
+    assert.deepEqual((none.body as Useful).mostUseful, [])
+    cur.set('memory', 'much-data')
+    cur.set('entries', 'much-data')
+    const lots = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
+    assert.equal((lots.body as Useful).candidates.items.length, 20)
+    assert.ok((lots.body as Useful).candidates.count > 20)
+    assert.equal((lots.body as Useful).mostUseful.length, 10)
 
     const r = await call('GET', '/v1/search?q=intro&brains=growth', { scenario: s.id, cookie })
     const items = (r.body as { items: Array<{ brain: string; reason: string }> }).items
     assert.ok(items.length > 0)
     assert.ok(items.every((i) => i.brain === 'growth' && i.reason))
+  })
+
+  it('Sleep, in every state the web shows: how it is, its lines in the log, and undoing it', async () => {
+    for (const state of SLEEP_STATES) {
+      const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ preset: 'signed-in', sleep: state }),
+      })
+      const scenario = ((await res.json()) as { id: string }).id
+      const at = { scenario, cookie: 'rscb_session=fx.acc_eric' }
+      type Told = { id: string; undoable: boolean; changes: number } | null
+      const last = async () =>
+        ((await call('GET', '/v1/brains/growth/sleep', at)).body as { last: Told }).last
+      const before = await last()
+      // One under way is not the last there was.
+      assert.equal(before === null, state === 'never' || state === 'doing', state)
+      const log = (await call('GET', '/v1/brains/growth/wiki/log', at)).body as {
+        items: { sleep: string | null; own: boolean }[]
+        sleeps: Record<string, Told>
+      }
+      const told = state === 'doing' ? (Object.values(log.sleeps)[0] ?? null) : before
+      assert.equal(log.items.filter((l) => l.sleep && l.own).length, told?.changes ?? 0, state)
+      assert.deepEqual(Object.keys(log.sleeps), told?.changes ? [told.id] : [], state)
+      const memory = (await call('GET', '/v1/brains/growth/memory/health', at)).body as { sleep: Told }
+      assert.equal(memory.sleep?.id, before?.id)
+      if (!told) continue
+      const undo = (body: unknown) => call('POST', `/v1/sleeps/${told.id}/undo`, { ...at, body })
+      // In the shape that the description gives, which the server is held to as well (test/sleep/undo.test.ts).
+      if (state === 'conflict') {
+        const no = await undo({})
+        const { notUndone } = (no.body as { error: { notUndone: { why: string }[] } }).error
+        assert.deepEqual(
+          [no.status, notUndone.map((x) => x.why)],
+          [409, ['changed', 'address_taken', 'linked']],
+        )
+      }
+      assert.equal((await undo({ partial: true })).status, 200)
+      assert.equal((await last())?.undoable, state === 'conflict')
+    }
+    // Stopping one that has changed nothing: it is under way no more, and is the last there was.
+    const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'signed-in', sleep: 'running' }),
+    })
+    const on = { scenario: ((await res.json()) as { id: string }).id, cookie: 'rscb_session=fx.acc_eric' }
+    type Now = { running: unknown; current: { id: string } | null; last: { id: string; state: string } }
+    const how = async () => (await call('GET', '/v1/brains/growth/sleep', on)).body as Now
+    const { current } = await how()
+    const end = await call('POST', `/v1/sleeps/${current?.id}/end`, { ...on, body: {} })
+    assert.equal((end.body as { sleep: { state: string } }).sleep.state, 'left')
+    const then = await how()
+    assert.deepEqual(
+      [then.running, then.current, then.last.id, then.last.state],
+      [null, null, current?.id, 'left'],
+    )
+    const cur = fx.scenario('signed-in')
+    const gone = await call('DELETE', '/v1/brains/growth/sleep/keeper', {
+      scenario: cur.id,
+      cookie: cur.cookie,
+    })
+    assert.deepEqual(gone.body, { keeper: null })
+    const ana = fx.scenario('member')
+    const seen = (await call('GET', '/v1/brains/growth/sleep', { scenario: ana.id, cookie: ana.cookie }))
+      .body as object
+    assert.ok(!('last' in seen) && !('counts' in seen))
   })
 
   it('the wiki: map, pages, a page with its links, sources, history and readers, decisions and the log', async () => {
@@ -870,6 +1077,42 @@ describe('the fixture API', () => {
     assert.equal((await go('GET', `/v1/brains/growth/proposals?limit=20&cursor=${big.next}`)).status, 200)
   })
 
+  it('answers what waits in all the brains like the server: only where I decide, in order, by filters, and what follows', async () => {
+    const made = await fetch(`${fx.url}/__fixture/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'signed-in', queue: true }),
+    })
+    const { id } = (await made.json()) as { id: string }
+    const eric = { scenario: id, cookie: 'rscb_session=fx.acc_eric' }
+    type Page = {
+      items: Array<{ id: string }>
+      total: number
+      next: string | null
+      lastDecisionAt: string | null
+    }
+    const list = async (q = '') => (await call('GET', `/v1/proposals${q}`, eric)).body as Page
+    const ids = async (q = '') => (await list(q)).items.map((p) => p.id)
+    const all = ['prp_growth3', 'prp_sales1', 'prp_growth1', 'prp_growth2', 'prp_support1']
+    assert.deepEqual(await ids(), all)
+    assert.deepEqual(await ids('?reason=correction'), ['prp_growth2', 'prp_support1'])
+    assert.deepEqual(await ids('?brain=growth&reason=protected'), ['prp_growth3', 'prp_growth1'])
+    assert.deepEqual(await ids('?after=prp_growth1&limit=3'), ['prp_growth2', 'prp_support1', 'prp_growth3'])
+    const first = await list('?limit=2')
+    assert.deepEqual([first.items.length, first.total], [2, 5])
+    assert.deepEqual(
+      (await list(`?limit=2&cursor=${first.next}`)).items.map((p) => p.id),
+      all.slice(2, 4),
+    )
+    for (const slug of ['payroll', 'no-such'])
+      assert.equal((await call('GET', `/v1/proposals?brain=${slug}`, eric)).status, 404)
+    // Ana curates none here.
+    const s = fx.scenario('member')
+    const hers = { scenario: s.id, cookie: 'rscb_session=fx.acc_ana' }
+    assert.equal((await call('GET', '/v1/proposals', hers)).status, 403)
+    s.set('queue', 'empty')
+  })
+
   it('the graph and the full list (G9, G10): hand-made, 300 and 5 000 seeded pages, as the server answers', async () => {
     type Graph = {
       mode: string
@@ -979,6 +1222,13 @@ describe('the fixture API', () => {
       200,
     )
     assert.deepEqual((await health()).debates, [])
+    // «Fine as it is» (rsc-brain-health-for-agents): as the server does it, with its reason, and all of a kind by its number.
+    const fine = (body: object) => call('POST', '/v1/brains/growth/wiki/health/ok', { ...o, body })
+    assert.equal((await fine({ kind: 'long', ok: true, items: [{ address: 'x' }] })).status, 400)
+    assert.equal((await fine({ kind: 'orphans', ok: true, all: true, count: 1, reason: 'So.' })).status, 409)
+    assert.equal((await fine({ kind: 'orphans', ok: true, all: true, count: 4, reason: 'So.' })).status, 200)
+    assert.equal(((await health()) as unknown as { marked: { count: number } }).marked.count, 4)
+    assert.equal((await fine({ kind: 'orphans', ok: false, all: true, count: 4 })).status, 200)
     assert.equal((await call('DELETE', `/v1/me/tokens/${id}`, o)).status, 200)
     assert.equal((await call('DELETE', `/v1/me/tokens/${id}`, o)).status, 404)
     const apps = (await call('GET', '/v1/me/apps', o)).body as { apps: Array<{ id: string }> }
@@ -1015,6 +1265,30 @@ describe('the fixture API', () => {
       ).status,
       204,
     )
+    const email = (current: string, to: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current, email: to } })
+    assert.equal((await email('nope nope nope', 'eric.new@example.test')).status, 400)
+    assert.equal((await email('a newer passphrase', 'Ana@example.test')).status, 409)
+    assert.deepEqual((await email('a newer passphrase', 'eric.new@example.test')).body, {
+      email: 'eric.new@example.test',
+      told: true,
+      confirmed: true,
+    })
+    // What the server refuses, this refuses: one's own, one with what is not seen, and the sixth in a day.
+    const own = await email('a newer passphrase', 'ERIC.new@example.test')
+    assert.match((own.body as { error: { message: string } }).error.message, /already the email/)
+    assert.equal((await email('a newer passphrase', 'er\u00adic@example.test')).status, 400)
+    for (let i = 0; i < 3; i++)
+      assert.equal((await email('a newer passphrase', `e${i}@example.test`)).status, 200)
+    const sixth = await email('a newer passphrase', 'eric.new@example.test')
+    assert.equal((sixth.body as { error: { code: string } }).error.code, 'too_many_changes')
+    const settings = (publicUrl: string) => call('PUT', '/v1/admin/settings', { ...o, body: { publicUrl } })
+    assert.equal((await settings('https://brain.example.test/admin')).status, 400)
+    assert.equal((await settings('https://new.example.test')).status, 200)
+    const rename = (name: string) => call('PUT', '/v1/me/name', { ...o, body: { name } })
+    for (const no of ['  ', 'Er\u200bic', '\u3164', 'x'.repeat(81)])
+      assert.equal((await rename(no)).status, 400)
+    assert.deepEqual((await rename(' Eric R. ')).body, { name: 'Eric R.' })
     assert.equal((await call('POST', '/v1/me/totp/confirm', { ...o, body: { code: fx.code } })).status, 400)
     const started = (await call('POST', '/v1/me/totp', { ...o, body: {} })).body as { secret: string }
     assert.ok(started.secret)
@@ -1226,6 +1500,10 @@ describe('the fixture API', () => {
     assert.ok(!JSON.stringify(keys.body).includes('rscb_'), 'no secret in the list')
     assert.equal((await call('DELETE', `/v1/keys/${first}`, o)).status, 200)
     assert.equal(code(await call('DELETE', '/v1/keys/crd_nope', o)), 'not_found')
+    assert.equal((await call('GET', '/v1/me/notices', o)).status, 200)
+    assert.equal((await call('POST', '/v1/me/notices/read', o)).status, 200)
+    assert.equal((await call('DELETE', '/v1/admin/apps/app_acc_ana', o)).status, 200)
+    assert.equal(code(await call('DELETE', '/v1/admin/apps/app_acc_ana', o)), 'not_found')
     // A member is not the administration; programs do not manage people.
     const member = fx.scenario('member')
     const ana = { scenario: member.id, cookie: 'rscb_session=fx.acc_ana' }
@@ -1586,7 +1864,7 @@ describe('the fixture API', () => {
     assert.deepEqual([sys.update.mode, sys.update.requested], ['on', true])
   })
 
-  it('«Review later», the protect switch and the write mode (spec learning-memory A2, A4, B2) answer like the server', async () => {
+  it('the changes of the wiki, the protect switch and the settings (spec learning-memory A2, A4, B2) answer like the server', async () => {
     const s = fx.scenario('signed-in')
     const o = { scenario: s.id, cookie: s.cookie }
     type E = { error: { code: string; pages?: Array<{ address: string }> } }
@@ -1595,13 +1873,19 @@ describe('the fixture API', () => {
     const items = (list.body as { items: Array<{ id: string; parts: number }> }).items
     assert.deepEqual(
       items.map((c) => c.id),
-      ['chg_fx_numbers', 'chg_fx_intros'],
-      'oldest first, the pending ones',
+      ['chg_fx_intros', 'chg_fx_numbers', 'chg_fx_agent', 'chg_fx_kept'],
+      'all of them, newest first',
     )
-    const brains = (await call('GET', '/v1/brains', o)).body as {
-      brains: Array<{ slug: string; stats: { pendingReview?: number } }>
-    }
-    assert.equal(brains.brains.find((b) => b.slug === 'growth')?.stats.pendingReview, 2)
+    // The log says which change each line tells of, and whether this person can undo it (C5).
+    type Line = { change: string | null; undoable: boolean }
+    const logOf = async (as: object) =>
+      ((await call('GET', '/v1/brains/growth/wiki/log', as)).body as { items: Line[] }).items
+    const offered = async () => new Set((await logOf(o)).filter((l) => l.undoable).map((l) => l.change))
+    assert.ok((await offered()).has('chg_fx_numbers'))
+    assert.ok((await logOf(o)).some((l) => l.change === null && !l.undoable))
+    const member = fx.scenario('member')
+    const asMember = await logOf({ scenario: member.id, cookie: 'rscb_session=fx.acc_ana' })
+    assert.ok(asMember.length && asMember.every((l) => l.change === null && !l.undoable))
     const one = (await call('GET', '/v1/wiki/changes/chg_fx_intros', o)).body as {
       parts: Array<{ part: number; dependsOn: number[]; diff: string }>
     }
@@ -1610,7 +1894,7 @@ describe('the fixture API', () => {
     const page = (await call('GET', '/v1/brains/growth/pages/audience%2Fretention', o)).body as {
       page: { unreviewed: boolean; protected: boolean }
     }
-    assert.deepEqual([page.page.unreviewed, page.page.protected], [true, false])
+    assert.deepEqual([page.page.unreviewed, page.page.protected], [false, false])
     // Undo by parts: a part another part needs is not undone alone.
     const alone = await call('POST', '/v1/wiki/changes/chg_fx_intros/undo', { ...o, body: { parts: [0] } })
     assert.equal(code(alone), 'missing_dependencies')
@@ -1631,23 +1915,12 @@ describe('the fixture API', () => {
     assert.deepEqual((await call('POST', '/v1/wiki/changes/chg_fx_numbers/undo', { ...o, body: {} })).body, {
       alreadyUndone: true,
     })
+    assert.ok(!(await offered()).has('chg_fx_numbers'), 'undone: nothing left to undo')
     assert.equal(
-      code(await call('POST', '/v1/wiki/changes/chg_fx_numbers/keep', { ...o, body: {} })),
-      'already_undone',
-    )
-    const kept = await call('POST', '/v1/wiki/changes/chg_fx_intros/keep', { ...o, body: {} })
-    assert.equal((kept.body as { change: { state: string } }).change.state, 'kept')
-    assert.equal(
-      code(await call('POST', '/v1/wiki/changes/chg_fx_intros/keep', { ...o, body: {}, csrf: false })),
+      code(await call('POST', '/v1/wiki/changes/chg_fx_intros/undo', { ...o, body: {}, csrf: false })),
       'csrf',
     )
     assert.equal(code(await call('GET', '/v1/wiki/changes/chg_nowhere', o)), 'not_found')
-    // Several at once: what was decided does not count, and a key may not.
-    const many = await call('POST', '/v1/brains/growth/wiki/changes/keep', {
-      ...o,
-      body: { ids: ['chg_fx_intros', 'chg_fx_agent'] },
-    })
-    assert.deepEqual(many.body, { kept: 1, left: 0 })
     // The protect switch.
     const on = await call('PUT', '/v1/brains/growth/protection/audience%2Fintros', {
       ...o,
@@ -1663,25 +1936,24 @@ describe('the fixture API', () => {
       ),
       'invalid_request',
     )
-    // The write mode and the lifetimes by type, saved on the value they were read.
+    // The lifetimes by type, saved on the value they were read; and a mode there is no more to choose (C9).
     const read = (await call('GET', '/v1/brains/growth/wiki/settings', o)).body as {
       writeMode: string
       entryLifetimes: Record<string, number | null>
     }
     assert.equal(read.writeMode, 'auto')
-    const mode = await call('PUT', '/v1/brains/growth/wiki/settings', {
+    const saved = await call('PUT', '/v1/brains/growth/wiki/settings', {
       ...o,
       body: {
-        writeMode: 'ask_first',
         entryLifetimes: { note: 45 },
-        base: { writeMode: 'auto', entryLifetimes: read.entryLifetimes },
+        base: { entryLifetimes: read.entryLifetimes },
       },
     })
-    assert.equal(mode.status, 200)
-    const now = mode.body as { writeMode: string; entryLifetimes: Record<string, number | null> }
-    assert.deepEqual([now.writeMode, now.entryLifetimes.note], ['ask_first', 45])
+    assert.equal(saved.status, 200)
+    const now = saved.body as { writeMode: string; entryLifetimes: Record<string, number | null> }
+    assert.deepEqual([now.writeMode, now.entryLifetimes.note], ['auto', 45])
     assert.equal(
-      code(await call('PUT', '/v1/brains/growth/wiki/settings', { ...o, body: { writeMode: 'later' } })),
+      code(await call('PUT', '/v1/brains/growth/wiki/settings', { ...o, body: { writeMode: 'ask_first' } })),
       'invalid_request',
     )
     assert.equal(
@@ -1739,6 +2011,30 @@ describe('the fixture API', () => {
       body: { type: 'note', title: 'x', content: 'y' },
     })
     assert.equal(reader.status, 403)
+  })
+
+  it('a link for a new password says what it does besides, before, when it is made and after, and once', async () => {
+    const told = async (extra: object) => {
+      const made = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ preset: 'signed-in', ...extra }),
+      })
+      const { id } = (await made.json()) as { id: string }
+      const o = { scenario: id, cookie: 'rscb_session=fx.acc_eric' }
+      const given = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', { ...o, body: {} })
+      const token = String((given.body as { link: string }).link).split('token=')[1]
+      const looked = await call('POST', '/v1/auth/reset/look', { ...o, body: { token } })
+      const used = await call('POST', '/v1/auth/reset/confirm', {
+        ...o,
+        body: { token, password: 'a new long passphrase' },
+      })
+      return [given, looked, used].map((r) => (r.body as { recovery: unknown }).recovery)
+    }
+    assert.deepEqual(await told({}), [null, null, null])
+    const back = { email: 'ana@example.test', emailBack: true, secondFactorOff: true }
+    assert.deepEqual(await told({ unconfirmed: true }), [back, back, back])
+    const nobodys = { ...back, email: 'acc_ana@no-email.invalid' }
+    assert.deepEqual(await told({ unconfirmed: 'gone' }), [nobodys, nobodys, nobodys])
   })
 
   it('every operation the fixture answers was checked against the description', () => {

@@ -75,7 +75,7 @@ test.describe('Admin › Backups & system: the copies', () => {
   }) => {
     const s = await scenario(context, baseURL as string, 'signed-in')
     await behind(baseURL as string, s.id, { backupFailure: 'disk_full', nextCopy: 'disk_full' })
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     const band = page.getByRole('alert').filter({ hasText: 'The last copy failed' })
     await expect(band).toContainText('the disk of the copies is full')
     await expect(band.getByRole('link', { name: 'See Backups & system' })).toBeVisible()
@@ -90,7 +90,7 @@ test.describe('Admin › Backups & system: the copies', () => {
     // A good copy: the band is gone.
     await page.getByRole('button', { name: 'Make a copy now' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Copy made:' })).toBeFocused()
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     await expect(page.getByRole('heading', { level: 1, name: 'Administration' })).toBeVisible()
     await expect(page.getByText('The last copy failed')).toHaveCount(0)
   })
@@ -529,8 +529,9 @@ test.describe('first-time setup: the step «Installation key»', () => {
     ).toBeFocused()
     await page.keyboard.press('Space')
     await go.click()
-    await expect(page).toHaveURL(/\/$/)
     await expect(page.locator('body')).not.toContainText(KEY)
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await expect(page).toHaveURL(/\/$/)
     // Shown once: the server says it was given.
     const again = await page.request.post('/v1/setup/key', {
       headers: { 'x-requested-with': 'rsc-brain-web' },
@@ -585,6 +586,7 @@ test.describe('first-time setup: the step «Installation key»', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expect(page.getByText('You can download the key later in Admin › Backups & system')).toBeVisible()
     await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+    await page.getByRole('button', { name: 'Not now' }).click()
     await expect(page).toHaveURL(/\/$/)
   })
 

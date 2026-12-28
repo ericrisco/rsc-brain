@@ -10,7 +10,7 @@ import { T } from '../text.ts'
 import { Icon } from './icons.tsx'
 
 // How wide the chart may be, in CSS pixels: drawn at that size, so words and lines keep theirs at any width.
-function useWidth<E extends HTMLElement>() {
+export function useWidth<E extends HTMLElement>() {
   const box = useRef<E>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {

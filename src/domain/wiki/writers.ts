@@ -38,14 +38,21 @@ export const hasPermission = async (
 // Every write of a key to the wiki asks here first: the bar of proposing (a contributor or more through this
 // key, read + write, the brain not archived), then the permission a curator gave this key. Without it, the
 // answer says what is missing and how to propose instead (CA2).
-export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<typeof atLeast>[0], lock = true) {
+// `instead`: what to do, when what was asked cannot be proposed.
+export async function mayWriteWiki(
+  ctx: Ctx,
+  brain: Brain,
+  role: Parameters<typeof atLeast>[0],
+  lock = true,
+  instead = `Propose the change instead (brain_propose, or POST /v1/brains/${brain.slug}/proposals) for a curator to approve`,
+) {
   await allow(ctx, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
   if (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock)) return
   throw new AppError(
     403,
     'wiki_write_not_allowed',
     `This key may not write to the wiki of "${brain.slug}" directly.`,
-    `Propose the change instead (brain_propose, or POST /v1/brains/${brain.slug}/proposals) for a curator to approve; or ask a curator of the brain to give this key the permission to write to the wiki.`,
+    `${instead}; or ask a curator of the brain to give this key the permission to write to the wiki.`,
   )
 }
 

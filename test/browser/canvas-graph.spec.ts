@@ -98,13 +98,8 @@ test('CA8: the canvas controls at its edges; the filters open over the picture w
   expect(Math.abs((views.left + views.right) / 2 - mid), 'Graph | List in the middle').toBeLessThan(160)
   expect(views.top - canvas.top).toBeLessThan(32)
   const tools = page.locator('.graph-tools')
-  for (const [name, key] of [
-    ['Fit', '0'],
-    ['Zoom in', '+'],
-    ['Zoom out', '-'],
-  ] as const) {
+  for (const name of ['Fit', 'Zoom in', 'Zoom out']) {
     const b = tools.getByRole('button', { name, exact: true })
-    await expect(b).toHaveAttribute('aria-keyshortcuts', key)
     const r = (await b.boundingBox()) as { width: number; height: number }
     expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(24)
   }
@@ -207,7 +202,7 @@ test('CA9: the canvas by keyboard: Tab to it, arrows walk the pages, Enter opens
   await settled(page)
   const canvas = page.getByRole('application', { name: /^Graph of \d+ items$/ })
   // The tools come just before it (the last is the keys help): Tab from it reaches the canvas.
-  await page.getByRole('button', { name: 'Keys and gestures' }).focus()
+  await page.getByRole('button', { name: 'How to move around' }).focus()
   await page.keyboard.press('Tab')
   await expect(canvas).toBeFocused()
   const said = page.locator('[aria-live="polite"]').filter({ hasText: /Enter to inspect/ })
@@ -276,9 +271,10 @@ test('CA9: picked and under the keyboard differ by shape, not by colour alone', 
       k.height = img.height
       const x = k.getContext('2d') as CanvasRenderingContext2D
       x.drawImage(img, 0, 0)
-      const ground = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()
+      // The ring's own colour: around a node of the cloud there is its light or its shadow too.
+      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
       const sw = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D
-      sw.fillStyle = ground
+      sw.fillStyle = accent
       sw.fillRect(0, 0, 1, 1)
       const g = sw.getImageData(0, 0, 1, 1).data
       let on = 0
@@ -291,8 +287,8 @@ test('CA9: picked and under the keyboard differ by shape, not by colour alone', 
         if (
           Math.abs((d[0] ?? 0) - (g[0] ?? 0)) +
             Math.abs((d[1] ?? 0) - (g[1] ?? 0)) +
-            Math.abs((d[2] ?? 0) - (g[2] ?? 0)) >
-          60
+            Math.abs((d[2] ?? 0) - (g[2] ?? 0)) <
+          90
         )
           on += 1
       }
@@ -389,7 +385,8 @@ test('outside a test the painter does not build what it tells tests', async ({ p
 
 // Review R4: what the pointer picks and where a page picked is drawn are checked at rest with reduced motion and
 // with motion allowed (v0.5.0: the layout settles, and then the picture is still).
-function pickingAndClearance() {
+function pickingAndClearance(depth: '3d' | 'flat') {
+  test.beforeEach(({ page }) => page.addInitScript((d) => localStorage.setItem('rscb.graphDepth', d), depth))
   const xyOf = async (page: Page, attr: string) =>
     ((await page.locator('canvas.graph-canvas').getAttribute(attr)) ?? '').split(',').map(Number) as [
       number,
@@ -398,6 +395,21 @@ function pickingAndClearance() {
   // The left edge of whatever covers the right of the canvas: the inspector, and the communities left of it.
   const coverLeft = async (page: Page) =>
     Math.min((await box(page, '#graph-inspector')).left, (await box(page, '.graph-communities')).left)
+  // The cloud keeps clear of each panel itself, not of the column under a folded one.
+  const panels = (page: Page) =>
+    Promise.all(
+      [
+        '.graph-tools',
+        '.graph-over',
+        '.graph-center',
+        '.graph-strip',
+        '.inspector-toggle',
+        '#graph-inspector',
+        '.graph-communities',
+      ].map((q) => box(page, q)),
+    )
+  const under = (all: Awaited<ReturnType<typeof panels>>, x: number, y: number) =>
+    all.some((b) => x > b.left && x < b.right && y > b.top && y < b.bottom)
 
   // A click on a page, a little off its middle, picks it.
   test('a click near a page opens it in the inspector', async ({ page, context, baseURL }) => {
@@ -434,18 +446,22 @@ function pickingAndClearance() {
     const canvas = page.locator('canvas.graph-canvas')
     await page.getByRole('button', { name: 'Inspector', exact: true }).click()
     const c = await box(page, 'canvas.graph-canvas')
+    for (let n = 0; n < 3; n++)
+      await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter')
     await canvas.focus()
-    await page.keyboard.press('+')
-    await page.keyboard.press('+')
-    await page.keyboard.press('+')
     const cover = await coverLeft(page)
     for (let n = 0; n < 12; n++) {
       await page.keyboard.press('ArrowRight')
       await expect
-        .poll(async () => c.left + (await xyOf(page, 'data-active'))[0], {
-          message: `step ${n}: the page is left of the panels`,
-        })
-        .toBeLessThan(cover)
+        .poll(
+          async () => {
+            const [x, y] = await xyOf(page, 'data-active')
+            if (depth === 'flat') return c.left + x < cover
+            return x > 0 && c.left + x < c.right && !under(await panels(page), c.left + x, c.top + y)
+          },
+          { message: `step ${n}: the page is clear of the panels` },
+        )
+        .toBe(true)
     }
   })
 
@@ -462,8 +478,8 @@ function pickingAndClearance() {
       await page.goto(GRAPH)
       await settled(page)
       const canvas = page.locator('canvas.graph-canvas')
+      if (zoomed) await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter')
       await canvas.focus()
-      if (zoomed) await page.keyboard.press('+')
       for (let n = 0; n < 8; n++) await page.keyboard.press('ArrowRight')
       await page.keyboard.press('Enter')
       await expect(page.getByRole('complementary', { name: /^Inspector \S/ })).toBeVisible()
@@ -501,13 +517,15 @@ function pickingAndClearance() {
       await upToDate(page)
       const c = await box(page, 'canvas.graph-canvas')
       const cover = await coverLeft(page)
+      const all = await panels(page)
       const shown = (await items(page)).filter((it) => it.shown)
       expect(shown.length).toBeGreaterThan(0)
       for (const it of shown) {
         expect(it.x, `${it.key} inside the canvas`).toBeGreaterThanOrEqual(0)
         expect(it.y, `${it.key} inside the canvas`).toBeGreaterThanOrEqual(0)
         expect(it.y, `${it.key} inside the canvas`).toBeLessThanOrEqual(c.bottom - c.top)
-        expect(c.left + it.x, `${it.key} left of the panels`).toBeLessThanOrEqual(cover)
+        if (depth === 'flat') expect(c.left + it.x, `${it.key} left of the panels`).toBeLessThanOrEqual(cover)
+        else expect(under(all, c.left + it.x, c.top + it.y), `${it.key} under a panel`).toBe(false)
       }
     })
 
@@ -581,13 +599,15 @@ function pickingAndClearance() {
   })
 }
 
-test.describe('reduced motion', () => pickingAndClearance())
-test.describe('motion allowed', () => {
-  test.use({ reducedMotion: 'no-preference' })
-  pickingAndClearance()
-})
+for (const depth of ['3d', 'flat'] as const) {
+  test.describe(`${depth}, reduced motion`, () => pickingAndClearance(depth))
+  test.describe(`${depth}, motion allowed`, () => {
+    test.use({ reducedMotion: 'no-preference' })
+    pickingAndClearance(depth)
+  })
+}
 
-test('the hologram look: a tool turns it on and off, the picture keeps its items, the choice is remembered', async ({
+test('3D or flat: the tools choose, the picture keeps its items, the choice is remembered', async ({
   page,
   context,
   baseURL,
@@ -596,30 +616,23 @@ test('the hologram look: a tool turns it on and off, the picture keeps its items
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto(GRAPH)
   await settled(page)
-  await upToDate(page)
   const canvas = page.locator('canvas.graph-canvas')
   const before = await canvas.getAttribute('data-items')
-  const holo = page.locator('.graph-tools').getByRole('button', { name: 'Hologram look', exact: true })
-  await expect(holo).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('.graph-box.holo')).toHaveCount(0)
-  await holo.click()
-  await expect(holo).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.graph-box.holo')).toHaveCount(1)
-  await upToDate(page)
-  await expect(canvas).toHaveAttribute('data-reticles', /^[1-9]\d*$/)
+  const how = page.getByRole('group', { name: 'How the graph is drawn' })
+  const flat = how.getByRole('button', { name: 'Flat', exact: true })
+  const deep = how.getByRole('button', { name: '3D', exact: true })
+  await expect(deep).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas).toHaveAttribute('data-yaw', /\d/)
+  await flat.click()
+  await expect(flat).toHaveAttribute('aria-pressed', 'true')
+  await settled(page)
+  await expect(canvas).not.toHaveAttribute('data-yaw', /.+/)
   expect(await canvas.getAttribute('data-items')).toBe(before)
-  expect(await page.evaluate(() => localStorage.getItem('rscb.graphLook'))).toBe('holo')
-  // The hologram decorations leave the canvas available to the pointer.
-  expect(
-    await canvas.evaluate((el) => {
-      const box = el.getBoundingClientRect()
-      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el
-    }),
-  ).toBe(true)
+  expect(await page.evaluate(() => localStorage.getItem('rscb.graphDepth'))).toBe('flat')
   await page.reload()
   await settled(page)
-  await expect(page.locator('.graph-box.holo')).toHaveCount(1)
-  await page.locator('.graph-tools').getByRole('button', { name: 'Hologram look', exact: true }).click()
-  await expect(page.locator('.graph-box.holo')).toHaveCount(0)
-  await expect(canvas).not.toHaveAttribute('data-reticles', /.+/)
+  await expect(flat).toHaveAttribute('aria-pressed', 'true')
+  await deep.click()
+  await settled(page)
+  await expect(canvas).toHaveAttribute('data-yaw', /\d/)
 })

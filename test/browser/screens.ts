@@ -40,8 +40,6 @@ const DETAIL =
   'one thing by its address: a missing one is «no access» (it reads like one that does not exist)'
 const NO_FILTERS = 'the screen has no filters'
 const ONE_THING = 'one thing, drawn whole: no list to page'
-const INVITE_FORM =
-  'the invitation form is for new people: its box starts empty by nature; only the list loads'
 const DOOR = 'a door before a session: it shows a form and reads nothing to list'
 
 const named = (re: RegExp | string) => (page: Page) => page.getByRole('main').getByText(re).first()
@@ -79,12 +77,26 @@ export const ROWS: Row[] = [
     path: '/b/growth/wiki',
     route: '/b/:slug/wiki',
     key: 'map',
-    ready: (p) => p.getByRole('link', { name: 'Retention', exact: true }),
+    // Its areas (spec rsc-brain-wiki-library): the list of its pages is the row under this one.
+    ready: (p) => p.getByRole('list', { name: 'By area' }).getByRole('heading', { name: /^Audience/ }),
     empty: true,
     filtered: { path: '/b/growth/wiki?q=zzzz-nothing' },
     much: true,
-    // Thousands of pages: its areas first, never every page (spec web-decidir-brain-factory, B2).
-    muchShows: (p) => p.getByRole('heading', { name: 'Areas' }),
+    // Hundreds of pages: some areas with how big each is, and never every page.
+    muchShows: (p) => p.locator('.lib-some'),
+  },
+  {
+    name: 'wiki pages',
+    path: '/b/growth/wiki?sort=title',
+    route: '/b/:slug/wiki',
+    key: 'pages',
+    ready: (p) => p.locator('.lib-row[data-address="audience/retention"]'),
+    empty: {
+      na: 'with nothing asked, a wiki with no page is the empty state of its front page, the row above',
+    },
+    filtered: { path: '/b/growth/wiki?sort=title&q=zzzz-nothing' },
+    much: true,
+    muchKey: 'map',
   },
   {
     name: 'new wiki page',
@@ -227,6 +239,16 @@ export const ROWS: Row[] = [
     },
   },
   {
+    name: 'to review in all',
+    path: '/review',
+    route: '/review',
+    key: 'queue',
+    ready: named('Intros: keep them under 10 seconds'),
+    empty: true,
+    filtered: { path: '/review?reason=ask_first' },
+    much: true,
+  },
+  {
     name: 'proposals',
     path: '/b/growth/proposals',
     route: '/b/:slug/proposals',
@@ -248,24 +270,12 @@ export const ROWS: Row[] = [
     much: { na: 'a proposal is drawn whole: its changes are what the curator approves' },
   },
   {
-    name: 'review later',
-    path: '/b/growth/review-later',
-    route: '/b/:slug/review-later',
-    key: 'review-later',
-    ready: named('Retention: the October numbers'),
-    empty: true,
-    filtered: { na: 'the states are tabs, each with its own empty words (tested as empty)' },
-    much: {
-      na: 'paged by cursor with «Show more» like the proposals; the fixture holds three changes, not a long tray',
-    },
-  },
-  {
-    name: 'change to review',
-    path: '/b/growth/review-later/chg_fx_intros',
-    route: '/b/:slug/review-later/:id',
-    key: 'review-change',
+    name: 'change of the wiki',
+    path: '/b/growth/wiki/log/chg_fx_intros',
+    route: '/b/:slug/wiki/log/:id',
+    key: 'change',
     ready: heading('Who writes the intros, and the retention page that links her'),
-    write: button('Keep'),
+    write: button('Undo…'),
     empty: { na: DETAIL },
     filtered: { na: NO_FILTERS },
     much: { na: 'a change is drawn whole: one part per page it touched' },
@@ -332,7 +342,7 @@ export const ROWS: Row[] = [
     path: '/b/growth/settings/memory',
     route: '/b/:slug/settings/memory',
     key: 'settings',
-    ready: heading('When agents change the wiki'),
+    ready: heading('How long entries last without use'),
     write: button('Save'),
     empty: { na: READ_ONLY_FORM },
     filtered: { na: NO_FILTERS },
@@ -376,42 +386,34 @@ export const ROWS: Row[] = [
     path: '/people',
     route: '/people',
     key: 'people',
-    ready: heading('Invitations'),
-    write: button('Send invitations'),
-    typing: INVITE_FORM,
+    ready: (p) => p.getByRole('table', { name: 'People' }),
+    write: button('Invite people'),
     empty: true,
-    filtered: { na: NO_FILTERS },
-    much: true,
-  },
-  {
-    name: 'admin · people',
-    path: '/admin/people',
-    route: '/admin/people',
-    key: 'people',
-    ready: heading('People in this installation'),
-    empty: { na: 'the administration looking is always in the list' },
     filtered: {
-      path: '/admin/people',
+      path: '/people',
       act: async (p) => p.getByLabel('Find by name or email').fill('zzzz-nobody'),
     },
     much: true,
   },
   {
-    name: 'admin · invitations',
-    path: '/admin/invitations',
-    route: '/admin/invitations',
-    key: 'people',
-    ready: heading('Invitations'),
-    write: button('Send invitations'),
-    typing: INVITE_FORM,
-    empty: true,
-    filtered: {
-      path: '/admin/invitations',
-      act: async (p) => {
-        await p.getByLabel('Show').selectOption('revoked')
-      },
-    },
-    much: true,
+    name: 'people · one person',
+    path: '/people?who=acc_ana',
+    route: '/people',
+    key: { na: 'the same answer as the list beside it, whose states are the ones of «people»' },
+    ready: (p) => p.getByRole('dialog', { name: 'Ana' }),
+    empty: { na: DETAIL },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'one person: their brains are the whole list' },
+  },
+  {
+    name: 'people · inviting',
+    path: '/people?invite=1',
+    route: '/people',
+    key: { na: 'the same answer as the list beside it, whose states are the ones of «people»' },
+    ready: (p) => p.getByRole('form', { name: 'Invite people' }),
+    empty: { na: 'a form for something new, empty by nature' },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'a form: nothing to page' },
   },
   {
     name: 'admin · service accounts',
@@ -497,12 +499,44 @@ export const ROWS: Row[] = [
     name: 'profile',
     path: '/profile',
     route: '/profile',
+    key: { na: 'the name and email of whoever is signed in, which the frame has read already' },
+    ready: heading('Email'),
+    write: button('Save the name'),
+    empty: { na: READ_ONLY_FORM },
+    filtered: { na: NO_FILTERS },
+    much: { na: READ_ONLY_FORM },
+  },
+  {
+    name: 'profile · security',
+    path: '/profile/security',
+    route: '/profile/security',
+    key: { na: 'forms: whether there is a second factor comes with who is signed in' },
+    ready: heading('Second factor'),
+    write: button('Change password'),
+    empty: { na: READ_ONLY_FORM },
+    filtered: { na: NO_FILTERS },
+    much: { na: READ_ONLY_FORM },
+  },
+  {
+    name: 'profile · agents',
+    path: '/profile/agents',
+    route: '/profile/agents',
     key: 'tokens',
     ready: heading('Connected apps'),
-    write: button('Change password'),
+    write: button('Create a token'),
     empty: true,
     filtered: { na: NO_FILTERS },
     much: true,
+  },
+  {
+    name: 'profile · notices',
+    path: '/profile/notices',
+    route: '/profile/notices',
+    key: { na: 'the brains of the frame, each with a box' },
+    ready: heading('Email notices'),
+    empty: { na: 'the brains of home: tested there' },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'the brains of home: tested there' },
   },
   {
     name: 'connect your agent',
@@ -589,10 +623,16 @@ export const ROWS: Row[] = [
 export const REDIRECTS = new Set([
   '/admin',
   '/profile/tokens',
+  // The people and the invitations of the administration are in the people manager.
+  '/admin/people',
+  '/admin/invitations',
   // The first tab of the settings, by its short address.
   '/b/:slug/settings',
   // Who is in the brain is its own section now.
   '/b/:slug/settings/members',
+  // Where «Review later» was: log-undo.spec.ts follows them.
+  '/b/:slug/review-later',
+  '/b/:slug/review-later/:id',
 ])
 
 export const isNa = (x: unknown): x is Na => typeof x === 'object' && x !== null && 'na' in x

@@ -293,6 +293,8 @@ export function follow(
         state.value = 'connecting'
       })
       drops = 0
+      // «closed» cleared the list: the day is asked for whole again.
+      if (o.history) last = '0'
       open()
     },
     stop: () => {

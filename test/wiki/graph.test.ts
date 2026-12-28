@@ -422,6 +422,38 @@ describe('the graph of a wiki (G10) and its list (G9)', { skip: skipPg }, () => 
       assert.ok(ms < 300, `${Math.round(ms)} ms`)
     })
 
+    it('most says how many groups come of what is too much to send whole, from 1 to 1 000', async () => {
+      await w.call(eric.key, 'POST', '/v1/brains', { slug: 'laws', purpose: 'Many groups.' })
+      const b = await w.db.one<{ id: string }>("SELECT id FROM brains WHERE slug = 'laws'")
+      // 2 100 groups of one page: more than are ever sent whole.
+      await w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+         SELECT 'pg_law' || i, $1, 'law-' || i || '/text', 'topic', 'Page ' || i, 'current', now(), now()
+           FROM generate_series(1, 2100) i`,
+        [b?.id],
+      )
+      await w.db.query(
+        'INSERT INTO page_addresses SELECT brain_id, address, id, now() FROM pages WHERE brain_id = $1',
+        [b?.id],
+      )
+      const sent = async (query: string) => {
+        const g = (await graph(query, eric.key, 'laws')) as Graph & { left: number }
+        assert.equal(g.mode, 'groups')
+        assert.equal(g.total, 2100)
+        return [g.groups.length, g.left]
+      }
+      assert.deepEqual(await sent(''), [500, 1600])
+      // Left empty, as if it was not there.
+      assert.deepEqual(await sent('?most='), [500, 1600])
+      assert.deepEqual(await sent('?most=1'), [1, 2099])
+      assert.deepEqual(await sent('?most=1000'), [1000, 1100])
+      for (const most of ['0', '1001', '-1', '12.5', 'many']) {
+        const r = await w.call(eric.key, 'GET', `/v1/brains/laws/wiki/graph?most=${most}`)
+        assert.equal(r.status, 400, `${most}: ${r.text}`)
+        assert.match(r.text, /must be a whole number from 1 to 1000/, most)
+      }
+    })
+
     it('the list stays whole, by pages', async () => {
       const first = await list('?limit=200&sort=-in', 'big')
       assert.equal(first.total, 2005)

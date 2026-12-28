@@ -35,7 +35,7 @@ test.describe('home', () => {
   test('a lot of brains: all listed, nothing scrolls sideways', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
     await page.goto('/')
-    await expect(page.getByText('63 brains')).toBeVisible()
+    await expect(page.getByText('62 active brains')).toBeVisible()
     await expect(page.locator('.cards > li')).toHaveCount(63)
     await noSideScroll(page)
   })
@@ -137,8 +137,8 @@ test.describe('the session', () => {
 test('a state tag shows a mark, a word and a colour', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   for (const [path, selector, mark] of [
-    ['/b/growth/wiki', '.tag.warn', '!'],
-    ['/admin/people', '.tag.ok', null],
+    ['/b/growth/wiki?sort=title', '.tag.warn', '!'],
+    ['/admin/services', '.tag.ok', null],
   ] as const) {
     await page.goto(path)
     const tag = page.locator(selector).first()

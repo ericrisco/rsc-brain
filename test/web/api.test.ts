@@ -9,6 +9,7 @@ import { draft } from '../../web/src/api/draft.ts'
 import {
   invalidate,
   invalidateByEvent,
+  lose,
   resetResources,
   resource,
   wantsFresh,
@@ -269,6 +270,23 @@ describe('resources', () => {
     assert.equal(n, 2)
   })
 
+  it('what happens to a proposal of a brain reloads the list of all of them, and what comes next in it', async () => {
+    resetResources()
+    let n = 0
+    const list = resource('queue:list::', async () => ({ n: ++n }))
+    const next = resource('queue:next:prp_1::', async () => ({ n: ++n }))
+    await Promise.all([list.settled(), next.settled()])
+    for (const [kind, then] of [
+      ['proposal.submitted', 4],
+      ['proposal.decided', 6],
+      ['entry.saved', 6],
+    ] as const) {
+      invalidateByEvent(kind, 'growth')
+      await Promise.all([list.settled(), next.settled()])
+      assert.equal(n, then, kind)
+    }
+  })
+
   it('a screen that just made a resource does not ask again, even once its first answer is in', async () => {
     resetResources()
     let n = 0
@@ -280,6 +298,179 @@ describe('resources', () => {
     assert.equal(wantsFresh(r), true)
     r.loading.value = true
     assert.equal(wantsFresh(r), false, 'not while one is on its way')
+  })
+
+  it('two reloads at once: each newer answer is shown, an older one never after it, and both wait for the last', async () => {
+    resetResources()
+    const answers: Array<(n: number) => void> = []
+    const r = resource('people', () => new Promise<number>((go) => answers.push(go)))
+    answers[0]?.(0)
+    await r.settled()
+    let told: number | undefined
+    const first = r.reload().then(() => {
+      told = r.data.value
+    })
+    const second = r.reload()
+    answers[1]?.(1)
+    await new Promise((go) => setTimeout(go, 5))
+    assert.deepEqual([r.data.value, r.loading.value, told], [1, true, undefined])
+    answers[2]?.(2)
+    await Promise.all([first, second])
+    assert.deepEqual([r.data.value, r.loading.value, told], [2, false, 2])
+    const old = r.reload()
+    const now = r.reload()
+    answers[4]?.(4)
+    await now
+    answers[3]?.(3)
+    await old
+    assert.equal(r.data.value, 4)
+  })
+
+  it('a brain one is no longer in keeps nothing, not even what was on its way; another one keeps all', async () => {
+    resetResources()
+    const answers: Array<(n: number) => void> = []
+    const load = () => new Promise<number>((go) => answers.push(go))
+    const page = resource('brain:growth:library:every', load)
+    const other = resource('brain:growth-2:library:every', load)
+    answers[0]?.(1)
+    answers[1]?.(2)
+    await Promise.all([page.settled(), other.settled()])
+    const late = page.reload()
+    const no = new ApiError(404, 'brain_not_found', 'No.', 'Ask.')
+    lose('brain:growth:', no)
+    assert.deepEqual([page.data.value, page.error.value, page.loading.value], [undefined, no, false])
+    answers[2]?.(3)
+    await late
+    assert.equal(page.data.value, undefined)
+    assert.equal(other.data.value, 2)
+    // Back in it, it is asked for again.
+    const again = page.reload()
+    answers[3]?.(4)
+    await again
+    assert.deepEqual([page.data.value, page.error.value], [4, undefined])
+  })
+
+  it('says which brain is gone: when it answers so, or refuses itself; not for a page that is not there, nor a failure', async () => {
+    const said: string[] = []
+    let answer = { status: 404, code: 'brain_not_found' }
+    const client = createClient({
+      transport: async () => ({
+        status: answer.status,
+        text: async () =>
+          JSON.stringify({ error: { code: answer.code, message: 'No.', howToProceed: 'Ask.' } }),
+      }),
+      onSignedOut: () => {},
+      onBrainGone: (slug) => said.push(slug),
+      here: () => '/',
+    })
+    const ask = async (op: 'page' | 'brain', status: number, code: string) => {
+      answer = { status, code }
+      await client.call(op, { path: { slug: 'growth', address: 'a' } }).catch(() => {})
+      return said.splice(0)
+    }
+    assert.deepEqual(await ask('page', 404, 'brain_not_found'), ['growth'])
+    assert.deepEqual(await ask('brain', 403, 'forbidden'), ['growth'])
+    assert.deepEqual(await ask('page', 404, 'page_not_found'), [])
+    assert.deepEqual(await ask('page', 403, 'forbidden'), [])
+    assert.deepEqual(await ask('brain', 500, 'internal'), [])
+  })
+
+  it('asked again faster than it answers, it goes on showing what comes', async (t) => {
+    resetResources()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let n = 0
+    const r = resource(
+      'brain:growth:overview',
+      () =>
+        new Promise<number>((go) => {
+          const mine = ++n
+          setTimeout(() => go(mine), 600)
+        }),
+    )
+    // Every 200 ms, what there is on screen; it is asked for again every 400, twenty times.
+    const shown: Array<number | undefined> = []
+    for (let ms = 200; ms <= 8000; ms += 200) {
+      t.mock.timers.tick(200)
+      await new Promise((go) => setImmediate(go))
+      shown.push(r.data.value)
+      assert.equal(r.loading.value, true)
+      if (ms % 400 === 0) void r.reload()
+    }
+    assert.deepEqual(
+      shown.filter((x, i) => x !== shown[i - 1]),
+      Array.from({ length: 19 }, (_, i) => i + 1),
+    )
+    // The first load too: it is there as soon as the first answer is.
+    assert.equal(shown.indexOf(1), 2)
+    t.mock.timers.tick(600)
+    await r.settled()
+    assert.deepEqual([r.data.value, r.loading.value], [21, false])
+  })
+
+  it('an older error is not shown while a newer request is pending, nor hides what it brings', async () => {
+    resetResources()
+    const asks: Array<{ go: (n: number) => void; fail: (e: Error) => void }> = []
+    const r = resource('inbox', () => new Promise<number>((go, fail) => asks.push({ go, fail })))
+    const broken = () => new ApiError(500, 'internal', 'Broken.', 'Try again.')
+    const tick = () => new Promise((go) => setImmediate(go))
+    const now = () => [r.data.value, r.error.value?.code, r.loading.value, r.stale.value]
+    // One fails while another is pending, and that one brings it.
+    invalidate('inbox')
+    asks[0]?.fail(broken())
+    await tick()
+    assert.deepEqual(now(), [undefined, undefined, true, true])
+    asks[1]?.go(1)
+    await r.settled()
+    assert.deepEqual(now(), [1, undefined, false, false])
+    // One fails once a newer one has come.
+    invalidate('inbox')
+    invalidate('inbox')
+    asks[3]?.go(3)
+    await r.settled()
+    asks[2]?.fail(broken())
+    await tick()
+    assert.deepEqual(now(), [3, undefined, false, false])
+    // The last fails: it is said, and what one asked before it brings later changes nothing.
+    invalidate('inbox')
+    invalidate('inbox')
+    asks[5]?.fail(broken())
+    await r.settled()
+    asks[4]?.go(4)
+    await tick()
+    assert.deepEqual(now(), [3, 'internal', false, true])
+    // A newer answer takes the error away, with another one still to come; until then it is not the last word.
+    invalidate('inbox')
+    invalidate('inbox')
+    asks[6]?.go(6)
+    await tick()
+    assert.deepEqual(now(), [6, undefined, true, true])
+    asks[7]?.go(7)
+    await r.settled()
+    assert.deepEqual(now(), [7, undefined, false, false])
+  })
+
+  it('a first load whose last request fails: an older good answer is shown, unless access was lost', async () => {
+    const tick = () => new Promise((go) => setImmediate(go))
+    for (const [status, code, shown] of [
+      [503, 'busy', true],
+      [500, 'internal', true],
+      [0, 'offline', true],
+      [401, 'unauthorized', false],
+      [403, 'forbidden', false],
+      [404, 'not_found', false],
+    ] as const) {
+      resetResources()
+      const asks: Array<{ go: (n: number) => void; fail: (e: Error) => void }> = []
+      const r = resource('first', () => new Promise<number>((go, fail) => asks.push({ go, fail })))
+      const last = r.reload()
+      asks[1]?.fail(new ApiError(status, code, 'No.', 'Try again.'))
+      await last
+      assert.deepEqual([r.data.value, r.error.value?.code, r.loading.value], [undefined, code, false], code)
+      asks[0]?.go(1)
+      await tick()
+      assert.deepEqual([r.data.value, r.error.value?.code], shown ? [1, undefined] : [undefined, code], code)
+      assert.equal(r.loading.value, false)
+    }
   })
 
   it('keep the last data on error, and say so', async () => {

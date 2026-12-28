@@ -59,6 +59,8 @@ export function VersionLink({ me }: { me: Me }) {
       </button>
     )
   const news = v.newer && v.latest
+  // Where there is little room the figure says it, and the word is for who hears it.
+  const [before, after] = T.version.is(v.installed).split(v.installed)
   return (
     <a
       class={`rail-item rail-version${news ? ' news' : ''}`}
@@ -72,7 +74,11 @@ export function VersionLink({ me }: { me: Me }) {
           second={T.version.youHave(v.installed)}
         />
       ) : (
-        <span class="rail-label">{T.version.is(v.installed)}</span>
+        <span class="rail-label">
+          <span class="rail-word">{before}</span>
+          {v.installed}
+          {after}
+        </span>
       )}
       {news ? <span class="rail-dot" aria-hidden="true" /> : null}
     </a>

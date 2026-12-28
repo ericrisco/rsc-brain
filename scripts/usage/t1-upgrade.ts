@@ -156,11 +156,11 @@ try {
     (n) => n.kind === 'wiki_mode',
   )
   check(
-    'CA-U3: the curator has one notice: the wiki applies at once, and where to ask first',
+    'CA-U3: the curator has one notice: the wiki applies at once, and how to make a page wait',
     mine.length === 1 &&
       mine[0]?.brain === 'demo' &&
       /applies agents' changes at once, with undo/.test(mine[0]?.text ?? '') &&
-      /\/b\/demo\/settings/.test(mine[0]?.text ?? ''),
+      /To make a page wait for a curator, protect it/.test(mine[0]?.text ?? ''),
   )
   for (const w of [contributor, reader]) {
     const r = await call(w, 'GET', '/v1/me/notices', undefined, (b) =>

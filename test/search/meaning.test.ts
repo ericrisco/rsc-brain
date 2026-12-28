@@ -81,6 +81,11 @@ describe('search by meaning', { skip: skipPg }, () => {
     assert.equal(noAccept.status, 400)
     assert.match(JSON.stringify(noAccept.body), /cannot be taken back/)
     assert.equal((await w.callWeb(adminWeb, 'GET', '/v1/admin/meaning')).body.enabled, false)
+    // Nobody decided yet, so the administration is asked; leaving it off is an answer too, and turns nothing on.
+    assert.equal(get.body.decided, false)
+    const later = await w.callWeb(adminWeb, 'DELETE', '/v1/admin/meaning')
+    assert.deepEqual([later.status, later.body.enabled, later.body.decided], [200, false, true])
+    assert.equal(test.calls, 0)
     assert.equal(
       (await w.callWeb(ericWeb, 'PUT', '/v1/admin/meaning', { provider: 'test', accept: true })).status,
       403,
@@ -392,5 +397,44 @@ describe('search by meaning', { skip: skipPg }, () => {
          AND NOT EXISTS (SELECT 1 FROM meaning_vectors v WHERE v.target_id = e.id)`,
     )
     assert.equal(left?.n, 0)
+  })
+
+  it('a brain deleted while its vectors, or that they failed, are written stops nothing of the others', async () => {
+    const waits = async () =>
+      (
+        await w.db.query(
+          'SELECT 1 FROM pg_locks WHERE NOT granted AND EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(pid)))',
+        )
+      ).length > 0
+    for (const down of [false, true]) {
+      const slug = down ? 'goes-down' : 'goes'
+      await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Goes.' })
+      // Its entry comes first, and the page of another brain after it, in the same batch.
+      const one = { type: 'fact', title: 'Doomed', content: `viewers of ${slug}` }
+      assert.equal((await w.call(eric.key, 'POST', `/v1/brains/${slug}/entries`, one)).status, 201)
+      // A saved entry keeps its vector at once: as if it had none yet.
+      await w.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry'")
+      await w.db.query("UPDATE entries SET state = 'forgotten' WHERE title <> 'Doomed' AND state = 'active'")
+      const other_ = await page('yt', `stays-${slug}`, 'Stays', `viewers stay, and not in ${slug}`)
+      test.refuse = () => down
+      // Deleted, and not yet for the others: what is written of it waits for that.
+      const running = await w.db.session(async (db) => {
+        await db.query('BEGIN')
+        await db.query('DELETE FROM brains WHERE slug = $1', [slug])
+        const run = embedPending(w.db, { test, other }, w.clock()).catch((e: Error) => e.message)
+        const until = Date.now() + 5000
+        while (!(await waits()) && Date.now() < until) await new Promise((res) => setTimeout(res, 5))
+        await db.query('COMMIT')
+        return [await run]
+      })
+      assert.deepEqual(running, [down ? 'refused' : 2], slug)
+      test.refuse = () => false
+      const kept = await w.db.query(
+        `SELECT 1 FROM ${down ? 'meaning_failures' : 'meaning_vectors'} WHERE target_id = $1`,
+        [other_],
+      )
+      assert.equal(kept.length, 1, `${slug}: the other one`)
+      await process(1)
+    }
   })
 })

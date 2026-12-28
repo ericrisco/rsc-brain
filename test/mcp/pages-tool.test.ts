@@ -153,6 +153,7 @@ describe('brain_pages: every page that meets the filters (CA9)', { skip: skipPg 
       'out',
       'reviewedByAgent',
       'status',
+      'summary',
       'tags',
       'title',
       'type',

@@ -39,7 +39,7 @@ describe('home and overview (G5, G7, G8)', { skip: skipPg }, () => {
   }
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric', { isAdmin: true })
     ana = await w.person('Ana', { canCreateBrains: false })
     bo = await w.person('Bo')
@@ -182,7 +182,7 @@ describe('home and overview (G5, G7, G8)', { skip: skipPg }, () => {
           uncompiled: 2,
           conflicts: 1,
           pendingProposals: 1,
-          // «Review later»: nothing applied here (this brain asks first).
+          // Kept for older clients: an applied change does not wait for anybody.
           pendingReview: 0,
           lastActivityAt: 'string',
         },

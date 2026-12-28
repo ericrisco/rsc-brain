@@ -3,7 +3,7 @@
 // editor, the open source panel and other states are audited in each screen's own spec and in a11y.spec.ts.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, scenario, test } from './fixture.ts'
 import { ROWS } from './screens.ts'
 
 async function audit(page: Page, where: string) {
@@ -35,10 +35,12 @@ for (const r of ROWS)
     ['light', 'phone'],
     ['dark', 'phone'],
     ['contrast', 'phone'],
+    ['contrast-dark', 'desktop'],
+    ['contrast-dark', 'phone'],
   ] as const)
     test(`axe: ${r.name}, ${theme}, ${size}`, async ({ page, context, baseURL }) => {
       await scenario(context, baseURL as string, r.preset ?? 'signed-in')
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       if (size === 'desktop, rail folded')
         await page.addInitScript(() => localStorage.setItem('rscb.rail', 'folded'))
       await page.setViewportSize(SIZES[size])

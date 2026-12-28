@@ -19,5 +19,11 @@
     "noEmit": true
   },
   "include": ["src", "test", "scripts"],
-  "exclude": ["test/browser", "test/e2e", "test/web/graph-render.test.ts"]
+  "exclude": [
+    "test/browser",
+    "test/e2e",
+    "test/web/graph-render.test.ts",
+    "test/web/graph-cloud.test.ts",
+    "test/web/tokens.test.ts"
+  ]
 }

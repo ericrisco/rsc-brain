@@ -22,6 +22,8 @@ export type Ctx = {
   tz?: string
   meaning?: Providers
   mail?: Outbox
+  // The session the call names, when it is not where something is saved: what it does may be of a Sleep (sleep.ts).
+  session?: string
   // The log of the server (refusals during maintenance go there instead of the audit).
   log?: Log
 }
@@ -157,9 +159,9 @@ export async function ok(ctx: Ctx, action: string, brainId: string | null, targe
 export const personInWeb = (ctx: Ctx): boolean =>
   ctx.who.kind === 'person' && ctx.who.credential.kind === 'web'
 
-// A change that needs no one's review: a curator of the brain made it by hand in the web. What a contributor writes in
-// the web is applied too, but goes to «Review later» like an agent's, so the curators learn of it (e2e Alex B02).
-export async function reviewedAsWritten(db: Db, ctx: Ctx, brainId: string): Promise<boolean> {
+// A curator of the brain, by hand in the web: what they write needs no change of its own to undo it from the log. What a
+// contributor writes in the web does, like an agent's.
+export async function curatorInWeb(db: Db, ctx: Ctx, brainId: string): Promise<boolean> {
   if (!personInWeb(ctx)) return false
   return (await memberRole(db, brainId, ctx.who.accountId)) === 'curator'
 }

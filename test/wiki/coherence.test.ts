@@ -53,7 +53,7 @@ describe('coherence warnings and neighbours (v0.6)', { skip: skipPg }, () => {
       .sort((a, b) => String(a).localeCompare(String(b)))
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     ana = await w.person('Ana')
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'yt', purpose: 'Our channel.' })
@@ -136,7 +136,12 @@ describe('coherence warnings and neighbours (v0.6)', { skip: skipPg }, () => {
     assert.equal((await w.call(eric.key, 'GET', '/v1/brains/yt/pages/lonely-b')).status, 404)
   })
 
-  it('CA7: a direct write brings them too, on what it wrote', async () => {
+  it('CA7: a direct write brings them too, on what it wrote', async (t) => {
+    // No correction points at what it writes.
+    w.allWait = false
+    t.after(() => {
+      w.allWait = true
+    })
     const intro = (await w.call(eric.key, 'GET', '/v1/brains/yt/pages/old-intro')).body.page as {
       revision: number
     }

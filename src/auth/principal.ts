@@ -7,7 +7,7 @@ import { clientOfKey } from '../domain/clients.ts'
 import { activeAt, type Maintenance } from '../domain/maintenance.ts'
 import { redact } from '../privacy/redact.ts'
 import type { Actor, CredentialKind, Role } from './can.ts'
-import { minRole } from './can.ts'
+import { atLeast, minRole } from './can.ts'
 import { hashSecret, KEY_PREFIX } from './secrets.ts'
 
 export type Credential = {
@@ -25,6 +25,21 @@ export type Credential = {
   // The connection an app key belongs to: the key a person sees, across the keys each refresh hands out.
   grantId: string | null
 }
+
+const credentialOf = (r: Row): Credential => ({
+  id: String(r.id),
+  kind: r.kind as CredentialKind,
+  perm: r.perm as 'read' | 'write',
+  allBrains: Boolean(r.all_brains),
+  brainIds: (r.brain_ids as string[]) ?? [],
+  writeBrainId: r.write_brain_id == null ? null : String(r.write_brain_id),
+  readBrainIds: (r.read_brain_ids as string[]) ?? [],
+  ref: r.ref == null ? null : String(r.ref),
+  agent: r.agent == null ? null : String(r.agent),
+  onBehalfId: r.on_behalf_id == null ? null : String(r.on_behalf_id),
+  parentId: r.parent_id == null ? null : String(r.parent_id),
+  grantId: r.grant_id == null ? null : String(r.grant_id),
+})
 
 export type Principal = {
   accountId: string
@@ -59,7 +74,7 @@ const NO_KEY = () =>
     'Missing or unknown key.',
     'Send "Authorization: Bearer <key>" with a key of this installation.',
   )
-const ENDED = (why: 'expired' | 'revoked', base: string) =>
+export const ENDED = (why: 'expired' | 'revoked', base: string) =>
   unauthorized(
     `key_${why}`,
     `This key has ${why === 'expired' ? 'expired' : 'been revoked'}.`,
@@ -200,20 +215,7 @@ export async function resolveKey(
       (r.kind === 'web' || (r.kind === 'token' && Boolean(r.all_brains) && r.perm === 'write')),
     canCreateBrains: Boolean(r.can_create_brains) && r.kind !== 'app',
     canInvite: Boolean(r.can_invite),
-    credential: {
-      id: String(r.id),
-      kind: r.kind as CredentialKind,
-      perm: r.perm as 'read' | 'write',
-      allBrains: Boolean(r.all_brains),
-      brainIds: (r.brain_ids as string[]) ?? [],
-      writeBrainId: r.write_brain_id == null ? null : String(r.write_brain_id),
-      readBrainIds: (r.read_brain_ids as string[]) ?? [],
-      ref: r.ref == null ? null : String(r.ref),
-      agent: r.agent == null ? null : String(r.agent),
-      onBehalfId: r.on_behalf_id == null ? null : String(r.on_behalf_id),
-      parentId: r.parent_id == null ? null : String(r.parent_id),
-      grantId: r.grant_id == null ? null : String(r.grant_id),
-    },
+    credential: credentialOf(r),
     rateLimit: Number(r.rate_limit),
     client: clientOfKey({
       kind: String(r.kind),
@@ -235,10 +237,25 @@ export async function memberRole(db: Db, brainId: string, accountId: string): Pr
   return r && r.status === 'active' ? r.role : null
 }
 
+// The brains where this key lets its owner decide, before asking whether they curate them: all, those it names, or none
+// (null). It is the half of roleIn that is about the key, for the queries that go over all the brains at once
+// (wiki/waiting.ts); a test holds the two together.
+export function curates(p: Principal): { all: boolean; brainIds: string[] } | null {
+  const c = p.credential
+  if (c.kind === 'web') return { all: true, brainIds: [] }
+  if ((c.kind === 'token' || c.kind === 'app') && c.perm === 'write')
+    return { all: c.allBrains, brainIds: c.brainIds }
+  return null
+}
+
 // The role the caller has in a brain through this key: the membership, narrowed by what the key
 // allows. A short key reads its read-only brains only while the person it speaks for can read them
 // too (no reading a brain through a service that the launcher could not read: pack rule 5).
-export async function roleIn(db: Db, p: Principal, brainId: string): Promise<Role | null> {
+export async function roleIn(
+  db: Db,
+  p: Pick<Principal, 'accountId' | 'credential'>,
+  brainId: string,
+): Promise<Role | null> {
   const c = p.credential
   const member = await memberRole(db, brainId, p.accountId)
   // A web session is the person in the web: their membership, as it is.
@@ -256,4 +273,25 @@ export async function roleIn(db: Db, p: Principal, brainId: string): Promise<Rol
     return member && theirs ? 'reader' : null
   }
   return null
+}
+
+// Whether a key, which is not the one asking, may still propose changes in a brain: it works, as resolveKey would say, and
+// its role and its permission are enough. The key of a connection, while its connection does, whichever key it uses now.
+export async function mayStillPropose(db: Db, keyId: string, brainId: string, now: Date): Promise<boolean> {
+  const r = await db.one(
+    `SELECT c.*, p.revoked_at AS p_revoked_at, p.expires_at AS p_expires_at, i.key_epoch,
+            g.revoked_at AS g_revoked_at, g.last_used_at AS g_last_used_at, g.expires_max AS g_expires_max
+       FROM credentials c LEFT JOIN credentials p ON p.id = c.parent_id LEFT JOIN oauth_grants g ON g.id = c.grant_id
+       CROSS JOIN installation i
+      WHERE c.id = $1`,
+    [keyId],
+  )
+  if (!r || Number(r.epoch) !== Number(r.key_epoch)) return false
+  const over =
+    r.kind === 'app'
+      ? connectionEnded(r, now)
+      : ended(r, now) || ended({ revoked_at: r.p_revoked_at, expires_at: r.p_expires_at }, now)
+  if (over) return false
+  const role = await roleIn(db, { accountId: String(r.account_id), credential: credentialOf(r) }, brainId)
+  return atLeast(role, 'contributor')
 }

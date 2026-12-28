@@ -1,6 +1,14 @@
 // Each browser test gets its own scenario of the fixture API (its own sign-ins, setup and forced states),
 // named in a header the fixture reads, so tests run in parallel without sharing anything.
-import { type BrowserContext, test as base, expect, type Page } from '@playwright/test'
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+} from '@playwright/test'
+import type { SleepState } from '../web/fixture/sleep.ts'
 
 // alone: the administrator the setup made, the only person in the installation.
 export type Preset = 'signed-out' | 'signed-in' | 'member' | 'fresh' | 'insecure' | 'alone'
@@ -21,6 +29,8 @@ type Scenario = {
   endSessions(): Promise<void>
   // An event in a brain, as an agent's write makes it (the open live streams hear it).
   emit(brain: string, kind?: string, o?: EmitOptions): Promise<void>
+  // A whole day of events in a brain: much, little, or one that is days gone.
+  day(brain: string, size: 'much' | 'little' | 'gone'): Promise<void>
   // The live events go down (open streams cut, new ones refused) or come back.
   streams(down: boolean): Promise<void>
   // The server ends the open streams of a brain with "closed" and its reason.
@@ -42,6 +52,8 @@ export type EmitOptions = {
   query?: string | null
   // A service account's key did it (default: when it has a reference).
   service?: boolean
+  // When it happened, if not now.
+  at?: string
 }
 
 export async function scenario(
@@ -52,13 +64,24 @@ export async function scenario(
   // seeded: the brains' wiki is the seeded one of 300 or 5 000 pages (the graph, CA5 and CA6).
   o: {
     mail?: boolean
-    seeded?: 300 | 5000 | 'lumpy' | 'small' | 'loose'
+    seeded?: 300 | 5000 | 'lumpy' | 'small' | 'loose' | 'laws' | 'few-laws'
     factoryUrl?: string
     companion?: boolean
     // The installation's public address (its kit's commands use it).
     publicUrl?: string
-    // Brains set to Ask first.
-    askFirst?: string[]
+    // With «member»: Ana cures Growth, and is in no other brain. curatorsInvite: curators may bring in new people.
+    curator?: boolean
+    curatorsInvite?: boolean
+    // This many more people, in nine brains (the people manager).
+    crew?: number
+    // Six brains: Eric curates four, something waits in three of them, and in one he only reads.
+    queue?: boolean
+    told?: boolean
+    less?: boolean
+    // Ana signs in with an email she put on herself, that of Marta, who is invited. gone: hers is of somebody else by now.
+    unconfirmed?: true | 'gone' | 'off' | 'admin'
+    // How Sleep is in Growth (test/web/fixture/sleep.ts).
+    sleep?: SleepState
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -72,7 +95,14 @@ export async function scenario(
       ...(o.factoryUrl ? { factoryUrl: o.factoryUrl } : {}),
       ...(o.companion ? { companion: true } : {}),
       ...(o.publicUrl ? { publicUrl: o.publicUrl } : {}),
-      ...(o.askFirst ? { askFirst: o.askFirst } : {}),
+      ...(o.curator ? { curator: true } : {}),
+      ...(o.curatorsInvite ? { curatorsInvite: true } : {}),
+      ...(o.crew ? { crew: o.crew } : {}),
+      ...(o.queue ? { queue: true } : {}),
+      ...(o.told ? { told: true } : {}),
+      ...(o.less ? { less: true } : {}),
+      ...(o.unconfirmed ? { unconfirmed: o.unconfirmed } : {}),
+      ...(o.sleep ? { sleep: o.sleep } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }
@@ -101,6 +131,13 @@ export async function scenario(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ brain, kind, ...more }),
+      })
+    },
+    day: async (brain, size) => {
+      await fetch(`${baseURL}/__fixture/scenarios/${id}/day`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ brain, size }),
       })
     },
     close: async (brain, reason, message) => {
@@ -145,6 +182,16 @@ export const test = base.extend<{ watch: string[] }>({
 })
 export { expect }
 
+// The four modes, by the name the page has for each.
+export const MODES = ['light', 'dark', 'contrast', 'contrast-dark'] as const
+// What a browser keeps for a mode, set before the page runs (page.addInitScript(keepMode, mode)). `contrast` is kept as
+// the versions before v0.21 kept it.
+export const keepMode = (mode: string): void => {
+  const both = mode === 'contrast-dark'
+  localStorage.setItem('rscb.theme', both ? 'dark' : mode)
+  if (both) localStorage.setItem('rscb.contrast', 'more')
+}
+
 // The document is no wider than the window: nothing scrolls sideways (spec B6 CA15).
 export async function noSideScroll(page: Page): Promise<void> {
   const r = await page.evaluate(() => ({
@@ -154,8 +201,28 @@ export async function noSideScroll(page: Page): Promise<void> {
   expect(r.scroll, `page is ${r.scroll}px wide in a ${r.client}px window`).toBeLessThanOrEqual(r.client)
 }
 
-// The last step of the first-time setup (B7 PR30): the installation key, ticked as saved, then in.
+// The last steps of the first-time setup: the installation key (B7 PR30), ticked as saved, and search by meaning left for later
+// (learning-memory D4); then in.
 export async function keepTheKey(page: Page): Promise<void> {
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+  await page.getByRole('button', { name: 'Not now' }).click()
+}
+
+// A request that is over, whoever ended it: the server, or the page, which lets go of a stream when it is told to.
+export const ended = (page: Page, which: (r: Request) => boolean): Promise<Request> =>
+  Promise.race([page.waitForEvent('requestfinished', which), page.waitForEvent('requestfailed', which)])
+
+// The search, from its button: in the side bar, or in the bar across the top on a phone.
+export async function openSearch(page: Page) {
+  await page.locator('.rail').getByRole('button', { name: 'Search', exact: true }).click()
+}
+
+// Tab, from where the keyboard is, until the control has it.
+export async function tabTo(page: Page, what: Locator, most = 120) {
+  for (let i = 0; i < most; i++) {
+    if (await what.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  throw new Error('Tab does not reach it')
 }

@@ -32,16 +32,17 @@ describe('the style of the server-drawn pages', () => {
     ['warn-bg', 'pill-warning-bg'],
     ['warn-ink', 'pill-warning-ink'],
   ]
-  const WARM = ['#d08a0f', '#f0a030', '#8c2f00']
+  const WARM = ['#d08a0f', '#f0a030', '#8c2f00', '#ffb84d']
   const themes = [
     ['light', /^:root \{([^}]*)\}/gm, 0],
     ['dark', /^:root\[data-theme="dark"\] \{([^}]*)\}/gm, 1],
     ['high contrast', /^:root\[data-theme="contrast"\] \{([^}]*)\}/gm, 2],
+    ['high contrast, dark', /^:root\[data-theme="contrast-dark"\] \{([^}]*)\}/gm, 3],
   ] as const
   for (const [theme, block, at] of themes)
     it(`uses the values of the web: ${theme}`, () => {
       const roots = [...PAGE_STYLE.matchAll(/--ground:[^}]*/g)].map((m) => m[0])
-      assert.equal(roots.length, 3)
+      assert.equal(roots.length, 4)
       for (const [name, there] of NAMES) {
         const web = ofWeb(block, there)
         assert.ok(web, `${name} in the web's styles`)
@@ -82,7 +83,7 @@ describe('the style of the server-drawn pages', () => {
         assert.ok(name && v, `${what} is a value of the page (${name})`)
         return v
       }
-      const words = theme === 'high contrast' ? 7 : 4.5
+      const words = theme.startsWith('high contrast') ? 7 : 4.5
       const reads = (what: string, ink: string | undefined, on: string | undefined, least = words) => {
         const c = contrast(value(ink, `${what}: its ink`), value(on, `${what}: its ground`))
         assert.ok(c >= least, `${theme}, ${what}: ${ink} on ${on} is ${c.toFixed(2)}, less than ${least}`)
@@ -107,7 +108,12 @@ describe('the style of the server-drawn pages', () => {
 
   it('follows the system: dark, or more contrast', () => {
     assert.match(PAGE_STYLE, /@media \(prefers-color-scheme:dark\)/)
-    assert.match(PAGE_STYLE, /@media \(prefers-contrast:more\)/)
+    assert.match(PAGE_STYLE, /@media \(prefers-contrast:more\)\{/)
+    // The two at once, after each: the last one that applies wins.
+    assert.ok(
+      PAGE_STYLE.indexOf('@media (prefers-contrast:more) and (prefers-color-scheme:dark){') >
+        PAGE_STYLE.indexOf('@media (prefers-contrast:more){'),
+    )
   })
 
   it('writes in IBM Plex, served by the installation; nothing from elsewhere', () => {

@@ -35,7 +35,7 @@ export type Charts = {
   read: { address: string; title: string; type: string; reads: number }[]
 }
 
-function zoneOf(tz: string | undefined, fallback: string): string {
+export function zoneOf(tz: string | undefined, fallback: string): string {
   if (!tz) return fallback
   try {
     // An offset is not a zone: PostgreSQL reads its sign the other way round.

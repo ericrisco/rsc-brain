@@ -51,13 +51,16 @@ describe('what waits for me', () => {
       count: 2,
       href: '/b/a/proposals',
     })
-    // The final review of B6: with several waiting, the count leads to the first brain with proposals.
+    // The final review of B6: with several waiting, the count leads to the list of all of it (before, to the first brain).
     assert.deepEqual(toReview([b('a', 'curator', 2), b('c', 'curator', 1)]), {
       count: 3,
-      href: '/b/a/proposals',
+      href: '/review',
     })
     assert.deepEqual(toReview([b('a', 'contributor', 4)]), { count: 0, href: '/' })
     assert.deepEqual(toReview([]), { count: 0, href: '/' })
+    // What an agent changed is in the wiki already: it waits for nobody, whatever an older server says (C1).
+    const older = { ...b('a', 'curator', 0), stats: { pendingProposals: 0, pendingReview: 3442 } }
+    assert.deepEqual(toReview([older]), { count: 0, href: '/' })
     // An archived brain only reads: nothing waits for me there.
     assert.deepEqual(toReview([{ ...b('a', 'curator', 9), status: 'archived' }]), { count: 0, href: '/' })
   })
@@ -132,21 +135,6 @@ describe('the client of a session, in words', () => {
   })
 })
 
-// The final review of B6: links for several people are «them», shown once each.
-describe('the words when invitation links are ready', () => {
-  it('one link is «it»; several are «them»', async () => {
-    const { T } = await import('../../web/src/text.ts')
-    assert.equal(
-      T.people.linkReady(['ana@x.test']),
-      'Link for ana@x.test is ready: copy it now, it is shown only once.',
-    )
-    assert.equal(
-      T.people.linkReady(['ana@x.test', 'bo@x.test']),
-      'Links for ana@x.test, bo@x.test are ready: copy them now, each is shown only once.',
-    )
-  })
-})
-
 // Review R4: the strip of figures on home (canvas-ui CA1: home uses the width) sums the brains in use; an
 // archived brain is shown on its card but counts in none of the figures.
 describe('the figures across your brains', () => {
@@ -166,7 +154,7 @@ describe('the figures across your brains', () => {
       { brains: t.brains, pages: t.pages, entries: t.entries, review: t.review.count },
       { brains: 2, pages: 15, entries: 150, review: 3 },
     )
-    assert.equal(t.review.href, '/b/growth/proposals')
+    assert.equal(t.review.href, '/review')
   })
   it('nothing in use is all zeros', () => {
     const t = homeTotals([brain('legal', 'archived', 3, 3, 3)])

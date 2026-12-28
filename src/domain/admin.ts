@@ -14,12 +14,15 @@ import {
   sendAll,
   storeMail,
 } from '../mail/mail.ts'
-import { createAccount } from './accounts.ts'
+import { concerns, confirmEmail, createAccount, freeEmail, isConfirmed, isLast } from './accounts.ts'
+import { tellAdmins, tellLateOfMail, tellOfAddress, tellOfMail } from './admin-notices.ts'
+import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { joinAsAdmin } from './curation.ts'
-import { adminOnly, EMAIL, emailOf } from './guards.ts'
+import { adminOnly, EMAIL, emailOf, NOBODYS } from './guards.ts'
 import {
+  addressOf,
   DEFAULT_RATE_LIMIT,
   factoryUrlOf,
   type Installation,
@@ -27,8 +30,11 @@ import {
   MAX_RATE_LIMIT,
   MIN_RATE_LIMIT,
 } from './installation.ts'
-import { type Minted, mintMainKey } from './keys.ts'
-import { curatorsOf, notify } from './notices.ts'
+import { standing } from './invitation-gives.ts'
+import { INVITATION_LOCK, lockSentInvitations, withdrawFor, withdrawSent } from './invitations.ts'
+import { endKeys, type Minted, mintMainKey } from './keys.ts'
+import { lockResets } from './login.ts'
+import { allCuratorsOf, NOTICE_DAYS, notify } from './notices.ts'
 
 export const MAIN_KEYS_AT_ONCE = 2
 
@@ -89,6 +95,7 @@ export async function listAuthors(ctx: Ctx) {
 export async function anonymiseAuthor(ctx: Ctx, id: string) {
   adminOnly(ctx)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const a = await db.one("UPDATE accounts SET name = $2 WHERE id = $1 AND kind = 'author' RETURNING id", [
       id,
       FORMER_AUTHOR,
@@ -99,11 +106,7 @@ export async function anonymiseAuthor(ctx: Ctx, id: string) {
   })
 }
 
-// Changes to who administers take turns, so two administrators demoting each other cannot both pass
-// the "another administrator remains" check.
-const adminTurn = (db: Ctx['db']) =>
-  db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
-
+// Two administrators demoting each other cannot both pass this: they take turns (adminTurn).
 async function otherAdmins(db: Ctx['db'], id: string): Promise<number> {
   const r = await db.one<{ n: number }>(
     "SELECT count(*)::int AS n FROM accounts WHERE is_admin AND status = 'active' AND id <> $1",
@@ -122,16 +125,22 @@ const lastAdmin = () =>
 export async function updateAccount(
   ctx: Ctx,
   id: string,
-  input: { isAdmin?: unknown; canCreateBrains?: unknown; canInvite?: unknown },
+  input: { name?: unknown; isAdmin?: unknown; canCreateBrains?: unknown; canInvite?: unknown },
 ) {
   adminOnly(ctx)
+  if (input.name !== undefined)
+    throw invalid(
+      'Nobody changes the name of another person.',
+      'Each one changes their own, in their profile.',
+    )
   for (const k of ['isAdmin', 'canCreateBrains', 'canInvite'] as const) {
     if (input[k] !== undefined && typeof input[k] !== 'boolean') {
       throw invalid(`"${k}" is true or false.`, `Fix "${k}".`)
     }
   }
-  return ctx.db.tx(async (db) => {
-    await adminTurn(db)
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
+    await adminTurn(db, ctx.who, input.isAdmin === false)
+    if (input.isAdmin === false || input.canInvite === false) await lockSentInvitations(db, id)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
     if (!a) throw notFound('account')
     if (a.kind === 'service' && input.isAdmin === true) {
@@ -153,9 +162,11 @@ export async function updateAccount(
       canInvite: input.canInvite === undefined ? Boolean(a.can_invite) : (input.canInvite as boolean),
     }
     await db.query(
-      'UPDATE accounts SET is_admin = $2, can_create_brains = $3, can_invite = $4 WHERE id = $1',
-      [id, next.isAdmin, next.canCreateBrains, next.canInvite],
+      `UPDATE accounts SET is_admin = $2, can_create_brains = $3, can_invite = $4,
+              admin_until = CASE WHEN is_admin AND NOT $2 THEN $5 ELSE admin_until END WHERE id = $1`,
+      [id, next.isAdmin, next.canCreateBrains, next.canInvite, ctx.clock()],
     )
+    if (a.is_admin && !next.isAdmin) await endResetsMadeBy(db, id, ctx.clock())
     await ok(
       { ...ctx, db },
       'account.update',
@@ -163,24 +174,151 @@ export async function updateAccount(
       id,
       `admin ${next.isAdmin}, create brains ${next.canCreateBrains}, invite ${next.canInvite}`,
     )
-    return { id, ...next }
+    // What they sent as an administrator, or as a service that could invite, does not outlive it.
+    const less = (a.is_admin && !next.isAdmin) || (a.can_invite && !next.canInvite)
+    const invitationsWithdrawn = less ? await withdrawSent({ ...ctx, db }, id) : 0
+    let letters: Letter[] = []
+    if (Boolean(a.is_admin) !== next.isAdmin) {
+      const by = ctx.who.name
+      const self = id === ctx.who.accountId
+      ;({ letters } = await tellAdmins(db, ctx.clock, {
+        by: [ctx.who.accountId],
+        about: id,
+        others: next.isAdmin
+          ? `${by} made ${a.name} an administrator.`
+          : self
+            ? `${by} gave up being an administrator.`
+            : `${by} took ${a.name}'s administrator rights away.`,
+        them: next.isAdmin
+          ? `${by} made you an administrator.`
+          : `${by} took your administrator rights away.`,
+      }))
+      if (next.isAdmin && a.status === 'active') await tellLateOfMail(db, ctx.clock, id)
+    }
+    return { id, ...next, invitationsWithdrawn, letters }
+  })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
+}
+
+// An email a person put on themselves (accounts.ts): an administrator says that it is theirs, or takes it from them so that
+// whoever it belongs to can have it. Nobody writes an email for another: what they are left with is the one they had.
+// `email`: the one on screen. If it is another by now, nothing is done.
+async function onOwnEmail(
+  ctx: Ctx,
+  id: string,
+  email: unknown,
+  work: (
+    db: Db,
+    a: { name: string; email: string; confirmed: boolean },
+  ) => Promise<{ email: string; letters?: Letter[] }>,
+) {
+  adminOnly(ctx)
+  const seen = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  if (!seen) throw invalid('"email" is the one you see on that person.', 'Send the email you read.')
+  if (seen.endsWith(NOBODYS))
+    throw invalid(
+      'That email is nobody’s: rsc-brain gave it to sign in with.',
+      'They change it in their profile.',
+    )
+  const moved = () =>
+    conflict('email_changed', 'The email of that person changed meanwhile.', 'Look at it again, then decide.')
+  const out = await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
+    const read = () =>
+      db.one<{ name: string; email: string; back: string | null; confirmed: boolean }>(
+        `SELECT name, email, confirmed_email AS back, ${isConfirmed()} AS confirmed FROM accounts
+          WHERE id = $1 AND kind = 'person'`,
+        [id],
+      )
+    const before = await read()
+    if (!before) throw notFound('account')
+    if (before.email !== seen) throw moved()
+    // The turns of the emails, then the account: the order of whoever changes their own (login.ts). The one they may go
+    // back to as well, or somebody could take it at that instant.
+    for (const e of [...new Set([seen, before.back ?? seen])].sort()) await db.query(INVITATION_LOCK, [e])
+    await lockResets(db, id)
+    // With whoever else it was of, in the order of everyone who takes several (invitations.ts, accepted).
+    await db.query(`SELECT 1 FROM accounts WHERE id = $1 OR ${concerns('$2')} ORDER BY id FOR UPDATE`, [
+      id,
+      seen,
+    ])
+    const now = await read()
+    if (now?.email !== seen || now.back !== before.back) throw moved()
+    return work(db, now)
+  })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, out.letters ?? [])
+  return { id, email: out.email }
+}
+
+export async function confirmPersonEmail(ctx: Ctx, id: string, email: unknown) {
+  adminOnly(ctx)
+  // Theirs counts already, because they administer. Written down, it would go on counting after.
+  if (id === ctx.who.accountId)
+    throw invalid('You cannot confirm your own email.', 'Ask another administrator.')
+  const out = await onOwnEmail(ctx, id, email, async (db, a) => {
+    await confirmEmail(db, id, a.email)
+    await ok({ ...ctx, db }, 'auth.email_confirm', null, id, `${a.email}, by the administration`)
+    return { email: a.email }
+  })
+  return { ...out, emailConfirmed: true }
+}
+
+export async function freePersonEmail(ctx: Ctx, id: string, email: unknown) {
+  let confirmed = false
+  const out = await onOwnEmail(ctx, id, email, async (db, a) => {
+    if (a.confirmed)
+      throw conflict(
+        'email_confirmed',
+        'That email is confirmed as theirs, so it is not taken from them.',
+        'If they must not come in with it, deactivate them.',
+      )
+    const back = await freeEmail(db, id, ctx.clock())
+    confirmed = !back.endsWith(NOBODYS)
+    await ok({ ...ctx, db }, 'auth.email_free', null, id, `${a.email} -> ${back}`)
+    return {
+      email: back,
+      letters: await notify(db, ctx.clock, [id], {
+        kind: 'account.email',
+        brainId: null,
+        subject: 'You sign in to rsc-brain with another email now',
+        text: `${ctx.who.name} took the email ${a.email.slice(0, 160)} off your account, because nobody had confirmed it is yours. You sign in with ${back.slice(0, 160)} now, with the same password. You can change it in your profile.`,
+        evenAway: true,
+      }),
+    }
+  })
+  return { ...out, emailConfirmed: confirmed }
+}
+
+// One that was taken off them is theirs to use after all: they put it on again themselves, as any other.
+export async function allowPersonEmail(ctx: Ctx, id: string, email: unknown) {
+  adminOnly(ctx)
+  const seen = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
+    const a = await db.one<{ email: string; confirmed: boolean }>(
+      `UPDATE accounts SET emails_off = array_remove(emails_off, $2)
+        WHERE id = $1 AND kind = 'person' AND $2 = ANY(emails_off) RETURNING email, ${isConfirmed()} AS confirmed`,
+      [id, seen],
+    )
+    if (!a) {
+      if (!(await db.one("SELECT 1 FROM accounts WHERE id = $1 AND kind = 'person'", [id])))
+        throw notFound('account')
+      throw conflict(
+        'email_changed',
+        'That email is not one that was taken off them.',
+        'Look at that person again, then decide.',
+      )
+    }
+    await ok({ ...ctx, db }, 'auth.email_allow', null, id, seen)
+    return { id, email: a.email, emailConfirmed: a.confirmed }
   })
 }
 
-// Its connections end first, and then the keys, those of the connections too: the order of endGrant.
-async function endKeys(db: Db, id: string, now: Date): Promise<number> {
-  await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
-    id,
-    now,
-  ])
-  const keys = await db.query(
-    `UPDATE credentials SET revoked_at = $2
-      WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
-      RETURNING id`,
-    [id, now],
-  )
-  return keys.length
-}
+// The links for a new password they made for others and nobody used yet: whoever has one opens that account, so none
+// outlives their being an administrator (login.ts asks it again when one is used).
+const endResetsMadeBy = (db: Db, id: string, now: Date) =>
+  db.query('UPDATE password_resets SET used_at = $2 WHERE created_by = $1 AND used_at IS NULL', [id, now])
 
 // Removing a person or a service account closes its sessions and revokes its tokens, connections and
 // keys at once (and the short keys its main keys minted). What it wrote stays, signed with its name and
@@ -190,14 +328,25 @@ export async function removeAccount(ctx: Ctx, id: string) {
   if (id === ctx.who.accountId) {
     throw invalid('You cannot remove your own account.', 'Ask another administrator.')
   }
-  return ctx.db.tx(async (db) => {
-    await adminTurn(db)
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
+    await adminTurn(db, ctx.who, true)
+    // The email somebody else confirmed as theirs: what waits for it ends with this. One they put on themselves may be of
+    // another person, who goes on being invited; an administrator's own too (toCheck, staysOpen).
+    const theirs = async () => {
+      const e = await db.one<{ email: string | null }>(
+        'SELECT confirmed_email AS email FROM accounts WHERE id = $1',
+        [id],
+      )
+      return e?.email ? [e.email] : []
+    }
+    const emails = await theirs()
+    await lockSentInvitations(db, id, emails)
     // The brains it curates are locked like a member change locks them, so a curator leaving at the
-    // same moment is seen, and a brain left without a curator is reported.
+    // same moment is seen, and a brain left without a curator is reported. And those that wait for them.
     await db.query(
-      `SELECT b.id FROM brains b JOIN memberships m ON m.brain_id = b.id
-        WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.id FOR UPDATE OF b`,
-      [id],
+      `SELECT b.id FROM brains b WHERE b.pending_curator_email = ANY($2) OR b.id IN (
+         SELECT brain_id FROM memberships WHERE account_id = $1 AND role = 'curator') ORDER BY b.id FOR UPDATE`,
+      [id, emails],
     )
     // Its row, not its id: a connection of its being refreshed may still make its key, which names the account, and is then
     // ended here with the rest. Waiting for each other, one of the two would fail.
@@ -206,11 +355,27 @@ export async function removeAccount(ctx: Ctx, id: string) {
       [id],
     )
     if (!a) throw notFound('account')
-    if (a.status === 'removed') return { removed: true, keysRevoked: 0, brainsWithoutCurator: [] }
+    if (a.status === 'removed') {
+      return {
+        removed: true,
+        keysRevoked: 0,
+        brainsWithoutCurator: [],
+        invitationsWithdrawn: 0,
+        letters: [] as Letter[],
+      }
+    }
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
+    // Another email since, whose turn is not held.
+    if ((await theirs()).join(' ') !== emails.join(' '))
+      throw conflict(
+        'email_changed',
+        'The email of that person changed meanwhile.',
+        'Look at it again, then decide.',
+      )
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
     const keys = await endKeys(db, id, now)
+    await endResetsMadeBy(db, id, now)
     const orphan = await db.query(
       `SELECT b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id AND m.account_id = $1 AND m.role = 'curator'
         WHERE NOT EXISTS (SELECT 1 FROM memberships o JOIN accounts x ON x.id = o.account_id
@@ -223,24 +388,91 @@ export async function removeAccount(ctx: Ctx, id: string) {
       removed: true,
       keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
+      invitationsWithdrawn:
+        (await withdrawFor({ ...ctx, db }, String(a.name), emails)) +
+        (await withdrawSent({ ...ctx, db }, id)),
+      letters: [
+        ...(await tellOfCurator(ctx, db, id, 'deactivated')),
+        ...(a.is_admin ? await tellOfAdmin(ctx, db, a, 'deactivated') : []),
+      ],
     }
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
+}
+
+// Deactivating an administrator, or bringing one back.
+const tellOfAdmin = async (ctx: Ctx, db: Db, a: Row, did: 'deactivated' | 'reactivated') =>
+  (
+    await tellAdmins(db, ctx.clock, {
+      by: [ctx.who.accountId],
+      about: String(a.id),
+      others: `${ctx.who.name} ${did} ${a.name}, an administrator.`,
+      them: `${ctx.who.name} ${did} your account, which has administrator rights.`,
+    })
+  ).letters
+
+// Deactivating a curator, or bringing one back, changes who curates each of their brains: told to the other curators of
+// each, in one notice a person however many brains they share.
+async function tellOfCurator(
+  ctx: Ctx,
+  db: Db,
+  id: string,
+  did: 'deactivated' | 'reactivated',
+): Promise<Letter[]> {
+  const a = await db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [id])
+  const brains = await db.query<{ id: string; slug: string }>(
+    `SELECT b.id, b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id
+      WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.slug`,
+    [id],
+  )
+  const shared = new Map<string, Array<{ id: string; slug: string }>>()
+  for (const b of brains)
+    for (const c of await allCuratorsOf(db, b.id))
+      if (c !== id && c !== ctx.who.accountId) shared.set(c, [...(shared.get(c) ?? []), b])
+  const letters: Letter[] = []
+  for (const [to, bs] of shared)
+    letters.push(
+      ...(await notify(db, ctx.clock, [to], {
+        kind: 'curators.changed',
+        brainId: bs.length === 1 ? String(bs[0]?.id) : null,
+        subject: 'A curator of a brain of yours changed',
+        text: `The administration (${ctx.who.name}) ${did} ${a?.name}, curator of ${bs.map((b) => b.slug).join(', ')}.`,
+        evenAway: true,
+      })),
+    )
+  return letters
 }
 
 // Reactivating gives the account back its memberships; its old keys stay revoked, also one that was being made while the
 // account was removed and that the removal could not see.
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
-  await ctx.db.tx(async (db) => {
+  const letters = await ctx.db.tx(async (db) => {
+    await adminTurn(db, ctx.who)
     const a = await db.one<Row>(
-      "SELECT status FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
+      "SELECT id, name, status, is_admin FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
       [id],
     )
     if (!a) throw notFound('account')
     if (a.status === 'removed') await endKeys(db, id, ctx.clock())
-    await db.query("UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1", [id])
+    // The time they were away, for what they were told meanwhile (notices.ts). Gone again before a month here passed, it is
+    // one: from the first time they left.
+    await db.query(
+      `UPDATE accounts SET status = 'active', removed_at = NULL,
+              away_from = CASE WHEN removed_at IS NULL OR away_until > removed_at - make_interval(hours => $2)
+                               THEN away_from ELSE removed_at END,
+              away_until = CASE WHEN removed_at IS NULL THEN away_until ELSE $3 END WHERE id = $1`,
+      [id, NOTICE_DAYS * 24, ctx.clock()],
+    )
     await ok({ ...ctx, db }, 'account.restore', null, id)
+    if (a.status !== 'removed') return []
+    const told = await tellOfCurator(ctx, db, id, 'reactivated')
+    if (!a.is_admin) return told
+    await tellLateOfMail(db, ctx.clock, id)
+    return [...told, ...(await tellOfAdmin(ctx, db, a, 'reactivated'))]
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
   return { restored: true }
 }
 
@@ -284,25 +516,16 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   adminOnly(ctx)
   const b = await ctx.db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
   if (!b) throw brainNotFound()
-  const { letters, ...out } = await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
-    const letters = joined
-      ? await notify(db, ctx.clock, await curatorsOf(db, b.id), {
-          kind: 'admin.joined',
-          brainId: b.id,
-          subject: `The administration joined "${slug}"`,
-          text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
-        })
-      : []
-    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role, letters }
+    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role }
   })
-  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
-  return out
 }
 
 // The settings of the installation, as the administration reads and saves them: each field compared on
 // save with the value it was read at (per-field compare-and-set), like a brain's settings.
-const INSTALLATION_FIELDS = ['name', 'curatorsInvite', 'rateLimit', 'factoryUrl'] as const
+const INSTALLATION_FIELDS = ['name', 'publicUrl', 'curatorsInvite', 'rateLimit', 'factoryUrl'] as const
 type InstallationField = (typeof INSTALLATION_FIELDS)[number]
 
 function settingsView(i: Installation) {
@@ -354,13 +577,14 @@ const settingsChanged = (moved: string[], current: unknown) => {
 }
 
 // rateLimit: the requests per minute each key may make (spec B5). factoryUrl: where runs of RSC Factory
-// open (plan G4). `base`: what each field was when read; a field someone changed since refuses the whole
+// open (plan G4). publicUrl: the address people open, in every link; nothing calls it to see whether it answers. `base`: what each field was when read; a field someone changed since refuses the whole
 // save (409 with the values now); only a base, nothing to change, asks whether it is still so.
 export async function updateSettings(
   ctx: Ctx,
   input: {
     base?: unknown
     name?: unknown
+    publicUrl?: unknown
     curatorsInvite?: unknown
     rateLimit?: unknown
     factoryUrl?: unknown
@@ -391,7 +615,13 @@ export async function updateSettings(
       throw invalid('The installation name has 1 to 80 characters.', 'Shorten it.')
   }
   const factoryUrl = input.factoryUrl === undefined ? undefined : factoryUrlOf(input.factoryUrl)
-  return ctx.db.tx(async (db) => {
+  // The one there is, sent back with the rest of the settings, is no change: it may have a path, from a version that took it.
+  const publicUrl =
+    input.publicUrl === undefined || input.publicUrl === (await installation(ctx.db)).publicUrl
+      ? undefined
+      : addressOf(input.publicUrl)
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     // Saves of the installation's settings take turns, so two on the same value cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const now = await installation(db)
@@ -401,14 +631,17 @@ export async function updateSettings(
     }
     const next: Partial<Record<InstallationField, unknown>> = {}
     if (name !== undefined && name !== now.name) next.name = name
+    if (publicUrl !== undefined && publicUrl !== now.publicUrl) next.publicUrl = publicUrl
     if (input.curatorsInvite !== undefined && input.curatorsInvite !== now.curatorsInvite)
       next.curatorsInvite = input.curatorsInvite
     if (limit !== undefined && limit !== now.rateLimit) next.rateLimit = limit
     if (factoryUrl !== undefined && factoryUrl !== now.factoryUrl) next.factoryUrl = factoryUrl
     const changed = Object.keys(next) as InstallationField[]
-    if (changed.length === 0) return { ...settingsView(now), ...(base ? { unchanged: true as const } : {}) }
+    if (changed.length === 0)
+      return { ...settingsView(now), ...(base ? { unchanged: true as const } : {}), letters: [] as Letter[] }
     const column = {
       name: 'name',
+      publicUrl: 'public_url',
       curatorsInvite: 'curators_invite',
       rateLimit: 'rate_limit',
       factoryUrl: 'factory_url',
@@ -418,8 +651,14 @@ export async function updateSettings(
       changed.map((f) => next[f]),
     )
     await ok({ ...ctx, db }, 'settings.update', null, 'installation', JSON.stringify(next).slice(0, 300))
-    return settingsView(await installation(db))
+    const letters =
+      next.publicUrl === undefined
+        ? []
+        : await tellOfAddress(db, ctx.clock, ctx.who, now.publicUrl, String(next.publicUrl))
+    return { ...settingsView(await installation(db)), letters }
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
 }
 
 // Service accounts: a name, brains with at most the contributor role, whether it may create brains and
@@ -434,6 +673,7 @@ export async function createService(
   if (!brains || brains.length > 100)
     throw invalid('"brains" is a list of {"slug", "role"}.', 'Fix the list.')
   const made = await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const id = await createAccount(db, ctx.clock, {
       kind: 'service',
       name,
@@ -466,8 +706,9 @@ export async function createService(
     const letters: Letter[] = []
     for (const a of added) {
       letters.push(
-        ...(await notify(db, ctx.clock, await curatorsOf(db, a.brainId), {
+        ...(await notify(db, ctx.clock, await allCuratorsOf(db, a.brainId), {
           kind: 'service.added',
+          evenAway: true,
           brainId: a.brainId,
           subject: `A service account joined "${a.slug}"`,
           text: `The administration (${ctx.who.name}) added the service account "${name.trim()}" to "${a.slug}" as ${a.role}.`,
@@ -486,6 +727,7 @@ export async function newMainKey(ctx: Ctx, serviceId: string, name: unknown): Pr
   const n = typeof name === 'string' && name.trim() ? name.trim() : 'main'
   if (n.length > 80) throw invalid('A key name has at most 80 characters.', 'Shorten it.')
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind = 'service' FOR UPDATE", [
       serviceId,
     ])
@@ -518,12 +760,17 @@ export async function accountKeys(ctx: Ctx, accountId: string) {
             (SELECT coalesce(array_agg(x.ref ORDER BY x.ref), '{}') FROM (
                SELECT DISTINCT s.ref FROM credentials s
                 WHERE s.parent_id = c.id AND s.revoked_at IS NULL AND s.expires_at > $2 AND s.ref IS NOT NULL
-                ORDER BY s.ref LIMIT 20) x) AS live_refs
+                ORDER BY s.ref LIMIT 20) x) AS live_refs,
+            (SELECT coalesce(array_agg(b.slug ORDER BY b.slug), '{}') FROM brains b WHERE b.id = ANY(c.brain_ids)) AS reaches
        FROM credentials c WHERE c.account_id = $1 AND c.kind IN ('token', 'main')
       ORDER BY c.created_at DESC LIMIT 200`,
     [accountId, ctx.clock()],
   )
-  return rows.map((k) => keyView(k, ctx.clock()))
+  // What each reaches: every brain of its account, or only these (always with the role the account has there).
+  return rows.map((k) => {
+    const all = k.kind === 'main' || Boolean(k.all_brains)
+    return { ...keyView(k, ctx.clock()), allBrains: all, brains: all ? [] : (k.reaches as string[]) }
+  })
 }
 
 export function keyView(k: Row, now: Date) {
@@ -677,7 +924,8 @@ export async function setMail(
   // Sealed before the transaction: a missing installation secret refuses before anything is read.
   const typed = typeof input.password === 'string' && input.password !== '' ? input.password : null
   const sealed = typed ? sealPassword(ctx.mail?.secret, typed) : null
-  return ctx.db.tx(async (db) => {
+  const { view, letters, via } = await ctx.db.tx(async (db): Promise<MailChange> => {
+    await adminTurn(db, ctx.who)
     // Saves of the mail settings take turns, so two on the same base cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const before = await mailSettings(db)
@@ -712,23 +960,100 @@ export async function setMail(
       from: { name: fromName, address: fromAddress },
     }
     const same = before !== null && keep && JSON.stringify(mailBase(s, version)) === JSON.stringify(was)
-    if (same) return { ...(await mailView(db)), ...(base ? { unchanged: true as const } : {}) }
+    if (same) return { view: { ...(await mailView(db)), ...(base ? { unchanged: true as const } : {}) } }
     await storeMail(db, s)
+    if (
+      !before ||
+      before.host !== s.host ||
+      before.port !== s.port ||
+      (before.user ?? null) !== (s.user ?? null)
+    )
+      await serverChanged(ctx, db)
     if (!keep)
       await db.query('UPDATE installation SET mail_password_version = $1 WHERE id = 1', [version + 1])
     const pw = keep ? '' : sealed ? '; password set' : '; password removed'
     await ok({ ...ctx, db }, 'settings.mail', null, 'mail', `${host}:${port} from ${fromAddress}${pw}`)
-    return mailView(db)
+    const letters = await tellOfMail(db, ctx.clock, { id: ctx.who.accountId, name: ctx.who.name }, host)
+    return { letters, via: before, view: await mailView(db) }
   })
+  sendVia(ctx, letters, via)
+  return view
+}
+
+type MailChange = {
+  view: Awaited<ReturnType<typeof mailView>> & { unchanged?: true }
+  letters?: Letter[]
+  via?: MailSettings | null
+}
+
+// Who has the mail go through where it goes, and since when: not whoever saved another of its fields.
+const serverChanged = (ctx: Ctx, db: Db) =>
+  db.query('UPDATE installation SET mail_server_by = $1, mail_server_at = $2 WHERE id = 1', [
+    ctx.who.accountId,
+    ctx.clock(),
+  ])
+
+// Once a change is saved, it is told by the server there was, which whoever changed it may not run. The answer waits for
+// no mail.
+function sendVia(ctx: Ctx, letters: Letter[] = [], via: MailSettings | null = null): void {
+  if (via) void sendAll(ctx.db, ctx.clock, ctx.mail, letters, via).catch(() => {})
 }
 
 export async function deleteMail(ctx: Ctx) {
   adminOnly(ctx)
-  return ctx.db.tx(async (db) => {
+  const { view, letters, via } = await ctx.db.tx(async (db): Promise<MailChange> => {
+    await adminTurn(db, ctx.who)
+    await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
+    const before = await mailSettings(db)
+    if (!before) return { view: await mailView(db) }
     await storeMail(db, null)
+    await serverChanged(ctx, db)
     await ok({ ...ctx, db }, 'settings.mail', null, 'mail', 'removed')
-    return mailView(db)
+    const letters = await tellOfMail(db, ctx.clock, { id: ctx.who.accountId, name: ctx.who.name }, null)
+    return { letters, via: before, view: await mailView(db) }
   })
+  sendVia(ctx, letters, via)
+  return view
+}
+
+// What another administrator should look at when this person stops being one: whether they were the last to change the
+// server the mail goes through, and the services that work with a key they made (whoever makes a key sees it). And, of anybody,
+// the open invitation for an email they put on themselves, which outlives them (removeAccount). Nothing is changed.
+export async function toCheck(ctx: Ctx, id: string) {
+  adminOnly(ctx)
+  if (!(await ctx.db.one("SELECT 1 FROM accounts WHERE id = $1 AND kind <> 'author'", [id])))
+    throw notFound('account')
+  const last = await ctx.db.one<{ by: string | null; at: Date | null }>(
+    'SELECT mail_server_by AS by, mail_server_at AS at FROM installation WHERE id = 1',
+  )
+  const services = await ctx.db.query<{ id: string; name: string }>(
+    `SELECT s.id, s.name FROM accounts s
+      WHERE s.kind = 'service' AND s.status = 'active' AND EXISTS (
+        SELECT 1 FROM credentials c JOIN audit a ON a.actor_id = $1 AND a.outcome = 'ok' AND (
+                 (a.action = 'key.main.create' AND a.target = c.id)
+                 -- rsc-factory connected again with their password: it ended the keys there were and made one.
+              OR (a.action = 'installation.companion.reconnect' AND a.target = c.account_id
+                  AND c.created_at BETWEEN a.at - interval '5 seconds' AND a.at + interval '5 seconds'))
+         WHERE c.account_id = s.id AND c.kind = 'main' AND c.revoked_at IS NULL)
+      ORDER BY lower(s.name), s.id`,
+    [id],
+  )
+  const open = await ctx.db.one<Row>(
+    `SELECT * FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > $2
+        AND email = (SELECT email FROM accounts WHERE id = $1 AND NOT ${isLast}) LIMIT 1`,
+    [id, ctx.clock()],
+  )
+  // Without them: what only they gave goes with them (withdrawSent), and a link in their hands opens nothing after.
+  const after = open && (await standing(ctx.db, open, id))
+  return {
+    staysOpen:
+      open && after?.valid && after.linked ? { id: String(open.id), email: String(open.email) } : null,
+    mail:
+      last?.at && last.by === id
+        ? { at: last.at.toISOString(), host: (await mailSettings(ctx.db))?.host ?? null }
+        : null,
+    services: services.map((s) => ({ id: s.id, name: s.name })),
+  }
 }
 
 // A test mail to the administrator who asks, to check the settings.

@@ -195,3 +195,64 @@ test('CA7: with reduced motion the graph is not animated', async ({ browser, bas
   expect(Number(await p2.locator('canvas.graph-canvas').getAttribute('data-frames'))).toBeGreaterThan(1)
   await moving.close()
 })
+
+// Spec rsc-brain-graph-3d, C6: the cloud turning. 60 pictures a second with 300 nodes and 600 links, 30 with 1 000 nodes;
+// what is counted is the pictures the worker really painted in the last second. The page is never blocked.
+test.describe('C6: the cloud turns smoothly', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  for (const [nodes, links, least] of [
+    [300, 600, 57],
+    [1000, 2000, 30],
+  ] as const)
+    test(`${nodes} nodes and ${links} links: ${least} pictures a second or more`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+      await page.addInitScript(WATCH_LONG_TASKS)
+      await page.route('**/v1/**/wiki/graph*', async (r) => {
+        const pages = Array.from({ length: nodes }, (_, i) => [
+          `area-${i % 9}/page-${i}`,
+          `Page number ${i} of its area`,
+          'topic',
+          'current',
+          [],
+        ])
+        // Most links inside an area, one in five across.
+        const edges = Array.from({ length: links }, (_, e) => {
+          const from = e % nodes
+          const step = e % 5 === 0 ? 1 + (e % 7) : 9 * (1 + ((Math.floor(e / nodes) + e) % 4))
+          return [from, (from + step) % nodes, 1]
+        })
+        await r.fulfill({
+          json: {
+            mode: 'pages',
+            prefix: null,
+            total: nodes,
+            left: 0,
+            kinds: ['mentions', 'related'],
+            nodes: pages,
+            edges,
+            across: [],
+            groups: [],
+            groupEdges: [],
+          },
+        })
+      })
+      await page.goto(GRAPH)
+      await settled(page)
+      const canvas = page.locator('canvas.graph-canvas')
+      await expect(canvas).toHaveAttribute('data-spinning', 'true', { timeout: 15_000 })
+      await page.waitForTimeout(1500)
+      const fps: number[] = []
+      for (let k = 0; k < 5; k++) {
+        await page.waitForTimeout(1000)
+        fps.push(Number(await canvas.getAttribute('data-fps')))
+      }
+      report(`C6 pictures a second, ${nodes} nodes and ${links} links`, fps.join(', '))
+      report(`C6 longest task ms, ${nodes} nodes`, String(await longest(page)))
+      expect([...fps].sort((a, b) => a - b)[2]).toBeGreaterThanOrEqual(least)
+      expect(await longest(page)).toBeLessThan(200)
+    })
+})

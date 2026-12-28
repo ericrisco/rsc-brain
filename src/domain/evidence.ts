@@ -3,6 +3,7 @@
 // the same transaction, so «for = 1 + Σ for» and «against = 1 + Σ against» hold for every item (CA-C14). Weights are exact
 // decimals: two facts at once give the same in any order. Items are locked pages first, then entries, each in the order of
 // their ids (no deadlocks: wiki/turn.ts).
+// The facts of a person (personUndid, takeBackErrors) come from the wiki, not from a session: they enter here too.
 // recount() reads the register and says where a count, or a slot, parts from it; it fixes nothing (plan §11.0).
 import { conflict } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
@@ -10,6 +11,7 @@ import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
 import { UNUSED, USE } from './evidence-slot.ts'
 import { dayIn, writtenBy } from './sessions.ts'
+import { addedBy, type Before, beforeParams, citedAgain, samePlace } from './undone-sources.ts'
 
 export type Fact = 'used' | 'useful' | 'unused' | 'misleading' | 'reinforced'
 export type EvidenceSession = { id: string; evidenceKey: string; work: 'task' | 'compile' | 'sleep' }
@@ -24,6 +26,9 @@ export type FactInput = {
   // line, so a retry inside the server adds nothing.
   cause: string
 }
+// What the agents said (SQL, on lines of the register), and not what a person said by undoing a change: whether agents say
+// what they use is not known by that.
+export const saidByAgents = (l: string) => `${l}.fact NOT IN ('person_error', 'person_error_retracted')`
 export type FactOutcome = {
   itemId: string
   fact: Fact
@@ -155,13 +160,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (written.size > 0) return out('no_evidence', 'written in this session')
   // The item's row, locked: facts on one item go one at a time.
   if (!(await lockItems(db, f.brainId, [f.itemId])).has(f.itemId)) return out('rejected', 'not found')
+  const at = ctx.clock()
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
   // when the caps add nothing more. A date set by hand still wins (it is read first).
   if (f.kind === 'entry' && (f.fact === 'used' || f.fact === 'useful'))
-    await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [
-      f.itemId,
-      ctx.clock(),
-    ])
+    await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [f.itemId, at])
   const done = await db.one('SELECT 1 FROM evidence WHERE item_id = $1 AND fact = $2 AND cause = $3', [
     f.itemId,
     f.fact,
@@ -218,6 +221,15 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   // used or useful.
   const today = slot.state === 'used'
   const spent = guard.state === 'used' || guard.state === 'done'
+  // When the last session that used it was opened, also when that adds nothing: after an undo, only the sessions opened
+  // since count (candidates.ts), and not one that had read it before and says so when it closes. Of a run, the session of
+  // that step. Every use is of a session (a rating with none goes to the open one, or that of the day); if it were
+  // not there, the use would have no time, and not count after an undo.
+  await db.query(
+    `UPDATE evidence_guards SET used_at = greatest(used_at, (SELECT s.opened_at FROM sessions s WHERE s.id = $3))
+      WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'`,
+    [f.session.evidenceKey, f.itemId, f.session.id],
+  )
   if (today && spent) return out('no_evidence', TODAY)
   // A key that gave its use on another day adds nothing more, but the account used it today, so today is not «unused»
   // either (the slot is «done»).
@@ -431,6 +443,93 @@ export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise
     at = end
   }
   return out
+}
+
+// One that was taken back, as the change was there again, is said again when it is undone again with its Sleep.
+// The error a person says by undoing a change of the wiki (spec C2, A2; CA-A15): 1 against, of error, for each entry the
+// parts undone had added as a source of their pages. Once for each entry and change, however many pages cited it and
+// however many times the change is undone by parts. The undo of an undo puts the change back, and says nothing of its
+// sources. Known before the undo (`errorsOfUndo`), and written after it.
+export type Undid = { id: string; part: number }[]
+export async function errorsOfUndo(db: Db, u: { changeId: string; parts: number[] }): Promise<Undid> {
+  return db.query<{ id: string; part: number }>(
+    `SELECT a.id, min(a.part)::int AS part FROM ${addedBy} a
+      WHERE NOT EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id WHERE c.id = $1 AND l.kind = 'undo')
+        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = a.id AND e.fact = 'person_error'
+                           AND starts_with(e.cause, $3) AND NOT ${takenBack('e')})
+      GROUP BY a.id`,
+    [u.changeId, u.parts, causeOf(u.changeId)],
+  )
+}
+export async function personUndid(
+  db: Db,
+  ctx: Ctx,
+  u: { brainId: string; changeId: string },
+  rows: Undid,
+): Promise<void> {
+  const live = await lockItems(
+    db,
+    u.brainId,
+    rows.map((r) => r.id),
+  )
+  const all = rows.filter((r) => live.has(r.id))
+  if (all.length === 0) return
+  await db.query(
+    `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,
+       day, cause, at)
+     SELECT $1, 'entry', x.id, 'person_error', 'against', 1, true, $2, $3, $4, $5,
+            $6 || x.part || (SELECT CASE WHEN count(*) > 0 THEN ':' || count(*) + 1 ELSE '' END FROM evidence e
+                              WHERE e.item_id = x.id AND e.fact = 'person_error' AND starts_with(e.cause, $6)), $7
+       FROM unnest($8::text[], $9::int[]) AS x(id, part) ORDER BY x.id`,
+    [
+      u.brainId,
+      `change:${u.changeId}`,
+      ctx.who.accountId,
+      ctx.who.credential.id,
+      dayIn(ctx.tz ?? 'UTC', ctx.clock()),
+      causeOf(u.changeId),
+      ctx.clock(),
+      all.map((r) => r.id),
+      all.map((r) => r.part),
+    ],
+  )
+  await db.query(
+    `UPDATE entries SET ev_against = ev_against + 1, ev_against_error = ev_against_error + 1 WHERE id = ANY($1::text[])`,
+    [all.map((r) => r.id)],
+  )
+}
+const causeOf = (changeId: string) => `undo:${changeId}:`
+const takenBack = (e: string) => `EXISTS (SELECT 1 FROM evidence t WHERE t.retracts = ${e}.id)`
+
+// A person brought back what they undid (CA-A15): a page, or one at its address, cites again by their hand an entry that
+// the undone change had added there, so what the undo said of it is taken back. `before`: the pages they wrote and the
+// revision each was at.
+type TakenBack = { id: string; item_id: string }
+export const errorsBroughtBack = (db: Db, brainId: string, before: Before): Promise<TakenBack[]> =>
+  db.query<TakenBack>(
+    `SELECT DISTINCT l.id, l.item_id FROM ${citedAgain('$2', '$3')}
+       JOIN evidence l ON l.brain_id = $1 AND l.item_id = s.entry_id AND l.fact = 'person_error' AND NOT ${takenBack('l')}
+       JOIN wiki_change_parts x ON x.change_id = split_part(l.cause, ':', 2) AND x.undone_by_person
+        AND x.sources_added ? s.entry_id AND ${samePlace}`,
+    [brainId, ...beforeParams(before)],
+  )
+// The caller has locked their entries.
+export async function takeBackErrors(db: Db, ctx: Ctx, rows: TakenBack[]): Promise<void> {
+  if (rows.length === 0) return
+  // On the day and under the key of the line it takes back, as every retraction.
+  await db.query(
+    `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,
+       day, cause, retracts, at)
+     SELECT brain_id, item_kind, item_id, 'person_error_retracted', side, -weight, true, evidence_key, $2, $3, day,
+            cause || ':retracts:' || id, id, $4
+       FROM evidence WHERE id = ANY($1::bigint[]) ORDER BY id`,
+    [rows.map((r) => r.id), ctx.who.accountId, ctx.who.credential.id, ctx.clock()],
+  )
+  await db.query(
+    `UPDATE entries e SET ev_against = e.ev_against - x.n, ev_against_error = e.ev_against_error - x.n
+       FROM (SELECT i AS id, count(*) AS n FROM unnest($1::text[]) i GROUP BY i) x WHERE e.id = x.id`,
+    [rows.map((r) => r.item_id)],
+  )
 }
 
 export type Difference = { itemId: string; field: string; stored: string; ledger: string }

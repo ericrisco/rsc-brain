@@ -2,10 +2,13 @@
 // caducar»). Edits go against the revision the caller saw. Corrections — a person's words — are changed
 // or forgotten only by a person in the web, never with a key (pack rule 4); and no edit turns an entry
 // into a correction or a correction into something else.
+
 import { createHash } from 'node:crypto'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
+import { sendAll } from '../mail/mail.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
 import { allow, brainWith, type Ctx, type InBrain, ok, personInWeb } from './context.ts'
@@ -13,7 +16,9 @@ import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
+import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
+import { refuseInSleep, SLEEP_TITLE } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -148,6 +153,7 @@ export async function forgetEntry(ctx: Ctx, id: string, reason: string): Promise
       { role: at.role, isOwner: isOwner(ctx, row), brainStatus: at.brain.status },
       at.brain.id,
     )
+    await refuseInSleep(c, at.brain.id, 'forget')
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
     if (row.state === 'forgotten') return entryOf(row)
     const out = await db.one(
@@ -238,6 +244,7 @@ export async function scheduleEntry(
     )
     // An expiry date takes a correction out of the context: the same as forgetting it.
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
+    if (expires) await refuseInSleep(c, at.brain.id, 'set when an entry expires')
     const out = await db.one(
       `UPDATE entries SET review_after = CASE WHEN $2 THEN $3::timestamptz ELSE review_after END,
               expires_at = CASE WHEN $4 THEN $5::timestamptz ELSE expires_at END, updated_at = $6
@@ -252,7 +259,8 @@ export async function scheduleEntry(
 // the brain's curators see). Content and history go; every derived copy goes with them (pack rule 2);
 // a visible mark stays. Backups taken before keep the content until they rotate.
 // The administration touches a brain's content only as a member (pack rule 3): if it is not one, it
-// joins as a reader, which the audit and the brain's activity show. Returns whether it joined.
+// joins as a reader, which the audit and the brain's activity show, and its curators are told.
+// Returns whether it joined.
 export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise<boolean> {
   const member = await c.db.one('SELECT role FROM memberships WHERE brain_id = $1 AND account_id = $2', [
     brainId,
@@ -267,6 +275,17 @@ export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise
     targetId: null,
     label: `${c.who.name} (administration) joined`,
   })
+  const slug = String((await c.db.one('SELECT slug FROM brains WHERE id = $1', [brainId]))?.slug)
+  const letters = await tellCurators(c.db, c.clock, {
+    kind: 'admin.joined',
+    brainId,
+    before: [],
+    by: c.who.accountId,
+    everyone: true,
+    subject: `The administration joined "${slug}"`,
+    text: `${c.who.name} (administration) joined "${slug}" as a reader.`,
+  })
+  await c.db.after((db) => sendAll(db, c.clock, c.mail, letters))
   return true
 }
 
@@ -312,11 +331,21 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   await c.db.query('DELETE FROM trail_counts WHERE target_id = $1', [id])
   await c.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry' AND target_id = $1", [id])
   await c.db.query("DELETE FROM meaning_failures WHERE kind = 'entry' AND target_id = $1", [id])
+  // Nor what was worked out from its words to find the entries that say the same.
+  await c.db.query('DELETE FROM entry_bands WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_sketches WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_suspects WHERE a = $1 OR b = $1', [id])
   // A session it summed up closed with its title as the label: that label goes (the event stays).
   await c.db.query(
     `UPDATE events SET label = NULL
       WHERE kind = 'session.closed' AND target_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1)`,
     [id],
+  )
+  // Of a Sleep it closed, what it left for a person goes too: it was said with it.
+  const slept = await c.db.query(
+    `UPDATE sleeps SET left_note = CASE WHEN left_note IS NOT NULL THEN '[purged]' END
+      WHERE brain_id = $2 AND session_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1) RETURNING id`,
+    [id, brainId],
   )
   // Its events, and the searches that found it (they carry the text searched).
   await c.db.query('DELETE FROM events WHERE target_id = $1 OR (brain_id = $2 AND $1 = ANY(result_ids))', [
@@ -336,7 +365,12 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
     outcome: 'ok',
     detail: why,
   })
-  return [[before?.title ?? '', before?.content ?? ''], ...revisions.map((r): Text => [r.title, r.content])]
+  // The title that the summary of every Sleep has is not of its words.
+  const said = (r: { title: string; content: string }): Text => [
+    slept.length > 0 && r.title === SLEEP_TITLE ? '' : r.title,
+    r.content,
+  ]
+  return [...(before ? [before] : []), ...revisions].map(said)
 }
 
 // The memory of use of what was purged, an entry or a page with no words left (spec learning-memory C2, CA-C17): its
@@ -348,13 +382,15 @@ export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Prom
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
   await db.query("SET LOCAL rsc.purge = 'off'")
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
+  await db.query('DELETE FROM undone_sources WHERE entry_id = $1', [id])
   await db.query(
     'UPDATE entry_declarations SET used = array_remove(used, $1) WHERE used @> ARRAY[$1::text]',
     [id],
   )
   await db.query(
     `UPDATE ${kind === 'entry' ? 'entries' : 'pages'}
-        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0 WHERE id = $1`,
+        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0${kind === 'entry' ? ', undone_at = NULL' : ''}
+      WHERE id = $1`,
     [id],
   )
 }
@@ -375,11 +411,32 @@ export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE brain_id = $1`, [brainId])
 }
 
-// Every misleading note of the brain that quotes what was purged is emptied, as a wiki purge does (review round 2, G5):
-// six words in a row of its text, or its whole title when long enough; never a shared word (round 3, H-2). The notes are
-// gone through once for all the texts: a proposal can take thousands of corrections with it.
+// Every misleading note of the brain, and every reason of a mark of its health, that quotes what was purged is emptied,
+// as a wiki purge does (review round 2, G5): six words in a row of its text, or its whole title when long enough; never a
+// shared word (round 3, H-2). The notes are gone through once for all the texts: a proposal can take thousands of
+// corrections with it.
 export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
   const quoted = quoter(texts)
+  // Why a problem of the health was fine, now or before, and what an agent left for a person. They cannot be empty.
+  for (const [table, column] of [
+    ['wiki_health_ok', 'reason'],
+    ['wiki_debates', 'reason'],
+    ['wiki_health_ended', 'reason'],
+    ['wiki_health_undone', 'comment'],
+    ['wiki_cleanup', 'note'],
+    ['sleeps', 'left_note'],
+  ] as const) {
+    const at = (
+      await db.query<{ at: string; said: string }>(
+        `SELECT ctid::text AS at, ${column} AS said FROM ${table} WHERE brain_id = $1 AND ${column} <> ''`,
+        [brainId],
+      )
+    )
+      .filter((r) => quoted(r.said))
+      .map((r) => r.at)
+    if (at.length)
+      await db.query(`UPDATE ${table} SET ${column} = '[purged]' WHERE ctid = ANY($1::tid[])`, [at])
+  }
   const ids = (
     await db.query<{ id: string; note: string }>(
       "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
@@ -404,12 +461,14 @@ export async function purgeEntry(
   if (!why || why.length > 500)
     throw invalid('Write why it is purged, in 1 to 500 characters.', 'Add the reason.')
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM entries WHERE id = $1', [id])
     if (!of) throw notFound('entry')
     // It writes in the proposals that cite it, so it takes the turn of the wiki (wiki/turn.ts).
     const brainId = of.brain_id
     await wikiTurn(db, brainId)
+    await refuseInSleep(c, brainId, 'purge')
     const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
     if (!row) throw notFound('entry')
     const joined = await joinAsAdmin(c, brainId, 'joined to purge an entry')

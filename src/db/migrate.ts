@@ -4,11 +4,9 @@
 // database that already has a migration this code does not know is from a newer release: refuse.
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Log } from '../core/log.ts'
 import { nearHash } from '../domain/near.ts'
 import { mayHoldSecret, redact } from '../privacy/redact.ts'
 import type { Db } from './db.ts'
-import { ensureSearchIndexes } from './extensions.ts'
 
 const LOCK = 7_310_420_001 // any constant shared by every migrator of this product
 const NAME = /^\d{4}_[a-z0-9_]+\.sql$/
@@ -69,18 +67,16 @@ async function redactStoredClients(db: Db): Promise<void> {
 }
 
 // Spec learning-memory «Paso desde la versión anterior» (CA-U3, plan §3.2): every brain that existed now applies
-// agents' changes at once. Each active curator gets a notice in the web that says so and where to go back to «Ask
-// first», and each brain an audit line. No mail: the migrator has no outbox (plan §9). A new installation has no
+// agents' changes at once. Each active curator gets a notice in the web that says so and how to make a page wait
+// (protecting it), and each brain an audit line. No mail: the migrator has no outbox (plan §9). A new installation has no
 // brains and notifies nobody. The text goes through redact() like everything stored (pack rule 1).
-export const wikiModeNotice = (name: string, slug: string) =>
+export const wikiModeNotice = (name: string) =>
   redact(
-    `The wiki of "${name}" now applies agents' changes at once, with undo. To ask first, open Settings › Memory: /b/${slug}/settings/memory`,
+    `The wiki of "${name}" now applies agents' changes at once, with undo. To make a page wait for a curator, protect it.`,
   ).text.slice(0, 500)
 
 async function noticeWikiMode(db: Db): Promise<void> {
-  const brains = await db.query<{ id: string; slug: string; name: string }>(
-    'SELECT id, slug, name FROM brains ORDER BY id',
-  )
+  const brains = await db.query<{ id: string; name: string }>('SELECT id, name FROM brains ORDER BY id')
   for (const b of brains) {
     await db.query(
       `INSERT INTO notices (account_id, at, kind, brain_id, text)
@@ -88,7 +84,7 @@ async function noticeWikiMode(db: Db): Promise<void> {
          FROM memberships m JOIN accounts a ON a.id = m.account_id
         WHERE m.brain_id = $1 AND m.role = 'curator' AND a.status = 'active'
         ORDER BY m.account_id`,
-      [b.id, wikiModeNotice(b.name, b.slug)],
+      [b.id, wikiModeNotice(b.name)],
     )
     await db.query(
       `INSERT INTO audit (at, actor_id, credential_id, action, brain_id, target, outcome, detail)
@@ -129,7 +125,7 @@ export async function migrationFiles(dir: string): Promise<string[]> {
 export async function migrate(
   db: Db,
   dir: string = MIGRATIONS_DIR,
-  o: { until?: readonly string[]; log?: Log } = {},
+  o: { until?: readonly string[] } = {},
 ): Promise<string[]> {
   const files = await migrationFiles(dir)
   const all: Step[] = [
@@ -143,7 +139,7 @@ export async function migrate(
   const ids = all.map((x) => x.id)
   const beyond = (o.until ?? []).filter((id) => !ids.includes(id)).sort()
   if (beyond.length > 0) throw new NewerDatabaseError(beyond)
-  const applied = await db.tx(async (tx) => {
+  return db.tx(async (tx) => {
     await tx.query('SELECT pg_advisory_xact_lock($1)', [LOCK])
     await tx.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
@@ -163,23 +159,4 @@ export async function migrate(
     }
     return now
   })
-  // Not a numbered step: the BM25 indexes follow whether pg_search is installed now (spec v0.6), after the
-  // migrations committed and apart from them, so a failure here (a role that may not use the extension's schema)
-  // never undoes a migration nor stops the start: it is logged, and search keeps its own ranking. A partial
-  // migration (a restore loading its copy) has no tables to index yet.
-  if (!o.until && dir === MIGRATIONS_DIR) {
-    await db.tx(async (tx) => {
-      // A savepoint: when the caller's transaction holds this one (a restore), its failure stays here too.
-      await tx.query('SAVEPOINT search_indexes')
-      try {
-        await ensureSearchIndexes(tx)
-        await tx.query('RELEASE SAVEPOINT search_indexes')
-      } catch (err) {
-        await tx.query('ROLLBACK TO SAVEPOINT search_indexes')
-        const code = (err as { code?: unknown }).code
-        o.log?.warn('search_index_failed', typeof code === 'string' ? { code } : {})
-      }
-    })
-  }
-  return applied
 }

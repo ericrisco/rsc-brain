@@ -310,8 +310,23 @@ server with a domain. The way that keeps everything is brain by brain:
 5. Connect the agents again with the server's address (Connect your agent).
 
 Restoring a whole copy on the server (`backup` here, then `restore --file … --key-file …` there) also works,
-but it brings this installation's address with it (`http://localhost:…`), which the web cannot change yet:
-links in invitations and emails would point to this machine. Use the brain-by-brain way.
+with everyone's accounts, but it brings this installation's address with it (`http://localhost:…`). Sign in on the server and
+put its own in Administration › Branding, before you invite anyone (see [Another address](#another-address)).
+
+### Another address
+
+The address people open goes in every link, invitation and email, and agents are told to use it. To change it:
+
+1. Point the new domain at the server, and run `sh rsc-brain.sh install --domain new.example.com` there: that gets its
+   certificate. If the address was the one of the domain before, this changes it too, and you are done; one you had set by hand
+   stays. If the install was cut, or rsc-brain could not change it, run `install` again: it finishes what was left.
+2. If it did not change, or you have your own proxy: Administration › Branding › **Address**. If you opened the page at the
+   new address, one button uses it. An address goes without anything after the name; a port is fine.
+
+rsc-brain does not call the new address to see whether it works: open it first. What was made before keeps the old one: links
+already sent, and agents already connected, work while the old address does. When it stops, give each agent the new one
+(Connect your agent): a token stays the same, and an app connected through the browser is connected again. At the new
+address everyone signs in again. The other administrators are told of the change, and it is in the audit.
 
 ## Development
 
@@ -343,7 +358,7 @@ throwaway database and times 100 varied searches; 95 % must answer in under a se
 run the first-time setup, sign in, accept an invitation or reset a password. `npm run build` builds it
 into `dist/web`; without that folder the server answers the API as usual and says the web is not built.
 The web only calls the API at `/v1` (with the same permissions a program has) and never answers on
-`/v1`, `/mcp`, `/oauth` or `/.well-known`. Press `?` on any screen for the keyboard shortcuts.
+`/v1`, `/mcp`, `/oauth` or `/.well-known`.
 
 For work on the web: `rsc-brain serve` on port 4100, then `npm run web:dev` (Vite on port 5173, which
 forwards the API to 4100).
@@ -365,36 +380,55 @@ ports»): an installation on one of them answers `curl` but not the web, the bri
 A short guide for curators and anyone who works with the web rather than with an agent. **What the words
 mean**, in the menu of your account, says what each word is, in one screen.
 
-- **Home** lists your brains with what waits for you: proposals to approve, changes to review later.
+- **Home** lists your brains with what waits for you: the proposals to approve.
 - **Overview** (a brain) shows its numbers, today's sessions, the proposals waiting for approval and the
   health of the wiki. A new brain shows three first steps: connect your agent, ask it to save its first entry, import a documentation folder.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
-- **Wiki** is the compiled knowledge, in four tabs: the pages, the decisions, the graph and the log. A wiki of more
-  than 1500 pages opens by its areas (the first part of each address), the one written last first, and its filter
-  looks through every title and address. **New page**
-  writes a page by hand. A curator's goes straight into the wiki. A contributor's goes in as a proposal: in a
-  brain that applies changes at once (the default) it is in the wiki at once and waits in the curators' Review
-  later; with Ask first it waits in Proposals. Each page keeps its history; a curator can protect it.
-- **To review** holds, in two tabs, everything that waits for a decision. **Proposals** are changes that are not in
-  the wiki yet. A curator approves them, all or by parts, or returns
-  them with a comment.
-- **Review later**, its other tab (curators), holds what agents, and contributors from the web, already changed in a brain that
-  applies changes at once. A curator keeps each change or undoes it, whole or by parts. Only a curator's own
-  changes from the web count as reviewed when written. A change of many pages opens with an index: each part says how
-  many lines came and went, folds, and can be marked as seen (`j` and `k` go from part to part, `v` marks one; no key
-  keeps or undoes). In the list you can choose several, or all, and keep them together. **Kept by an agent** lists what a key you let write to the wiki
-  kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
-- **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
-  curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Wiki**, in the side bar, is the compiled knowledge, in four entries of their own:
+  - **Pages** opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
+    others lead to. An area is the first part of an address. Up to 200 pages, each area shows its own; with more, the
+    largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
+    name. Type in the box or open an area, and it is a list to filter by type, status, tag and area,
+    each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
+    What you see is in the address, to come back to or to send, and it follows what changes in the wiki while it is open.
+  - **Graph** is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
+- **New page**, in Pages, writes one by hand, and it is in the wiki at once: a curator's directly, a contributor's as a
+  proposal that applies. Each page keeps its history; a curator can protect it.
+- **The log** has a line for each change, newest first. **Undo** (curators), on the line of a change an
+  agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
+  A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
+  seen.
+- **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
+  correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
+  Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
+  curate, **To review in all**, at the foot of the side bar, has it in one list, what has waited longest first, to
+  filter by brain and by why it waits. Each one you decide leads to the next, and you can leave one for later.
+- **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
+  pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
+  contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to
+  fix it** copies the instruction for your agent. What is no problem (a law that is long because it is long) a
+  curator marks **Fine as it is**, with the reason; it stops counting and agents are not asked about it again.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
-  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
+  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**. **Sleep** says whether
+  the memory needs going over, what the last pass changed and what it left for you, and undoes it whole
+  ([Sleep](#sleep-one-pass-over-the-whole-memory)).
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
-- **Settings** (curators) holds the repositories linked to the brain, what agents read first, how agents write to the wiki, how long entries last, import and export,
-  and archive.
-- **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
-  agent. **People** and **Administration** are for those who invite and run the installation.
+- **People** is everyone you may manage, in one list. An administrator sees the whole installation; a curator, only the people
+  of the brains they curate, and only those brains. Pick a person to see what they and their agents reach, change a role
+  or add them to a brain; an administrator also sets their rights, gives a link for a new password, revokes one of
+  their agents and deactivates. A change of role and a removal can be undone for some seconds.
+  Invitations wait in the same list.
+- **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
+  entries last, when a Sleep is due and who is in charge of it, import and export, and archive.
+- **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
+  them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
+- **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
+  the second factor, and signing out everywhere. **Agents**: the apps you connected and your tokens, each with the button that stops
+  it. **Notices**: the emails you get. You can also change your name in your own card of People; nobody else can.
+  **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
+  Its name, its address and its logo are in **Branding**.
 
 ## Searching, and listing
 
@@ -419,7 +453,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
   so: `score`, and `factors` with the five.
   - `age`: an entry is worth half after 7 days if it is a step, 14 an attempt or a summary, 30 a note, 90 a learning, from
     when it was written or last used. Decisions, facts, preferences and corrections do not age, nor do pages.
-  - `confidence`: a page a person has seen, 1.5; a page nobody has, 1.2 (a stale one, a fifth less); a decision, a fact, a
+  - `confidence`: a page, 1.5 (a stale one, a fifth less); a decision, a fact, a
     preference or a learning, 1; a note, 0.8; a summary or an attempt, 0.7; a step, 0.5.
   - `usefulness`: 1 when new, up to 2 with use, and below 1, down to 0.5, only when something says it is wrong: a person
     corrected it, or it misled more often than it was used. Not being used never lowers it.
@@ -440,13 +474,20 @@ A search gives the best matches, never all of them. **To count or to list** page
 
 ## Search by meaning (optional)
 
-Off by default; search by words works without it. The server offers a provider when its setting is
-present, and the administration turns it on in the web, accepting that text is sent to the provider:
+Off by default; search by words works without it. The last step of the setup asks about it, and Home asks an administrator
+once when nobody has answered. The administration can turn it on or off at any time in Administration › Meaning search,
+where it accepts that text is sent to the provider. The key or the address of the provider is given there, or in a setting
+of the server:
 
 - `RSC_BRAIN_OPENAI_KEY` — OpenAI, model `text-embedding-3-small`;
 - `RSC_BRAIN_OLLAMA_URL` — a local Ollama, model `nomic-embed-text`.
 
 A curator can exclude a brain: its vectors are deleted and nothing more of it is sent.
+
+A text of more than some 2 400 characters is cut in pieces, where its headings or its paragraphs end, and each piece has
+its own meaning. The text is still one result, as close as its closest piece, and what is shown of it is the piece that
+matches best, however far into the text it is. Closeness is compared with every piece of the brains searched: past some
+50 000 pieces install `pgvector` (below), or a search may go on by words only for not taking too long.
 
 How close a result is adds to its relevance: of two that match as well by their words, the one that is close in meaning
 too goes first, and the relevance is still from 0 to 1.
@@ -465,86 +506,159 @@ What is pinned goes in even when it is not about the task, up to a quarter of th
 characters only the start is used, and the answer says so (`taskCut`). Each of the `items` says why it is there (`why`)
 and, unless it goes in by rule (`priority`), its `score` and `factors`. The text ends with what did not fit.
 
-## Better ranking with optional extensions
+## Faster search by meaning with pgvector
 
-Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
-results; rsc-brain uses them when they are installed in its database, and without them orders by itself as
-"Searching, and listing" says:
+Search works on any PostgreSQL 17 or newer with `unaccent`, and orders its results the same way on all of them, as
+"Searching, and listing" says. One optional extension is used when it is installed in the database of rsc-brain:
+**`pgvector`**. With search by meaning on, closeness is worked out by its operator, which is faster with many texts.
 
-- **`pg_search`**: results are ranked by BM25, by an index made for it, and a word in the title counts twice as much
-  as the same word in the text. What is found does not change: words match in their Catalan, Spanish and English
-  forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
-  Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
-  form of a word goes after those it scores.
-- **`pgvector`**: with search by meaning on, closeness is worked out by its operator.
-
-rsc-brain never installs them (its database role is no superuser). An administrator creates them in the
-database of rsc-brain, as a superuser:
+rsc-brain never installs it (its database role is no superuser). An administrator creates it in the database of
+rsc-brain, as a superuser:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pg_search;
 ```
 
-On its next start rsc-brain makes the index it needs, as its own role (no other grant is needed), and says in its
-log what search uses (`"event":"search","code":"bm25"`). If the index cannot be made, the log says
-`"event":"search_index_failed"` with the database's error code, rsc-brain starts anyway, and search keeps its own
-ranking.
+It is used from the next start, and the log says so: `"event":"search","code":"pgvector"`, or `no_pgvector` without it.
+
+Up to v0.17.0 rsc-brain also ordered results with `pg_search` when it was there. It no longer does. The update removes the
+two indexes rsc-brain made for it and leaves the extension: if nothing else uses it, an administrator can drop it
+(`DROP EXTENSION pg_search;`).
 
 ## People, keys and mail
 
 - The administration invites people by email to brains, each with a role: curator, contributor or
   reader. The link works once, for 72 hours. Without mail, the administration copies it from the web.
+- `GET /v1/people` (a web session) is what the People page reads. An administrator may name a
+  curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
+  told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
+  coming back, who curates, which administrators joined and which service accounts were added meanwhile: those notices have
+  their 30 days from the day they came back, and so does what they had not read of their last 30 days here.
+- Each thing an invitation gives (a brain at a role, administering, creating brains) stands on whoever gave it, and is given
+  only while they still could: an administrator, anything; a curator, the brains they curate; a service, the brains it made
+  and is in. It is checked when the link is opened and when it is accepted. What falls does not come back by inviting again
+  to something else, and whoever joins is told what was left out and whom to ask. The open invitations it touches are
+  trimmed (`invitation.trim` in the audit) or withdrawn (`invitation.revoke`). When a service raises a role someone else
+  gave, theirs stays underneath: if the service goes, the role goes back to it.
+- The link of an invitation belongs to whoever was handed it last, by inviting, sending it again or taking it over; each time
+  it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
+  at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
+  /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
+- Who becomes an administrator, stops being one, or is deactivated or reactivated as one, is told: to that person and to every
+  other active administrator, with who did it, on their home and by mail.
+- A demotion or a deactivation counts for what was already asked: a change that person had sent as an administrator and that
+  was waiting for another one is refused, and nothing of it is done.
+- A change of the outgoing mail is told to every other active administrator: on their home, and by the mail server there was
+  before, if there was one. Whoever runs that server can read every link for a new password. Whoever was an administrator in
+  the last 30 days finds it too if they are one again, and whoever becomes one is told of the last change of the server in use.
+  Before an administrator is demoted or deactivated, the web says whether they were the last to change that server, and names the services that work with a key
+  they made (`GET /v1/admin/accounts/{id}/to-check`). Nothing of it is changed or revoked by itself.
+- A link for a new password that an administrator makes for someone else ends in the same way with whoever made it: one who is
+  demoted or deactivated leaves none that works.
+- The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:
+  they lose administering and creating brains, and keep each brain only if whoever holds the invitation could give it.
+  Give those rights in People once the person is in, or invite them again. One that had been sent again has to be sent once
+  more: nobody knows who has its link.
+- `PUT /v1/brains/{slug}/members/{account}` takes `was`, the role you saw: if it is another by now, `409 role_changed`.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
+- People change the email they sign in with in Profile › Account, with their password (and the code, with a second
+  factor), at most 5 times in 24 hours. Going back to the last email that was confirmed is never refused for that, nor counts. The password stays, and so do their tokens and connected apps; their other sessions
+  end, and so do the links for a new password that were not used yet. One stays: the link that an administrator, or the
+  terminal, made while their email was not the last one that was confirmed, as it is how the owner of the account gets it
+  back. Changing the password ends the same links. The old email is written to, when mail is set up. Nobody writes an email for someone else.
+- An email a person put on themselves is **not confirmed**: it does not prove who reads it. It signs them in, and gives them no
+  right. When a service or a curator gives a brain to that email, or asks who has it, the answer is the one of an email nobody
+  has: an invitation waits (`invited`, `already`, a pending curator, `found: false`), and only its link gives it. Whoever signs
+  in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and has what it gives. If
+  an administrator sent the invitation, the email is confirmed too. If a curator or a service did, it is not: the last email
+  that was confirmed stays the one to go back to, unless there was none. A link they made themselves is not accepted. An
+  administrator can also confirm the email in People. An administrator's own counts as confirmed while they are one; for a
+  link for a new password not to put back the one before, another administrator confirms it in People. Going back to the
+  email you had confirmed needs nothing. The accounts of before are all confirmed.
+- If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
+  administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
+  somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. Deactivating that person frees it too. They
+  cannot put that email on again, until an administrator lets them (on that person, **Let them use it**), or its owner has
+  come in and then left it.
+- Confirming an email does not touch an invitation that was open for it: it stays in People, where it can be sent again or
+  withdrawn, and the question before confirming says what it gives. Deactivating a person withdraws the open invitations for
+  the last email that was confirmed as theirs, and a brain that waited for it as its first curator waits no longer. The
+  invitation for an email they put on themselves, also an administrator, stays open, as it may be for somebody else, unless
+  only they gave what is in it. When its link goes on working, the question before says so, and leads to it.
+- A new password made with a link leaves the tokens and connected apps of an account as they are, also an administrator's,
+  while its email is the last one somebody else confirmed, and was all the time since the last such password. If it is, or
+  was, another, because they changed it or somebody who got in did, the first new password with a link ends them, whatever
+  was done with the email before. The page of the link says so.
+- **If a stranger got into an account and changed its email**, an administrator makes a link for a new password, in People on
+  that person. Nothing has to be done before: when it is used, the link puts back the last confirmed email, ends the
+  sessions, the tokens, the connected apps and the links for a new password that the account made for others, and turns the
+  second factor off, as nobody can tell whose it is. The page of the link says it before, with the email to sign in with. If
+  somebody else has that email by now, it is one ending in `@no-email.invalid`, and the person puts theirs in their profile.
+  Nothing the stranger does from that account meanwhile stops the link, nor does an invitation that a curator or a service
+  sends to their email. **If the stolen account administers**, it can: taking the administration from whoever made the link
+  ends it, and changing the address of rsc-brain sends it to another page. So make that one at the terminal of the server, as
+  below, which does not depend on who administers. The same happens to whoever changed the email themselves and lost the
+  password: they are back on the one before, and are told on the page, by mail and in the web. If the new email is known to
+  be theirs, confirm it first, and the link leaves it.
+- The link a person asks for with **Forgot your password?** changes no email and leaves the second factor as it is.
+- If whoever administers cannot get in because their email was changed, at the terminal of the server
+  `docker compose exec app rsc-brain admin reset-link --email THEIRS`, with an email nobody has, lists the accounts that
+  administer, with the email each has now and the command that makes such a link. It says what the link does, and which
+  address it opens. Check that this is the address of your rsc-brain: whoever was in may have put theirs, and that page would
+  read the link. If it is not, open the address you know with the last line it prints after it, `/reset#token=…`. In People,
+  the link that an administrator makes for somebody says its address too.
+- **After somebody was in as an administrator**, no new password undoes what they changed. Look at four places: the address of
+  rsc-brain (Administration › Branding), the outgoing mail server (Administration › Email), which reads every link for a new
+  password, the services and their keys (Administration › Service accounts), and People, where you see who administers and the
+  open invitations.
+- RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
 
-## Review later, protected pages and Ask first
+## Changes, undo and protected pages
 
-A brain applies agents' changes at once by default. Each proposal answers with a receipt: `applied` (something
-applied, with `undo`, the change in Review later), `held` (nothing applied: something waits for a person) or
-`returned` (written on an old revision: redo it on the page now, in `current`).
+What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
+Three things wait for a person: a change to a protected page, a change against a person's correction, and one that would
+take off what a person marked as fine (and the parts that need one that waits). A key with the wiki write
+permission writes to protected pages; the other two wait too.
+A correction goes with its page when it moves. If the page is taken away, a new page at that address, or one moved to it,
+waits as well.
+Each proposal answers with a receipt: `applied` (something applied, with `undo`, the change that undoes it), `held`
+(nothing applied: something waits for a person) or `returned` (written on an old revision: redo it on the page now, in
+`current`).
 
-- **Review later** (the web, `GET /v1/brains/:slug/wiki/changes`, `brain_changes`) lists what agents changed and no
-  person reviewed, oldest first, with who, which key, which run and the pages touched. A curator **keeps** a change
-  (its pages lose the Unreviewed mark) or **undoes** it, whole or by parts (`POST /v1/wiki/changes/:id/undo`,
-  `brain_undo` for a key with the wiki write permission). A part another part needs is undone with it. Each page goes
-  back exactly as it was; a page the change created is retired and its address freed. An undo detects, it never
-  merges: if anything about a page changed since the change (its revision, status, addresses, links out, the links
-  into it from other pages, or a page of the change that links to it), the undo is refused whole (`409 undo_conflict`,
-  with what differs and who wrote last) and nothing changes. `overwrite` with the addresses of those pages undoes each
-  page's own text, status, addresses and links out anyway; the links into it from other pages, and an address another
-  page took, stay as they are (the answer lists them), and what came after stays in the history. A comment
-  becomes a correction for whoever made the change. A partly undone change still waits until kept.
-- **Several at once.** `POST /v1/brains/:slug/wiki/changes/keep`, for a curator signed in to the web (never a key): `ids`
-  names up to 500 changes, or `until` (the `asOf` of the list), with `since` if the list had it, keeps what waited then,
-  500 at a time. It answers `kept` and `left`; a change somebody decided meanwhile does not count.
-- **An agent that reviews.** A key with the wiki write permission keeps changes on its own with `brain_keep`, or
-  `POST /v1/wiki/changes/:id/keep` with `{fingerprint, reason, requestKey?}`:
-  - It reads the change first (`brain_changes` with its `id`): the parts and a `fingerprint`. Each part has the
-    difference of the body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type,
-    tags, status, sources, links, what supersedes it, address). `sourceEntries` names the entries among the sources. What
-    was purged is marked `purged` and not shown; a forgotten entry keeps its title only for a curator.
-    Keeping sends the fingerprint back. If the change or a page it touched changed since, nothing is kept and the
-    answer is `409 change_changed` with what is there now in `current`.
-  - It says why (`reason`, up to 2000 characters). The page and Review later show it.
-  - Never a change its own account made or proposed, nor one that puts back (an undo, a revert) a version its account
-    wrote or one that still carries text of its account no person has reviewed (`403 own_change`). What counts is the
-    account, not the key. So an agent that
-    uses a token of yours cannot keep what you or your other agents do with your tokens; it can keep what a service
-    account does, such as RSC Factory, in the jobs you launch too.
-  - The change becomes `kept_by_agent`, never `kept`, which is what people kept. Its pages read `reviewedByAgent: true`
-    with `agentReview` (which agent, its key, why and when), and `unreviewed: true` stays, because no person has seen
-    them. A page counts as reviewed by an agent only when nothing on it still waits for review: undo one part of the
-    change and the pages left wait again, until it is kept again. What a person kept stays seen by a person.
-  - A curator can keep the change in the web too, and then its pages count as reviewed by a person; or undo it.
-  - The audit (`wiki.keep`) and the activity name the key and its owner.
-  - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
-    a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
-    the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
+- **Undo.** Every change stays in the log of the wiki with who made it, which key and when. A curator undoes it from its
+  line, whole or by parts (`POST /v1/wiki/changes/:id/undo`, `brain_undo` for a key with the wiki write permission). A
+  part another part needs is undone with it. Each page goes back exactly as it was; a page the change created is retired
+  and its address freed. An undo detects, it never merges: if anything about a page changed since the change (its
+  revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it),
+  or another page has one of its addresses now, be it a page of the same change that is not undone with it,
+  the undo is refused whole (`409 undo_conflict`, with what differs and who wrote last) and nothing changes. `overwrite`
+  with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
+  from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
+  in the history. A key does not undo a page that a person's correction points at, nor a merge that moved the links of such
+  a page, whose links would move back, nor what would take off a mark of a person, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
+  changes): a curator does it in the web. The log offers it no such undo (`undoable`). A comment becomes a correction for whoever made the change.
+- **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
+  run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
+  body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type, tags, status, sources,
+  links, what supersedes it, address). `sourceEntries` names the entries among the sources. What was purged is marked
+  `purged` and not shown; a forgotten entry keeps its title only for a curator. The state of a change is `accepted`,
+  `undone` or `partly_undone`; `kept` and `kept_by_agent` are from before 0.16.0, when changes were looked at one by one,
+  and say who did.
+- **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
+  permission wait for a person (`held`, reason `protected`). To make the changes to a page wait, protect it: a whole brain
+  cannot be set to wait.
+- **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
+- **For older clients** the API still answers `unreviewed` and `reviewedByAgent` (always false), `pendingReview` (always 0)
+  and `writeMode` (always `auto`; asking for anything else is a `400`).
+- **Purging a proposal** takes the words away also from the changes that came from it, their undos and what was said when
+  they were kept. An undo sent before a purge of the wiki and still waiting for its turn is refused
+  (`409 change_changed`), so its comment does not bring the text back: send it again. Purging the same proposal again is
+  safe and finishes what an older version left.
   - **What a purge of words of a page finds.** The exact words, whole, in any case: in every page, revision, proposal, line
     of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
     proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
@@ -556,24 +670,25 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     start of them in what was said of a page merged into this one before this one was made, or at an address that this one
     no longer has: a merge took it, or its move there was undone. And the journal: its entries are purged one by one,
     there. What you see left, purge it as it is written there.
+  - **Addresses.** A word in the address where a page is, or that a link leads to, stops the purge (`text_in_address`), and
+    so does one in the address that a proposal names, also once it is withdrawn or purged. Take the mention off, or undo what gave
+    the page that address: moving it leaves the old one leading to it. Or name longer words, that are in no address. An address
+    that only the history still tells of (that of a page, or of a move, that was undone, or one that a text mentioned once)
+    cannot be moved by anybody, so it goes with the words: `purged/` and some letters and digits at random take its place in the
+    history, and a mention of it goes. This is done in the old addresses of every page of the brain, and the exact words count
+    also inside others: purging a very short word (`ana`) changes too the past addresses of other pages that have it in them
+    (`plans/banana`), as it changes their text. Name longer words if you do not want that. The mentions of every page that had the words are those that its text still has.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
-  - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
-    «(imported)», and the page still says no person has seen it.
-- **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
-  permission wait for a person (`held`, reason `protected`).
-- **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
-- **Ask first.** Settings → Memory → "When agents change the wiki". With Ask first every change waits in Proposals, as
-  before 0.8.0 (reason `ask_first`). The update to 0.8.0 switches existing brains to apply at once and tells each
-  curator once, with the way back.
 
 ### How long entries last
 
 Settings → Memory sets, per brain and per entry type, how many days an entry lasts without use: by default steps 7,
 attempts 14, summaries and notes 30, learnings 60; decisions, facts, preferences and corrections never expire. An
 entry past its days leaves search and the context agents get; it is not deleted, search can still ask for it, and a
-pinned entry or one a current page cites stays. The list goes from what lasts least to what never expires; what you
-changed says **Not saved** until you save or discard it, and a type away from its default offers the way back. Entries written before 0.8.0 count from the update.
+pinned entry, one a current page cites or a candidate to a page (below) stays. The list goes from what lasts least to what
+never expires; what you changed says **Not saved** until you save or discard it, and a type away from its default offers
+the way back. Entries written before 0.8.0 count from the update.
 
 ### Memory use and evidence
 
@@ -608,38 +723,189 @@ moves it:
 - **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
-  moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
-  it; what lapses soon and what waits for review.
+  moved; the most used and the most useful; the candidates to a page; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
+  it; what lapses soon; and the last Sleep (`sleep`).
+- **Candidates to a page.** An entry that agents keep using has earned a page of the wiki: its usefulness is 1.5 or more
+  (2 × for ÷ (for + against)) and 3 sessions or more used it, a whole run counting as one. Summaries and corrections never
+  are. A candidate does not lapse, unless it has a date by hand, and goes first in what an agent is given to compile
+  (`brain_compile_pack`, `GET /v1/brains/:slug/wiki/compile`: the ids in `candidates`), even if it was collected before and
+  reached no page. While other entries wait, candidates take half of the room at most, and `remainingCandidates` says how
+  many did not fit. It waits for nobody: the agent writes the page as any other, and the entry stops being a candidate
+  when a page in force cites it. Memory use counts them and lists the 20 most useful (`candidates`).
+- **What a person undoes.** When a curator undoes a change of the wiki in the web, each entry that change had added as a
+  source gets 1 against, as an error (`person_error`), once for each change. What a page of the change cited before it, in a
+  merge or a split, gets nothing. If a curator brings it back (goes back to that revision, or writes or approves the page
+  with that source again), it is taken back. The undo of a key says nothing of the sources. Whoever undid it, they do not
+  come back to what is compiled on their own, not even with a new text: only as candidates, once 3 sessions opened after the
+  undo have used them (of a run, its later steps count), or when the change is brought back: the undo that a key made is
+  undone, or a curator does it by hand in the web. What a page in force cites does go when its text is new, so no page
+  stays behind. A person's corrections always go. What waits to be compiled is counted
+  the same way everywhere (the overview, `GET /v1/brains/:slug/uncompiled`, the sessions with `uncompiled=1`): it is what an
+  agent is given, and what does not fit.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
   A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
   own), and a forgotten entry is `404` for them.
 - **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
-  notice, at most once a week, never in the brain's first 7 days.
+  notice, at most once a week, never in the brain's first 7 days. What a person says by undoing a change does not count: it
+  is not agents saying what they used.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six
   words in a row of its text, its whole title when that is long, or a short title or text between quotation marks.
   A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no
   revision left loses its lines too. A rating or a close with a note that waited for a purge is refused
   (`409 purged_meanwhile`), so the note does not bring the text back: write it again. Deleting a brain removes it all.
-- **Reviewing is not using.** What an agent keeps with `brain_keep` says that a change is right, not that it was used:
-  it moves no count, and the page still counts as one no person has reviewed.
 - **Copies and exports.** A backup keeps all of this. An export does not: the counts of an imported brain start again.
 
 Nothing ranks by these counts yet; they are gathered for the next releases.
 
 ## Writing to the wiki directly
 
-Without the permission, an agent proposes and its changes apply at once (or wait, in a brain set to Ask first). A
-curator can let
-one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
+Without the permission, an agent proposes and its changes apply at once, but those on a protected page, against a
+person's correction, or that would take off a mark of a person, wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
 when making it or later. The permission is per key and per brain, only a curator of that brain gives it (in
 the web, never with a key), and any curator takes it back; it counts from the next request.
 
 - A key with the permission sends the same operations as a proposal (`brain_write`, or
-  `POST /v1/brains/:slug/wiki/write`), checked the same way. They apply at once, all or none, each page with a
-  new revision and the change with a line in the log that says which key wrote it. It is undone like any
-  other change: go back to a revision. Repeating a write with the same `requestKey` writes nothing twice.
+  `POST /v1/brains/:slug/wiki/write`), checked the same way. A problem in one refuses them all.
+  They apply at once, on protected pages too, each page with a new revision and the change with a line in the log that
+  says which key wrote it. It is undone like any other change. Repeating a write with the same `requestKey` writes nothing
+  twice.
+- What goes against a person's correction, or would take off what a person marked as fine, is not written: it waits for a person, with what needs it, and the rest applies.
+  The answer says it: `held` (each operation that waits, the page and why), `proposalId` (the proposal that keeps them,
+  which counts in «To review») and `message`. When all of it waits, `applied` is `false`. Do not send it again: a curator
+  decides it in the web, or a key with the permission (`brain_decide`).
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
+
+### Letting an agent care for the wiki
+
+Ask your agent to «care for the wiki», and it cares for the whole of it. The server fixes nothing on its own.
+
+Nobody has to ask for a little of it. When something is safe to fix and nobody has cleaned the wiki for 24 hours, the answer to
+an agent that saves something in its journal says so, in `care` (`mem_save` and `mem_update`). The agent finishes what you
+asked, does a few things in a change of their own (`brain_health` with `"small": true`, three things at most), and ends with
+your whole answer and the care in one line. An agent that only looks something up for you is never asked, not even when it
+corrects an outdated page on the way or closes its session, so you never wait for it. They are always of the safe kinds:
+broken links, lone pages, pages behind the journal and sources that are gone. Up to two of the three are entries that agents
+keep using and no page has, to take to one (all three, when there is nothing to fix). It is not offered while an agent does a
+[Sleep](#sleep-one-pass-over-the-whole-memory), nor in the 24 hours after one;
+and where Sleep is off, it brings only what is safe to fix. Merging pages, splitting them and settling
+contradictions is never offered: they show in **Health**, and an agent does them when you ask it to care for the wiki. It is
+looked at once in 24 hours for the keys that may mark what is fine and once for the others, so something new may be offered up
+to a day late; and an agent that reads the health is caring already, so it is not asked that day.
+
+- `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
+  with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
+  `offset` go on in one. Items with `waits: true` (a page a
+  person protected or corrected, a repair a person undid, or a change that waits) are for a person.
+- What a person undoes is not asked for again: the problems that come back with the undo wait for a person, with who undid it,
+  when and their comment (`undone`), until a person changes one of their pages or marks them. The undo of a key does not count. Only what the undo has a part in
+  waits: problems of its pages, or of one linked with them. A page behind the journal waits too, with the date of the text that
+  went back. A faithful copy keeps it.
+- A page is behind when the journal says something new about it: an entry with its address as topic, or that names it. An
+  address of one word counts only when written as a page (`[[team]]`, `page:team`, a link, or in code quotes), and the summary
+  of a session never does.
+- A page made out of another cites it by its `url`, which `brain_page` gives, when it has no sources to share.
+- Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
+  in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
+- The report says when it was made, in `checkedAt`. It goes back with a mark and with `brain_health_done`: they cover what was
+  there then. If what the mark is about changed since (how long the page is, a title, what a contradiction says, the link or
+  the source, or what the journal says), or a key marks what its report did not have, nothing is marked (`409 health_changed`,
+  with what there is now).
+- `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
+  `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
+  or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what
+  was marked. That of a stale page ends when the journal says more: a person's, only when a person writes it. A key's mark
+  never replaces a person's; it is kept beside it. A key gets `403 waits_for_person` for a
+  page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
+  does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
+  protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. Two pages a person said are different are not merged by a key even if a title changed since. The last marks
+  that went show in **Health**, with who and why; the last 500 of people and 100 of
+  agents are kept. A faithful copy brings its marks with who made them, person or agent, as it brings its other authors:
+  import only copies you trust.
+- `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. It covers what the
+  report of its `checkedAt` had for an agent to do; anything else is new, and is offered within a day. The last 20 reports of
+  a brain are remembered (`409 report_unknown` for another: read the health again). What
+  was left is offered again in 7 days, if it is safe to fix. After a small report only what it had is left, beside what was
+  left before: the next day brings others.
+
+### Sleep: one pass over the whole memory
+
+Say «do Sleep» to your agent. It goes over everything the brain remembers, once, and leaves it tidy: what is useful goes to
+pages, what is said twice is joined, what misled somebody is corrected or pointed out, and the wiki is cared for. It ends with
+a summary of what it did, which everybody in the brain can read, and a list of what only a person can decide, for the
+curators. If you do not like the result, you undo all of it at once. The server has no intelligence of its own: it says when a Sleep is due, gathers what there is to go through and keeps
+the changes together; the agent does the work.
+
+**Nothing starts by itself.** Ask for one whenever you want, due or not. **Memory use** says whether one is due: 24 hours have
+passed since the last one, and since then there is something new, which is one of these:
+
+- an entry that agents keep using and no page has;
+- 20 entries that wait to be compiled;
+- something that was marked as misleading;
+- a problem of the wiki that an agent can fix.
+
+What the last Sleep was given and left as it was is not new. With nothing new, none is due however long it has been.
+
+**What it may do.** It works with the permissions of its key, like any agent: what is on a protected page, goes against a
+person's correction or takes off a person's mark waits for a person in **To review**, and the rest applies.
+
+**What it may not do.** It writes no corrections in the name of a person, forgets nothing and purges nothing
+(`403 sleep_may_not`): it notes it for you. What it reads does not count as use of anything.
+
+**Its limits**, so that you can look over it and undo it: 20 pages, 40 changes and 200 joined entries. It may take back its own
+changes 40 times, apart from those. Past any of them the change is refused whole (`409 sleep_full`), what it did before stays,
+and what is left is for the next one. It has 2 hours. One is done at a time in each brain (`409 sleep_taken` says who has it and
+until when); if it is not closed in time, or its key stops working, another may start, and a curator can end it before. One
+left half done does not count as made: its changes are kept together and can be undone, and the 24 hours do not start again.
+
+**To undo it**, a curator uses its card in **Memory use** or in the **Log** of the wiki; a key with the wiki write permission,
+`brain_undo` with the id of the Sleep (`slp_…`). Its changes are undone from the last to the first, and the entries it joined
+are apart again.
+
+- If somebody changed one of its pages later, nothing is undone yet: you are told which pages, and tick those to undo anyway or
+  leave them as they are (`overwrite` and `partial`). A page of the Sleep that was undone and that somebody restored from its
+  history counts as changed later too.
+- What stays: the entries it wrote in the journal, with its summary, and what waits in **To review**. If it wrote an entry
+  to replace a wrong one, both are there after the undo: forget the one that is not true.
+- Its entries do not go back by themselves to what is compiled, as with any change you undo
+  ([What a person undoes](#memory-use-and-evidence)).
+- You stop one that is under way with the button in **Memory use**, or on its card in the **Log** once it has changed
+  something. It undoes what it changed. If it has changed nothing yet, it only ends it. If something changed after it, such as a
+  page you corrected by hand, you can also stop it and leave it as it is. The agent is told who stopped it, and
+  whether it was undone (`409 sleep_ended`), and that it is not to begin another unless you ask for one after that: until the 2 hours of the
+  one you stopped are over, `brain_sleep` with the same key answers `409 sleep_stopped`, unless it says `"again": true`.
+
+**In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)
+and how many entries make one due (1 to 1,000). Off, nobody is told that one is due and nobody is offered it; you may still ask
+for one.
+
+**A service in charge.** A service account, such as rsc-factory, can put itself in charge of the Sleep of a brain with its main
+key, if it may propose changes there. It still has to do them: it asks whether one is due and does it, better with a short key,
+as what a key does meanwhile is of its Sleep. While it is in charge, other agents are not offered the little care when they
+save. If a Sleep has been due for 72 hours and it was not done, they are again, and **Memory use** says so. A curator takes the
+service out in **Settings**.
+
+**Which entries may say the same.** The server points at pairs of entries of the same type with at least half of their words in
+common, and the agent reads both and decides. With search by meaning on, those close in meaning count too. Nothing is compared
+while somebody saves: it is done a little every ten minutes, the newest first, so after an update a journal of 80 000
+entries takes an hour or two. Words are told by the letters a to z and digits, so in other alphabets only search by meaning finds pairs.
+
+For agents and programs:
+
+- `brain_sleep` (`POST /v1/brains/:slug/sleep`) opens one, or goes on with yours, and gives in one answer, in this order:
+  `candidates`, `misleading` (with the notes, and neither who wrote them nor when), `suspects`, `wiki`, `entries`, `corrections`, the `pages`
+  they touch and the `guide`. `maxChars` is its size (60,000; from 10,000 to 240,000, or 120,000 over MCP), and `remaining` how
+  much of each list did not fit: call again for the next. What an earlier look left comes last, with `seen`.
+- `brain_sleep_done` (`POST /v1/sleeps/:id/done`) closes it with a `summary` and, in `left`, what is for a person, one thing a
+  line.
+- `brain_sleep` with `"status": true` (`GET /v1/brains/:slug/sleep`) says whether one is due and why, and who is doing one,
+  without opening any. Curators get since when, the figures, the last one and the one under way (`current`) too. It is for who may propose changes; anybody else in the
+  brain gets a `403`.
+- What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
+- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends one and keeps what it changed (curators), and
+  `PUT` and `DELETE /v1/brains/:slug/sleep/keeper` put a service in charge and take it out.
+- In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
+  false in the line of an undo by hand, which names the change that it undid.
 
 ### Keeping a copy of the wiki
 
@@ -672,6 +938,22 @@ The same permission lets a key decide the proposals of that brain, as a curator 
 - A key without the permission gets `403 web_only`. The permission is checked on every request, so taking it
   back between reading and deciding refuses the decision.
 
+### What waits in all your brains
+
+`GET /v1/proposals` lists what waits for a decision in every brain you curate, the oldest first: its brain, why it waits,
+who sent it and when. It is for a curator, in the web or with a read + write key that reaches those brains; anybody else
+gets a `403`, and administering the installation gives nothing here. A brain you do not curate answers `404`, like one
+that does not exist.
+
+- `brain=` and `reason=` (`protected`, `correction`, `marked` or `ask_first`) filter it, and `brains` and `reasons` say how many each
+  one would leave. It goes by pages (`limit`, `cursor`).
+- `after=<proposal id>` gives what follows a proposal, and then what is before it: to go on after deciding one.
+- `GET /v1/proposals/events` is a stream that says `{ "total", "mark" }` on opening and when what waits changes, within a
+  few seconds. When `mark` is not the one of the list you have, ask for the list again. It ends with a
+  `closed` event when the key does, or when it curates no brain any more; with any other `reason`, connect again.
+
+Agents have the proposals of their brain in `brain_proposals`; there is no tool for all of them at once.
+
 ### Warnings before and after a change
 
 A proposal, a direct write, and a check that writes nothing (`brain_check`, or
@@ -682,10 +964,12 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 
 ### The daily cleanup
 
-A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
-last 24 hours, none waits for approval and its health has problems, an agent that starts work in the brain
-(`mem_context`) is asked to clean it, with the health report. The Health screen says when the last cleanup
-was.
+A cleanup is a proposal or a direct write marked `"maintenance": true`: what the health asked for, not a correction an agent
+makes on its own while it works, which goes without the mark. When nobody cleaned a wiki in the
+last 24 hours and its health has problems that are safe to fix, an agent that saves something in the journal
+is asked for a few of them, after its task (see «Letting an agent care for the wiki»). When all that is left is for a person,
+or for whoever asks for the cleaning, nobody is
+asked. The Health screen says when the last cleanup was.
 
 ## Connecting agents with the standard sign-in
 
@@ -714,20 +998,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 32 tools. A key sees only the ones it may use:
+- 35 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
-  - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+  - **13 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
-    `mem_session_end`, `brain_propose`, `brain_withdraw`.
-  - `brain_changes` (Review later) for a curator's keys; `brain_create` for a person allowed to create brains.
-  - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
-    the wiki.
+    `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`, `brain_sleep`, `brain_sleep_done`.
+  - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
+  - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
+    curator let write to the wiki.
 
-  So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 28 (29 for a curator, 30 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  32 only with the wiki write permission.
+  35 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -755,15 +1039,21 @@ A change to the proposal or page states returns `409 review_changed`; restart fr
 Every part checks access again. Small reviews keep their ordinary response. The web assembles parts
 automatically and only enables decisions after the complete review has loaded.
 
-Large changes of Review later work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
-return `changeChunk` with the same paging parameters. The `fingerprint` that `brain_keep` needs is at the end of the
-joined text, so an agent has it only after the rest. On `409 change_changed`, start again from the first part.
+Large changes work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
+return `changeChunk` with the same paging parameters. On `409 change_changed`, start again from the first part.
 
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
-every part. On `409 map_changed`, request the first part again. The web loads the complete map
-automatically, including page summaries and tags. With `areas=1` a wiki of more than 1500 pages answers instead with
-its areas, in one short answer: how many pages each has, how many are unreviewed and when it was last written.
+every part. On `409 map_changed`, request the first part again. With `areas=1` a wiki of more than 1500 pages answers instead with
+its areas, in one short answer: how many pages each has and when it was last written. `areas=top` answers so for a
+wiki of any size, the largest areas first (up to 200, and how many are left), with how many pages there are of each type, how
+many changed today (`tz` says where today is) and how many are in no area; when some areas are left, `recent` has the 14
+of all of them that changed last. `areas=all` gives every area.
+
+`GET /v1/brains/:slug/wiki/pages` lists the pages by parts, each with its summary. With `words=1` every word of `q` is looked
+for, in any order, in the title, the address and the summary; `sort=best` puts the best match first; `facets=1` adds how many
+pages there are by area, type, status and tag. An area is a first part of the addresses with some page under it, whatever its
+status; the pages at the top with nothing under them are in none, and `loose=all` lists them.
 
 ## Connect your agent
 
@@ -849,8 +1139,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   ends, each request with a connection of its own, and is then told `404 brain_not_found`; a change to its wiki waits 15
   seconds at most (`503 busy`). If your client gives up before the answer, the brain is deleted all the same: look at the
   list before you ask again.
-- **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
-  API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
+- **Four searches at once per caller:** the searches, the start contexts, the packs to compile, whatever is asked of a Sleep
+  and the undos of one caller, by the API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
   503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a
   person in the web, over all the sessions; a connected app; or, for a service, each person its short keys work for
   (those that name nobody count with its main key). A search whose client has left keeps its turn until it ends.

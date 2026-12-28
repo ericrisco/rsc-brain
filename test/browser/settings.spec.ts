@@ -41,7 +41,7 @@ test.describe('settings of a brain', () => {
     await expect(tab(page, 'Members')).toHaveCount(0)
     const parts: Record<string, string[]> = {
       Agents: ['Repositories', 'Usage note', 'Compile guide', 'Meaning search'],
-      Memory: ['When agents change the wiki', 'How long entries last without use'],
+      Memory: ['How long entries last without use'],
       'Health thresholds': ['Health thresholds'],
       // Export sits beside Import, where people look for it (e2e finding 7).
       'Import and export': ['Export'],

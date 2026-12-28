@@ -1,6 +1,6 @@
-// Spec learning-memory A3 and A4 (plan §2.6): a curator in the web protects and unprotects a page (no page is born
-// protected; each change is a line in the wiki log, not a revision), and chooses per brain whether agents' changes
-// apply at once («auto», the default) or wait («ask_first»); each change of mode is an audit line. CA-A19, U3.
+// Spec learning-memory A3 (plan §2.6): a curator in the web protects and unprotects a page (no page is born protected;
+// each change is a line in the wiki log, not a revision). CA-A19. What the wiki's old write mode answers: D8 of spec
+// rsc-brain-trust-valid-keys, in accepted.test.ts.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { skipPg } from '../helpers/pg.ts'
@@ -115,68 +115,5 @@ describe('protected pages', { skip: skipPg }, () => {
       const r = await protect('guide', bad)
       assert.equal(r.status, 400, `${String(bad)}: ${r.text}`)
     }
-  })
-})
-
-describe('the write mode of a wiki', { skip: skipPg }, () => {
-  let w: World
-  let cur: { id: string; key: string }
-  let rea: { id: string; key: string }
-  let web: string
-  const audit = async () => {
-    const r = await w.callWeb(web, 'GET', '/v1/brains/wm/audit')
-    assert.equal(r.status, 200, r.text)
-    return (r.body.items as Array<{ action: string; detail: string; actor: { id: string } | null }>)
-      .filter((a) => a.action === 'wiki.mode')
-      .map((a) => `${a.detail} ${a.actor?.id === cur.id ? 'by curator' : a.actor?.id}`)
-  }
-
-  before(async () => {
-    w = await world()
-    cur = await w.person('Cora')
-    rea = await w.person('Rita')
-    await w.call(cur.key, 'POST', '/v1/brains', { slug: 'wm' })
-    await w.member('wm', rea.id, 'reader')
-    web = await w.web(cur.id)
-  })
-  after(async () => w.close())
-
-  it('a new brain applies at once; members read the mode', async () => {
-    const r = await w.call(rea.key, 'GET', '/v1/brains/wm/wiki/settings')
-    assert.equal(r.status, 200, r.text)
-    assert.equal(r.body.writeMode, 'auto')
-  })
-
-  it('CA-U3: a curator in the web goes to «Ask first» and back; each change is an audit line', async () => {
-    const ask = await w.callWeb(web, 'PUT', '/v1/brains/wm/wiki/settings', { writeMode: 'ask_first' })
-    assert.equal(ask.status, 200, ask.text)
-    assert.equal(ask.body.writeMode, 'ask_first')
-    assert.equal((await w.call(rea.key, 'GET', '/v1/brains/wm/wiki/settings')).body.writeMode, 'ask_first')
-    // Saving the same mode again is no change: no line.
-    const same = await w.callWeb(web, 'PUT', '/v1/brains/wm/wiki/settings', { writeMode: 'ask_first' })
-    assert.equal(same.status, 200, same.text)
-    const back = await w.callWeb(web, 'PUT', '/v1/brains/wm/wiki/settings', {
-      base: { writeMode: 'ask_first' },
-      writeMode: 'auto',
-    })
-    assert.equal(back.status, 200, back.text)
-    assert.deepEqual(await audit(), ['auto by curator', 'ask_first by curator'])
-  })
-
-  it('refuses another value, a stale base, a key and a reader', async () => {
-    const bad = await w.callWeb(web, 'PUT', '/v1/brains/wm/wiki/settings', { writeMode: 'sometimes' })
-    assert.equal(bad.status, 400, bad.text)
-    const stale = await w.callWeb(web, 'PUT', '/v1/brains/wm/wiki/settings', {
-      base: { writeMode: 'ask_first' },
-      writeMode: 'auto',
-    })
-    assert.equal(stale.status, 409, stale.text)
-    const key = await w.call(cur.key, 'PUT', '/v1/brains/wm/wiki/settings', { writeMode: 'ask_first' })
-    assert.equal(key.status, 403, key.text)
-    const reader = await w.callWeb(await w.web(rea.id), 'PUT', '/v1/brains/wm/wiki/settings', {
-      writeMode: 'ask_first',
-    })
-    assert.equal(reader.status, 403, reader.text)
-    assert.equal((await w.call(rea.key, 'GET', '/v1/brains/wm/wiki/settings')).body.writeMode, 'auto')
   })
 })

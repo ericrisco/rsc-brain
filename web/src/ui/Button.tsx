@@ -11,6 +11,8 @@ type Props = Omit<JSX.HTMLAttributes<HTMLButtonElement>, 'disabled'> & {
   // Why it cannot be used now; shown next to it.
   blocked?: string | null
   type?: 'button' | 'submit'
+  // The form it sends, when it sits outside it (the foot of a panel).
+  form?: string
   children: ComponentChildren
 }
 
@@ -34,7 +36,7 @@ export function Button({
         class={`button ${kind}`}
         aria-disabled={off ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}
-        aria-describedby={blocked && !pending ? reasonId : undefined}
+        aria-describedby={blocked && !pending ? reasonId : rest['aria-describedby']}
         onClick={(e) => {
           if (off) {
             e.preventDefault()

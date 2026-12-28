@@ -284,19 +284,26 @@ test.describe('the values (CA33)', () => {
     expect(v.gap).toBe('24px')
   })
 
-  test('proposals: tabs underlined 2px and rows on a rule', async ({ page, context, baseURL }) => {
+  test('the health and the proposals: tabs underlined 2px, rows on a rule, controls 36px with 6px corners', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await scenario(context, baseURL as string, 'signed-in')
+    await open(page, '/b/growth/health', (p) => p.getByRole('heading', { name: 'Health', level: 1 }))
+    const tab = await page.evaluate(() => {
+      const cur = document.querySelector('main nav.tabs a[aria-current]') as Element
+      return [getComputedStyle(cur).borderBottomWidth, getComputedStyle(cur).borderBottomColor]
+    })
+    expect(tab).toEqual(['2px', LIGHT.text])
     await open(page, '/b/growth/proposals', (p) => p.getByRole('heading', { name: 'Proposals', level: 1 }))
     const v = await page.evaluate(() => {
-      const cur = document.querySelector('main nav.tabs a[aria-current]') as Element
       const row = document.querySelector('main ul.list > li') as Element
       return {
-        tab: [getComputedStyle(cur).borderBottomWidth, getComputedStyle(cur).borderBottomColor],
         rule: getComputedStyle(row).borderBottomColor,
         rowH: row.getBoundingClientRect().height,
       }
     })
-    expect(v.tab).toEqual(['2px', LIGHT.accent])
     expect(v.rule).toBe(LIGHT.rule)
     expect(v.rowH).toBeGreaterThanOrEqual(48)
   })

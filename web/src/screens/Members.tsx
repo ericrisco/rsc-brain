@@ -11,7 +11,8 @@ import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { invalidate, resource } from '../api/resource.ts'
 import { useOnChange } from '../lib/follow.ts'
-import { type Member, type MemberRow, memberRows, ROLES } from '../lib/settings.ts'
+import { isNobodys } from '../lib/people.ts'
+import { type Member, type MemberRow, memberNamed, memberRows, ROLES } from '../lib/settings.ts'
 import { me, online } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
@@ -61,7 +62,7 @@ function MemberItem({
     try {
       await api.call('setMemberRole', {
         path: { slug: brain.slug, account: m.accountId },
-        body: { role: pick },
+        body: { role: pick, was: m.role },
       })
       await onSaved(S.nowRole(m.name, pick), m.you)
     } catch (e) {
@@ -99,6 +100,11 @@ function MemberItem({
           {m.lastCurator ? <span class="tag ok">{S.onlyCurator}</span> : null}
         </p>
         {m.email ? <p class="meta mono wrap">{m.email}</p> : null}
+        {m.emailConfirmed === false ? (
+          <p>
+            <span class="tag">{isNobodys(m.email) ? T.people.noEmail : T.people.unconfirmed}</span>
+          </p>
+        ) : null}
         {m.lastCurator ? (
           <p class="meta" id={reasonId}>
             {S.onlyCuratorWhy}
@@ -220,7 +226,17 @@ function MemberLine({ m }: { m: MemberRow }) {
 
 // The list and, for a curator, the form that adds to it: one thing, since adding someone already there leads to
 // their role in the list. Whoever is not a curator reads the names and the roles, and who can change them.
-function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; curator: boolean }) {
+function Members({
+  brain,
+  me: myId,
+  curator,
+  admin,
+}: {
+  brain: BrainInfo
+  me: string
+  curator: boolean
+  admin: boolean
+}) {
   const r = membersResource(brain.slug)
   // It may have changed while one was elsewhere in the web.
   useFresh(r)
@@ -250,7 +266,7 @@ function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; c
       document.getElementById('member-who')?.focus()
       return
     }
-    const known = rows?.find((m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase())
+    const known = memberNamed(rows ?? [], v)
     if (known) return already(known)
     setProblem(null)
     setAdding(true)
@@ -267,9 +283,7 @@ function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; c
       if (a.code === 'already_member') {
         // Added meanwhile by someone else: the list is read again and the row named.
         await r.reload()
-        const row = memberRows(r.data.value?.members ?? [], myId).find(
-          (m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase(),
-        )
+        const row = memberNamed(memberRows(r.data.value?.members ?? [], myId), v)
         if (row) already(row)
         else setProblem(a.message)
       } else setAddError(a)
@@ -314,6 +328,11 @@ function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; c
             )}
           </ul>
         )}
+        {curator || admin ? (
+          <p>
+            <a href={`/people?brain=${encodeURIComponent(brain.slug)}`}>{T.people.manageHere}</a>
+          </p>
+        ) : null}
         {curator ? null : (
           <p class="muted">
             {S.membersCannot(
@@ -392,6 +411,7 @@ export function MembersScreen({ slug }: { slug: string }) {
             brain={{ slug: brain.slug, name: brain.name }}
             me={who.account.id}
             curator={brain.role === 'curator'}
+            admin={who.account.isAdmin}
           />
         </div>
       ) : b.error.value ? (

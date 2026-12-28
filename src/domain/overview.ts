@@ -6,14 +6,17 @@
 import { can } from '../auth/can.ts'
 import { actorOf } from '../auth/principal.ts'
 import type { Db } from '../db/db.ts'
+import { isConfirmed } from './accounts.ts'
 import { type BrainListed, getBrain, listBrains } from './brains.ts'
+import { waitsToCompile } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { lastSeq } from './events.ts'
 import { installation } from './installation.ts'
 import { OPEN_CONFLICT } from './relations.ts'
 import { dayText } from './sessions.ts'
-import { wikiHealth } from './wiki/health.ts'
+import { healthCounts } from './wiki/health.ts'
 import { PROPOSAL_KEY_NAME, proposalOf } from './wiki/proposals.ts'
+import { WAITS } from './wiki/waiting.ts'
 
 export type BrainStats = {
   pages: number
@@ -21,8 +24,8 @@ export type BrainStats = {
   uncompiled: number
   conflicts: number
   pendingProposals: number
-  // Changes agents made that no person reviewed yet («Review later», spec learning-memory A2).
-  pendingReview: number
+  // Always 0, for the clients that read it: no change waits for a review (spec rsc-brain-trust-valid-keys).
+  pendingReview: 0
   lastActivityAt: string | null
 }
 export type BrainWithStats = BrainListed & { stats: BrainStats; notifyProposals: boolean }
@@ -32,6 +35,7 @@ async function statsOf(
   db: Db,
   brainIds: string[],
   accountId: string,
+  now: Date,
 ): Promise<Map<string, { stats: BrainStats; notifyProposals: boolean }>> {
   const out = new Map<string, { stats: BrainStats; notifyProposals: boolean }>()
   if (brainIds.length === 0) return out
@@ -39,21 +43,17 @@ async function statsOf(
     `SELECT b.id,
             (SELECT count(*)::int FROM pages p WHERE p.brain_id = b.id AND p.status <> 'retired') AS pages,
             (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND e.state = 'active') AS entries,
-            (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND e.state = 'active'
-                AND NOT e.compiled AND e.type <> 'summary') AS uncompiled,
+            (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND ${waitsToCompile('e', '$1', '$3')}) AS uncompiled,
             (SELECT count(*)::int FROM relations r WHERE r.brain_id = b.id AND ${OPEN_CONFLICT}) AS conflicts,
             (SELECT count(*)::int FROM proposals p WHERE p.brain_id = b.id
-                AND p.status IN ('pending', 'partially_applied')) AS pending_proposals,
-            (SELECT count(*)::int FROM wiki_changes c WHERE c.brain_id = b.id
-                AND c.state IN ('pending_review', 'partly_undone'))
-              AS pending_review,
+                AND p.status IN ${WAITS}) AS pending_proposals,
             greatest((SELECT max(s.last_activity_at) FROM sessions s WHERE s.brain_id = b.id),
                      (SELECT max(p.created_at) FROM proposals p WHERE p.brain_id = b.id),
                      (SELECT max(l.at) FROM wiki_log l WHERE l.brain_id = b.id)) AS last_activity_at,
             coalesce(m.notify_proposals, false) AS notify_proposals
        FROM brains b LEFT JOIN memberships m ON m.brain_id = b.id AND m.account_id = $2
       WHERE b.id = ANY($1)`,
-    [brainIds, accountId],
+    [brainIds, accountId, now],
   )
   for (const r of rows) {
     out.set(String(r.id), {
@@ -63,7 +63,7 @@ async function statsOf(
         uncompiled: Number(r.uncompiled),
         conflicts: Number(r.conflicts),
         pendingProposals: Number(r.pending_proposals),
-        pendingReview: Number(r.pending_review),
+        pendingReview: 0,
         lastActivityAt: r.last_activity_at == null ? null : (r.last_activity_at as Date).toISOString(),
       },
       notifyProposals: Boolean(r.notify_proposals),
@@ -87,6 +87,7 @@ async function withStats(ctx: Ctx, brains: BrainListed[]): Promise<BrainWithStat
     ctx.db,
     brains.map((b) => b.id),
     ctx.who.accountId,
+    ctx.clock(),
   )
   return brains.map((b) => ({
     ...b,
@@ -107,8 +108,8 @@ export async function getBrainWithStats(ctx: Ctx, slug: string): Promise<BrainWi
 export async function whoAmI(ctx: Ctx) {
   const w = ctx.who
   const inst = await installation(ctx.db)
-  const facts = await ctx.db.one<{ totp: boolean; curates: boolean }>(
-    `SELECT a.totp_secret IS NOT NULL AS totp,
+  const facts = await ctx.db.one<{ totp: boolean; curates: boolean; confirmed: boolean }>(
+    `SELECT a.totp_secret IS NOT NULL AS totp, ${isConfirmed('a')} AS confirmed,
             EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.role = 'curator') AS curates
        FROM accounts a WHERE a.id = $1`,
     [w.accountId],
@@ -133,6 +134,7 @@ export async function whoAmI(ctx: Ctx) {
       kind: w.kind,
       name: w.name,
       email: w.email,
+      emailConfirmed: w.email === null ? null : Boolean(facts?.confirmed),
       isAdmin: w.isAdmin,
       canCreateBrains: can(actorOf(w), 'brain.create').ok,
       canInvite,
@@ -169,7 +171,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
   // Read first: every event numbered up to here was committed before the queries below, so they show
   // it. A stream that resumes from this id (Last-Event-ID) misses nothing that came after.
   const cursor = String(await lastSeq(db))
-  const stats = (await statsOf(db, [brain.id], ctx.who.accountId)).get(brain.id)?.stats ?? ZERO
+  const stats = (await statsOf(db, [brain.id], ctx.who.accountId, ctx.clock())).get(brain.id)?.stats ?? ZERO
   const sessions = await db.query(
     `SELECT s.id, s.purpose, s.day, s.ref, s.status, s.opened_at, s.last_activity_at, a.name AS who,
             s.client, se.content AS summary,
@@ -221,7 +223,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
               AND NOT EXISTS (SELECT 1 FROM proposals WHERE brain_id = $1) AS importable`,
     mine ? [brain.id, mine.id] : [brain.id],
   )
-  const h = await wikiHealth(ctx, slug)
+  const health = await healthCounts(ctx, brain.id)
   return {
     cursor,
     stats,
@@ -244,15 +246,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
       lastActivityAt: (r.last_activity_at as Date).toISOString(),
     })),
     pending: pending.map((r) => ({ ...proposalOf(r, now), opCount: Number(r.op_count) })),
-    health: {
-      orphans: h.orphans.length,
-      broken: h.broken.length,
-      conflicts: h.conflicts.length,
-      stale: h.stale.length,
-      unavailableSources: h.unavailableSources.length,
-      long: h.long.length,
-      similarTitles: h.similarTitles.length,
-    },
+    health,
     // Done once the brain was filled by an import (spec B7 «Importar»).
     firstSteps: {
       agentConnected: Boolean(steps?.agent),

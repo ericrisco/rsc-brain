@@ -42,7 +42,7 @@ describe('large proposal reviews (#52)', { skip: skipPg }, () => {
       },
     })
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     const p = await w.person('Reviewer')
     key = p.key
     session = await w.web(p.id)
@@ -91,6 +91,9 @@ describe('large proposal reviews (#52)', { skip: skipPg }, () => {
         .status,
       200,
     )
+    const id = await propose([
+      { op: 'edit', address: 'large-edit', body: `${body}proposal`, baseRevision: 1, reason: 'Edit' },
+    ])
     assert.equal(
       (
         await w.callWeb(session, 'PATCH', '/v1/brains/large/pages/large-edit', {
@@ -101,9 +104,6 @@ describe('large proposal reviews (#52)', { skip: skipPg }, () => {
       ).status,
       200,
     )
-    const id = await propose([
-      { op: 'edit', address: 'large-edit', body: `${body}proposal`, baseRevision: 1, reason: 'Edit' },
-    ])
     const sizes: number[] = []
     const review = await client(sizes).call<Review>('proposalReview', { path: { id } })
     assert.ok(Array.isArray(review.ops), 'one large operation is still reviewable')

@@ -4,7 +4,7 @@
 // (when, which session or run, what happened, how much it weighed).
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
-import { type EvidenceLine, summary } from '../lib/evidence.ts'
+import { type EvidenceLine, isChange, sentence } from '../lib/evidence.ts'
 import { T } from '../text.ts'
 import { SectionHead } from '../ui/Section.tsx'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
@@ -20,16 +20,10 @@ export const evidenceResource = (slug: string, id: string) =>
     api.call<ItemEvidence>('itemEvidence', { path: { slug, id } }),
   )
 
-function sentence(s: ReturnType<typeof summary>): string {
-  const e = T.evidence
-  const parts = [e.usedIn(s.used), e.notUsedIn(s.unused), e.misled(s.misleading)]
-  if (s.repeated) parts.push(e.repeated(s.repeated))
-  return `${parts.join(', ')}.`
-}
-
 function Session({ slug, k }: { slug: string; k: string }) {
   const e = T.evidence
   if (k.startsWith('run:')) return <span class="mono">{e.run(k.split(':').slice(2).join(':'))}</span>
+  if (isChange(k)) return <span>{e.change}</span>
   return (
     <a class="mono" href={sessionHref(slug, k)}>
       {k}
@@ -52,7 +46,7 @@ export function EvidenceSection({ slug, id }: { slug: string; id: string }) {
         )
       ) : (
         <>
-          <p>{data.facts.length ? sentence(summary(data.facts)) : e.nothing}</p>
+          <p>{data.facts.length ? sentence(data.facts) : e.nothing}</p>
           {data.counts ? (
             <p class="muted small">
               {e.counts(data.counts.for, data.counts.against)} {e.startAt}

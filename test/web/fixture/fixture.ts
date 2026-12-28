@@ -9,6 +9,9 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
+import { hasHidden, nameOf } from '../../../src/core/invisible.ts'
+import { emailOf, NOBODYS } from '../../../src/domain/guards.ts'
+import { EMAIL_CHANGES_PER_DAY } from '../../../src/domain/login.ts'
 import { repoKey } from '../../../src/domain/repos.ts'
 import { DEFAULT_GUIDE } from '../../../src/domain/wiki/pages.ts'
 import { answerWeb, openWeb } from '../../../src/http/web.ts'
@@ -29,8 +32,12 @@ import {
 import { chartsOf } from './charts.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
+import { type FineMarks, fineKey, healthOf, markFine } from './health.ts'
+import { homeData } from './home.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
+import { areasOf, type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
+import * as Z from './sleep.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
@@ -56,6 +63,7 @@ export const RESET_TOKEN = 'rst_fixture_good_token_0001'
 
 export type Screen =
   | 'home'
+  | 'portraits'
   | 'brain'
   | 'search'
   | 'invite'
@@ -66,6 +74,7 @@ export type Screen =
   | 'reset'
   | 'branding'
   | 'overview'
+  | 'pulse'
   | 'people'
   | 'map'
   | 'page'
@@ -84,8 +93,10 @@ export type Screen =
   | 'members'
   | 'proposals'
   | 'proposal'
+  | 'queue'
   | 'health'
   | 'memory'
+  | 'sleep'
   | 'evidence'
   | 'tokens'
   | 'apps'
@@ -102,8 +113,8 @@ export type Screen =
   | 'connect'
   | 'export'
   | 'import'
-  | 'review-later'
-  | 'review-change'
+  | 'changes'
+  | 'change'
 export type State = 'normal' | 'loading' | 'empty' | 'filtered-empty' | 'error' | 'forbidden' | 'much-data'
 // member: signed in as a person who is not an administrator (Ana).
 // alone: the administrator the setup made, the only person in the installation.
@@ -123,7 +134,25 @@ type Account = {
   joined?: boolean
   // Deactivated by the administration (B4): it cannot sign in; what it wrote stays.
   removed?: boolean
+  // The email that counts as theirs, once they put another on themselves. None: the one they sign in with.
+  mine?: string
+  // The emails an administrator took off them.
+  off?: string[]
+  // How many times they changed their email today, or tried to.
+  changes?: number
 }
+// An administrator's counts while they are one.
+const confirmed = (a: Account) => a.isAdmin || a.mine === undefined || a.mine === a.email
+// What a link for a new password does besides, on an account whose email is not the last confirmed one: made by an
+// administrator, it puts that one back.
+const backOf = (s: Scen, a: Account) =>
+  s.accounts.some((x) => x !== a && x.email === a.mine) ? `${a.id}${NOBODYS}` : (a.mine as string)
+// The link of the fixture is Ana's.
+const isAna = (a: Account) => a.id === 'acc_ana'
+const recoveryOf = (s: Scen, a: Account | undefined) =>
+  !a || a.mine === undefined || a.mine === a.email
+    ? null
+    : { email: backOf(s, a), emailBack: true, secondFactorOff: a.totp }
 type Brain = ReturnType<typeof brain>
 type Invitation = {
   id: string
@@ -131,7 +160,9 @@ type Invitation = {
   status: 'pending' | 'expired' | 'used' | 'revoked'
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
+  canCreateBrains: boolean
   invitedBy: string
+  linkEnded: boolean
   createdAt: string
   expiresAt: string
 }
@@ -143,7 +174,9 @@ const manyInvitations = (): Invitation[] =>
     status: 'used' as const,
     brains: [{ slug: 'growth', role: 'reader' }],
     isAdmin: false,
+    canCreateBrains: false,
     invitedBy: 'Eric',
+    linkEnded: false,
     createdAt: '2026-09-01T10:00:00.000Z',
     expiresAt: '2026-09-04T10:00:00.000Z',
   }))
@@ -152,6 +185,8 @@ type Life = { entries: number; agent: boolean; imported?: boolean }
 type Scen = {
   id: string
   setupDone: boolean
+  // Nobody decided about search by meaning yet: the installation is new.
+  undecided: boolean
   // Companion mode (F1-PR11): installed by rsc-factory, which sets it up; the setup of the web waits.
   companion?: boolean
   // The installation key of the wizard's last step: ready right after the setup, given once (B7 PR30).
@@ -173,6 +208,8 @@ type Scen = {
   invitations: Invitation[]
   // Live event streams open in this scenario, by brain, with who follows (pack rule 7).
   streams: Set<Follower>
+  // Those that follow what waits in all their brains, with what each was told last.
+  queueStreams: Set<{ who: Account; res: ServerResponse; told: string }>
   // The server is down for the live events (a lost connection): open streams were cut, new ones refused.
   streamsDown: boolean
   // The address of RSC Factory the administration set (G4, PR25); null when none.
@@ -181,20 +218,33 @@ type Scen = {
   saved?: string[]
   seq: number
   // Every event of the scenario, so a stream that comes back with Last-Event-ID gets what it missed.
-  log: Array<{ seq: number; brain: string; frame: string; kind: string; who: string | null }>
+  log: Array<{
+    seq: number
+    brain: string
+    frame: string
+    kind: string
+    who: string | null
+    happened: Happened
+  }>
   // The wiki of each brain, made when first read.
   wikis: Map<string, Wiki>
   // The journal of each brain, made when first read ("<slug>#big" for the much-data state).
   journals: Map<string, J.Journal>
+  // Connected apps the administration ended.
+  endedApps: Set<string>
   // The proposals of each brain, made when first read ("<slug>#big" for the much-data state).
   inboxes: Map<string, P.Inbox>
   // The wiki of every brain is a seeded one of this many pages (the graph's load tests, CA5 and CA6).
   seeded?: Seeded
+  // That wiki as this scenario left it, once a page of it was changed.
+  edited?: G.GraphData
   // The profile (PR24): personal tokens and connected apps by account, email notices by "account:brain",
   // and a second factor being set up.
   tokens: FxToken[]
-  // The contradictions a curator marked as a known debate, as "slug|a|b".
-  debates: Set<string>
+  // What is marked as fine in the health of the wiki, the known debates among it (health.ts).
+  fine: FineMarks
+  // How Sleep is in «growth» (sleep.ts); never done, unless a test asks for something else.
+  sleep: Z.FxSleep
   apps: FxApp[]
   notify: Map<string, boolean>
   totpPending: Set<string>
@@ -208,6 +258,12 @@ type Scen = {
   settings: Map<string, FxSettings>
   services: FxService[]
   keys: FxKey[]
+  // Curators may invite new people to their brains (a setting of the installation).
+  curatorsInvite?: boolean
+  // What there is to tell on the home: the ids not read yet.
+  told?: string[]
+  // The invitation's sender can no longer give all of it.
+  less?: boolean
   // When each invitation last got a new link (one a minute).
   resent: Map<string, number>
 }
@@ -222,9 +278,12 @@ type FxSettings = {
   longChars: number
   maintenanceEvery: number
   approvalsSince: number
-  // Spec learning-memory A4, B2.
-  writeMode?: 'auto' | 'ask_first'
+  // Spec learning-memory B2.
   entryLifetimes?: Record<string, number | null>
+  // Spec rsc-brain-sleep.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
 }
 type FxService = {
   id: string
@@ -451,7 +510,7 @@ const WIKI = generate({ pages: 300, seed: 48291 })
 const BIG = generate({ pages: 2000, seed: 48291 })
 // The seeded wikis of the graph (plan §4: the same data the real server is seeded with), made when first used.
 // The seeded wikis: 300 or 5 000 pages, or a lumpy one (pages at every level beside the groups).
-type Seeded = 300 | 5000 | 'lumpy' | 'small' | 'loose'
+type Seeded = 300 | 5000 | 'lumpy' | 'small' | 'loose' | 'laws' | 'few-laws'
 const SEEDED = new Map<Seeded, G.GraphData>()
 function seededWiki(pages: Seeded): G.GraphData {
   let d = SEEDED.get(pages)
@@ -461,22 +520,27 @@ function seededWiki(pages: Seeded): G.GraphData {
         ? G.lumpyData()
         : pages === 'small'
           ? G.smallData()
-          : pages === 'loose'
-            ? G.merge(G.seededData(WIKI), G.looseData(12))
-            : G.seededData(pages === 300 ? WIKI : generate({ pages, seed: 48291 }))
+          : pages === 'laws'
+            ? G.lawsData()
+            : pages === 'few-laws'
+              ? G.lawsData(300, true)
+              : pages === 'loose'
+                ? G.merge(G.seededData(WIKI), G.looseData(12))
+                : G.seededData(pages === 300 ? WIKI : generate({ pages, seed: 48291 }))
     SEEDED.set(pages, d)
   }
   return d
 }
 // What the graph and the list of a brain hold: its seeded wiki, or its hand-made one.
 const wikiData = (c: Ctx, w: Wiki, extra: GenPage[] = []) =>
-  c.s.seeded ? seededWiki(c.s.seeded) : graphDataOf(w, extra)
+  c.s.edited ?? (c.s.seeded ? seededWiki(c.s.seeded) : graphDataOf(w, extra))
 
 function freshScenario(id: string, preset: Preset): Scen {
   const s: Scen = {
     id,
     setupDone: preset !== 'fresh' && preset !== 'insecure',
     insecure: preset === 'insecure',
+    undecided: preset === 'fresh' || preset === 'insecure',
     mail: true,
     name: preset === 'fresh' || preset === 'insecure' ? '' : 'rsc-brain',
     // Never the address the browser is on: the web must show the installation's own.
@@ -517,7 +581,9 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'pending',
         brains: [{ slug: 'growth', role: 'reader' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-28T10:00:00.000Z',
         expiresAt: '2026-10-31T10:00:00.000Z',
       },
@@ -527,7 +593,9 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'expired',
         brains: [],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-21T10:00:00.000Z',
         expiresAt: '2026-10-24T10:00:00.000Z',
       },
@@ -537,20 +605,25 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'used',
         brains: [{ slug: 'support', role: 'contributor' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-20T10:00:00.000Z',
         expiresAt: '2026-10-23T10:00:00.000Z',
       },
     ],
     streams: new Set(),
+    queueStreams: new Set(),
     streamsDown: false,
     factoryUrl: null,
     seq: 100,
     log: [],
     wikis: new Map(),
     journals: new Map(),
+    endedApps: new Set<string>(),
     inboxes: new Map(),
-    debates: new Set<string>(),
+    fine: new Map(),
+    sleep: Z.freshSleep('never'),
     tokens: [
       {
         account: 'acc_eric',
@@ -871,7 +944,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     screen: 'reset',
     run: ({ s, body }) =>
       body.token === RESET_TOKEN && !s.resetUsed
-        ? { status: 200, body: { valid: true } }
+        ? { status: 200, body: { valid: true, recovery: recoveryOf(s, s.accounts.find(isAna)) } }
         : err(
             400,
             'link_invalid',
@@ -890,7 +963,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask for a new one.',
         )
       s.resetUsed = true
-      return { status: 200, body: { reset: true } }
+      const ana = s.accounts.find(isAna)
+      const recovery = recoveryOf(s, ana)
+      if (ana && recovery) Object.assign(ana, { email: recovery.email, totp: false })
+      return { status: 200, body: { reset: true, recovery } }
     },
   },
   'POST /v1/invitations/look': {
@@ -908,6 +984,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         body: {
           invitation: {
             email: 'marta@example.test',
+            hasAccount: s.accounts.some((a) => a.email === 'marta@example.test'),
+            accountOff: s.accounts.some((a) => a.email === 'marta@example.test' && a.removed && confirmed(a)),
             installation: s.name,
             brains: [
               { slug: 'growth', name: 'Growth', role: 'contributor' },
@@ -930,8 +1008,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'This invitation link is not valid: it expired, was already used, or was withdrawn.',
           'Ask an administrator to send a new one.',
         )
-      const name = typeof body.name === 'string' ? body.name.trim() : ''
-      if (!name || name.length > 80)
+      const name = nameOf(body.name)
+      if (!name)
         return err(
           400,
           'invalid_request',
@@ -939,6 +1017,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Type the name others will see.',
         )
       if (typeof body.password !== 'string' || body.password.length < 12) return SHORT
+      if (s.accounts.some((x) => x.email === 'marta@example.test'))
+        return err(
+          409,
+          'email_taken',
+          'An account here already signs in with this email, so this invitation cannot make another.',
+          'If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.',
+        )
       const a: Account = {
         id: 'acc_marta',
         name,
@@ -960,8 +1045,45 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             { slug: 'growth', name: 'Growth', role: 'contributor' },
             { slug: 'support', name: 'Support', role: 'reader' },
           ],
+          notGiven: s.less
+            ? { brains: ['Research'], isAdmin: true, canCreateBrains: false, ask: ['Eric'] }
+            : null,
         },
         headers: { 'set-cookie': sessionCookie(a) },
+      }
+    },
+  },
+  'POST /v1/invitations/join': {
+    run: ({ s, who, body, web }) => {
+      if (!who) return UNAUTHORIZED
+      if (!web) return CSRF
+      if (body.token !== INVITE_TOKEN || s.inviteUsed)
+        return err(
+          400,
+          'invitation_invalid',
+          'This invitation link is not valid: it expired, was already used, or was withdrawn.',
+          'Ask an administrator to send a new one.',
+        )
+      if (who.email !== 'marta@example.test')
+        return err(
+          409,
+          'invitation_for_another',
+          'This invitation is for marta@example.test, and you sign in with another email.',
+          'Sign in with the account of that email, or sign out to make one.',
+        )
+      delete who.mine
+      s.inviteUsed = true
+      s.invitations = s.invitations.filter((x) => x.email !== who.email)
+      return {
+        status: 200,
+        body: {
+          account: account(who),
+          brains: [
+            { slug: 'growth', name: 'Growth', role: 'contributor' },
+            { slug: 'support', name: 'Support', role: 'contributor' },
+          ],
+          notGiven: null,
+        },
       }
     },
   },
@@ -1003,9 +1125,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             body: {
               account: {
                 ...account(who),
+                emailConfirmed: confirmed(who),
                 kind: 'person',
                 canCreateBrains: who.isAdmin || Boolean(who.canCreate),
-                canInvite: who.isAdmin,
+                canInvite: mayInvite(s, who),
                 totp: who.totp,
               },
               key: { id: `crd_web_${who.id}`, kind: 'web', perm: 'write', ref: null, agent: null },
@@ -1026,13 +1149,16 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const mine = brainsOf(s, who)
       if (st === 'empty') return { status: 200, body: { brains: [] } }
       if (st === 'much-data') return { status: 200, body: { brains: [...mine, ...MANY] } }
-      // «Review later» counts what agents changed in a curator's brains (spec learning-memory A2).
-      const counted = mine.map((b) =>
-        b.role === 'curator' && b.slug === 'growth'
-          ? { ...b, stats: { ...b.stats, pendingReview: W.pendingReviewOf(wikiOf(s, b.slug)) } }
-          : b,
-      )
-      return { status: 200, body: { brains: counted } }
+      return { status: 200, body: { brains: mine } }
+    },
+  },
+  // Its state is the list's: the same brains, or none.
+  'GET /v1/home': {
+    screen: 'portraits',
+    run: ({ s, who }) => {
+      const st = s.states.get('home')
+      const mine = st === 'empty' ? [] : [...brainsOf(s, who), ...(st === 'much-data' ? MANY : [])]
+      return { status: 200, body: homeData(mine) }
     },
   },
   'POST /v1/brains': {
@@ -1084,12 +1210,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         status: 200,
         body: {
           cursor: String(s.seq),
-          stats:
-            fresh && st === 'empty'
-              ? ZERO
-              : b.role === 'curator' && b.slug === 'growth'
-                ? { ...b.stats, pendingReview: W.pendingReviewOf(wikiOf(s, b.slug)) }
-                : b.stats,
+          stats: fresh && st === 'empty' ? ZERO : b.stats,
           todaySessions: fresh || st === 'empty' ? [] : sessionsOf(b.slug, st === 'much-data' ? 20 : 3),
           pending: fresh
             ? []
@@ -1153,14 +1274,56 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
     },
   },
+  'GET /v1/brains/{slug}/pulse': {
+    screen: 'pulse',
+    run: ({ s, who, params, query }) => {
+      const b = [...brainsOf(s, who), ...MANY].find((x) => x.slug === params.slug)
+      if (!b) return NO_BRAIN
+      const viewer = { id: who?.id ?? '', curator: b.role === 'curator' }
+      const seen = s.log.filter((e) => e.brain === b.slug && sees(viewer, e)).map((e) => e.happened)
+      const since = query.get('since')
+      const until = query.get('until')
+      return {
+        status: 200,
+        body: pulseOf(s.states.get('pulse') === 'empty' ? [] : seen, {
+          now: new Date(),
+          own: !viewer.curator,
+          ...(since ? { since } : {}),
+          ...(until ? { until } : {}),
+          ...(query.get('area') ? { area: query.get('area') as string } : {}),
+        }),
+      }
+    },
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    run: ({ s, who, params, query }) => {
+      const b = [...brainsOf(s, who), ...MANY].find((x) => x.slug === params.slug)
+      if (!b) return NO_BRAIN
+      const viewer = { id: who?.id ?? '', curator: b.role === 'curator' }
+      const day = 24 * 3_600_000
+      return {
+        status: 200,
+        body: areasOf(
+          s.log.filter((e) => e.brain === b.slug && sees(viewer, e)).map((e) => e.happened),
+          {
+            since: query.get('since') ?? new Date(Date.now() - day).toISOString(),
+            until: query.get('until') ?? new Date(Date.now() + day).toISOString(),
+            q: query.get('q') ?? '',
+          },
+        ),
+      }
+    },
+  },
   'GET /v1/invitations': {
     screen: 'people',
     // By pages, as the server: `status`, `cursor` (an offset here) and `limit` (default 50).
     run: ({ s, who, query }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who) return ONLY_ADMIN_INVITES
       const st = s.states.get('people')
-      const all =
+      const every =
         st === 'empty' ? [] : st === 'much-data' ? [...s.invitations, ...manyInvitations()] : s.invitations
+      // A curator sees the ones they sent.
+      const all = who.isAdmin ? every : every.filter((i) => i.invitedBy === who.name)
       const status = query.get('status')
       if (status && !['pending', 'expired', 'used', 'revoked'].includes(status))
         return err(
@@ -1179,23 +1342,24 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'POST /v1/invitations': {
     run: ({ s, who, body }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who || !mayInvite(s, who)) return ONLY_ADMIN_INVITES
       const raw = Array.isArray(body.emails) ? body.emails : [body.emails]
       if (raw.length === 0 || raw.length > 50)
         return err(400, 'invalid_request', 'Invite 1 to 50 emails at a time.', 'Send "emails" as a list.')
       const brains = Array.isArray(body.brains) ? (body.brains as Array<{ slug: string; role: string }>) : []
-      for (const g of brains) if (!s.brains.some((b) => b.slug === g.slug)) return NO_BRAIN
+      const mine = who.isAdmin ? s.brains : brainsOf(s, who).filter((b) => b.role === 'curator')
+      for (const g of brains) if (!mine.some((b) => b.slug === g.slug)) return NO_BRAIN
       const out = []
       for (const v of raw) {
         const email = String(v).trim().toLowerCase()
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        if (!emailOf(email))
           return err(
             400,
             'invalid_request',
             `"${String(v).slice(0, 80)}" is not an email.`,
             'Give plain emails such as ana@example.com.',
           )
-        if (s.accounts.some((a) => a.email === email))
+        if (s.accounts.some((a) => a.email === email && (confirmed(a) || a === who)))
           return err(
             409,
             'email_taken',
@@ -1209,7 +1373,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           status: 'pending',
           brains: brains.map((g) => ({ slug: g.slug, role: g.role })),
           isAdmin: body.isAdmin === true,
+          canCreateBrains: body.isAdmin === true || body.canCreateBrains === true,
           invitedBy: who.name,
+          linkEnded: false,
           createdAt: AT,
           expiresAt: '2026-11-01T10:00:00.000Z',
         }
@@ -1221,7 +1387,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'POST /v1/invitations/{id}/resend': {
     run: ({ s, who, params }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who || !mayInvite(s, who)) return ONLY_ADMIN_INVITES
       const inv = s.invitations.find((x) => x.id === params.id)
       if (!inv)
         return err(
@@ -1253,6 +1419,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         }
       s.resent.set(inv.id, Date.now())
       inv.status = 'pending'
+      inv.linkEnded = false
       inv.expiresAt = '2026-11-01T10:00:00.000Z'
       return { status: 200, body: { invitation: invited(s, inv) } }
     },
@@ -1383,10 +1550,48 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask a curator of the brain.',
         )
       const b = (body ?? {}) as { a?: string; b?: string; known?: boolean }
-      const key = `${params.slug}|${b.a}|${b.b}`
-      if (b.known) s.debates.add(key)
-      else s.debates.delete(key)
+      const key = fineKey('conflicts', String(b.a), b.b)
+      if (b.known) s.fine.set(key, { by: who.name, at: NOW(), reason: '' })
+      else s.fine.delete(key)
       return { status: 200, body: { a: b.a, b: b.b, known: Boolean(b.known) } }
+    },
+  },
+  'POST /v1/brains/{slug}/wiki/health/ok': {
+    run: ({ s, who, params, body, web }) => {
+      if (!who) return UNAUTHORIZED
+      if (!web) return CSRF
+      if (brainsOf(s, who).find((b) => b.slug === params.slug)?.role !== 'curator')
+        return err(
+          403,
+          'forbidden',
+          'This needs the curator role in the brain.',
+          'Ask a curator of the brain.',
+        )
+      const done = markFine(
+        String(params.slug),
+        s.states.get('health'),
+        s.fine,
+        { by: who.name, at: NOW(), reason: '' },
+        body,
+      )
+      if ('reason' in done)
+        return err(400, 'invalid_request', 'Say why it is fine as it is.', 'Add "reason".')
+      if ('unread' in done)
+        return err(
+          400,
+          'invalid_request',
+          'Say up to when you read the journal: a mark of a stale page covers what was written by then.',
+          'Add "checkedAt", as the report you read gives it.',
+        )
+      if ('conflict' in done)
+        return err(
+          409,
+          'health_changed',
+          `There are ${done.conflict} of them now, not ${(body as { count?: number }).count}. Nothing was changed.`,
+          'Look at the list again, then do it with the number there is now.',
+        )
+      const b = body as { kind: string; ok: boolean }
+      return { status: 200, body: { kind: b.kind, ok: b.ok, changed: done.changed } }
     },
   },
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}': {
@@ -1397,6 +1602,32 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return err(404, 'not_found', 'This key cannot write to that wiki.', 'Check the key.')
       t.wikiWrite = (t.wikiWrite ?? []).filter((x) => x !== params.slug)
       return { status: 200, body: { removed: t.id } }
+    },
+  },
+  'GET /v1/me/notices': {
+    run: ({ s, who }) => {
+      if (!who) return UNAUTHORIZED
+      const notices = TOLD.map(([kind, text], i) => ({
+        id: String(i + 1),
+        at: '2026-10-29T09:00:00.000Z',
+        kind,
+        brain: 'growth',
+        text,
+        read: !(s.told ?? []).includes(String(i + 1)),
+      }))
+      return {
+        status: 200,
+        body: { expiringTokens: [], unread: (s.told ?? []).length, notices: s.told ? notices : [] },
+      }
+    },
+  },
+  'POST /v1/me/notices/read': {
+    run: ({ s, who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const ids = Array.isArray(body.ids) ? body.ids : null
+      const had = s.told ?? []
+      if (s.told) s.told = ids ? had.filter((x) => !ids.includes(x)) : []
+      return { status: 200, body: { read: had.length - (s.told ?? []).length } }
     },
   },
   'GET /v1/me/apps': {
@@ -1443,6 +1674,72 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         )
       s.notify.set(`${who.id}:${b.slug}`, body.notifyProposals)
       return { status: 200, body: { notifyProposals: body.notifyProposals } }
+    },
+  },
+  'PUT /v1/me/name': {
+    run: ({ who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const name = nameOf(body.name)
+      if (!name)
+        return err(
+          400,
+          'invalid_request',
+          'Your name has 1 to 80 characters.',
+          'Type the name others will see.',
+        )
+      who.name = name
+      return { status: 200, body: { name } }
+    },
+  },
+  'POST /v1/me/email': {
+    run: ({ s, who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const email = emailOf(body.email)
+      if (!email || hasHidden(email))
+        return err(400, 'invalid_request', 'The new email is not an email.', 'Type it like ana@example.com.')
+      if (email === who.email)
+        return err(400, 'invalid_request', 'That is already the email you sign in with.', 'Type another one.')
+      if (body.current !== who.password)
+        return err(
+          400,
+          'wrong_password',
+          'The current password is not right.',
+          'Type it again. Forgot it? Sign out and reset it from the sign-in page ("Forgot your password?").',
+        )
+      if (who.totp && body.code !== CODE)
+        return body.code
+          ? NOT_THE_CODE
+          : err(
+              400,
+              'invalid_request',
+              'This account has a second factor: send the code of the authenticator app in "code" too.',
+              'Type the 6 digits your app shows now.',
+            )
+      if ((who.changes ?? 0) >= EMAIL_CHANGES_PER_DAY)
+        return err(
+          429,
+          'too_many_changes',
+          `You can change your email, or try to, ${EMAIL_CHANGES_PER_DAY} times a day.`,
+          'Try again tomorrow. Your email stays as it is.',
+        )
+      who.changes = (who.changes ?? 0) + 1
+      if (!who.isAdmin && who.off?.includes(email))
+        return err(
+          409,
+          'email_taken_off',
+          'An administrator took that email off your account.',
+          'Type another email. If that one is yours, ask an administrator to let you use it, in People.',
+        )
+      if (s.accounts.some((a) => a.email === email))
+        return err(
+          409,
+          'email_taken',
+          'Another account here already uses that email.',
+          'Type another email. If that account is yours too, sign in with it, or ask an administrator.',
+        )
+      who.mine ??= who.email
+      who.email = email
+      return { status: 200, body: { email, told: s.mail, confirmed: confirmed(who) } }
     },
   },
   'POST /v1/me/password': {
@@ -1540,9 +1837,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'DELETE /v1/invitations/{id}': {
     run: ({ s, who, params }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
       const inv = s.invitations.find((x) => x.id === params.id)
-      if (!inv)
+      if (!inv || !(who?.isAdmin || inv.invitedBy === who?.name))
         return err(
           404,
           'not_found',
@@ -1559,6 +1855,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inv.status = 'revoked'
       return { status: 200, body: { revoked: inv.id } }
     },
+  },
+  'GET /v1/people': {
+    screen: 'people',
+    run: ({ s, who }) => managedPeople(s, who as Account),
   },
   'GET /v1/admin/accounts': {
     screen: 'people',
@@ -1579,7 +1879,64 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
       return {
         status: 201,
-        body: { link: `${s.publicUrl}/reset#token=${RESET_TOKEN}`, expiresAt: '2026-10-29T11:00:00.000Z' },
+        body: {
+          link: `${s.publicUrl}/reset#token=${RESET_TOKEN}`,
+          expiresAt: '2026-10-29T11:00:00.000Z',
+          recovery: recoveryOf(
+            s,
+            s.accounts.find((a) => a.id === params.id),
+          ),
+        },
+      }
+    },
+  },
+  'POST /v1/admin/accounts/{id}/email/confirm': {
+    run: (c) =>
+      onEmail(c, (a) => {
+        if (a === c.who)
+          return err(
+            400,
+            'invalid_request',
+            'You cannot confirm your own email.',
+            'Ask another administrator.',
+          )
+        delete a.mine
+        return null
+      }),
+  },
+  'POST /v1/admin/accounts/{id}/email/free': {
+    run: (c) =>
+      onEmail(c, (a) => {
+        if (confirmed(a))
+          return err(
+            409,
+            'email_confirmed',
+            'That email is confirmed as theirs, so it is not taken from them.',
+            'If they must not come in with it, deactivate them.',
+          )
+        a.off = [...(a.off ?? []).filter((e) => e !== a.email), a.email]
+        a.email = backOf(c.s, a)
+        return null
+      }),
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
+    run: ({ s, who, params, body, web }) => {
+      if (!web) return CSRF
+      if (!who?.isAdmin) return ADMIN_ONLY
+      const a = s.accounts.find((x) => x.id === params.id)
+      if (!a)
+        return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
+      if (!a.off?.includes(String(body.email)))
+        return err(
+          409,
+          'email_changed',
+          'That email is not one that was taken off them.',
+          'Look at that person again, then decide.',
+        )
+      a.off = a.off.filter((e) => e !== body.email)
+      return {
+        status: 200,
+        body: { account: { id: a.id, email: a.email, emailConfirmed: confirmed(a) } },
       }
     },
   },
@@ -1762,6 +2119,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         'maintenanceEvery',
         'writeMode',
         'entryLifetimes',
+        'sleepEnabled',
+        'sleepHours',
+        'sleepEntries',
       ]
       const base = body.base
       if (
@@ -1785,7 +2145,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               ? JSON.stringify(now.entryLifetimes) !==
                 JSON.stringify({ ...ENTRY_LIFETIMES, ...(v as object) })
               : k === 'writeMode'
-                ? now.writeMode !== v
+                ? v !== 'auto'
                 : x[k as keyof FxSettings] !== v,
           )
           .map(([k]) => k)
@@ -1803,15 +2163,30 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             },
           }
       }
-      const range = (k: 'staleDays' | 'longChars' | 'maintenanceEvery', min: number, max: number) => {
+      const range = (
+        k: 'staleDays' | 'longChars' | 'maintenanceEvery' | 'sleepHours' | 'sleepEntries',
+        min: number,
+        max: number,
+      ) => {
         const v = body[k]
         return v === undefined || (Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max)
           ? null
           : err(400, 'invalid_request', `"${k}" goes from ${min} to ${max}.`, `Fix "${k}".`)
       }
       const bad =
-        range('staleDays', 1, 3650) ?? range('longChars', 1000, 100000) ?? range('maintenanceEvery', 1, 1000)
+        range('staleDays', 1, 3650) ??
+        range('longChars', 1000, 100000) ??
+        range('maintenanceEvery', 1, 1000) ??
+        range('sleepHours', 1, 720) ??
+        range('sleepEntries', 1, 1000)
       if (bad) return bad
+      if (body.writeMode !== undefined && body.writeMode !== 'auto')
+        return err(
+          400,
+          'invalid_request',
+          '"writeMode" is always "auto": what an agent changes applies at once. "ask_first" is gone.',
+          'To make the changes to a page wait for a curator, protect the page. Leave "writeMode" out.',
+        )
       // Only a base: nothing changed; what the person sees is still what is there.
       if (base && FIELDS.every((k) => body[k] === undefined))
         return { status: 200, body: { ...settingsView(x), unchanged: true } }
@@ -1831,18 +2206,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
       if (typeof body.usageNote === 'string') x.usageNote = body.usageNote.trim()
       if (typeof body.meaningExcluded === 'boolean') x.meaningExcluded = body.meaningExcluded
-      for (const k of ['staleDays', 'longChars', 'maintenanceEvery'] as const)
+      if (typeof body.sleepEnabled === 'boolean') x.sleepEnabled = body.sleepEnabled
+      for (const k of ['staleDays', 'longChars', 'maintenanceEvery', 'sleepHours', 'sleepEntries'] as const)
         if (typeof body[k] === 'number') x[k] = body[k] as number
-      if (body.writeMode !== undefined) {
-        if (body.writeMode !== 'auto' && body.writeMode !== 'ask_first')
-          return err(
-            400,
-            'invalid_request',
-            '"writeMode" is "auto" (apply agents\' changes at once) or "ask_first" (they wait for a curator).',
-            'Fix "writeMode".',
-          )
-        x.writeMode = body.writeMode
-      }
       if (body.entryLifetimes !== undefined) {
         const l = body.entryLifetimes as Record<string, unknown>
         const ok =
@@ -1881,7 +2247,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const ref = String(c.body.account ?? '')
         .trim()
         .toLowerCase()
-      const person = c.s.accounts.find((a) => !a.alone && (a.id === ref || a.email === ref))
+      const person = c.s.accounts.find((a) => !a.alone && (a.id === ref || (a.email === ref && confirmed(a))))
       const service = c.s.services.find((v) => v.id === ref)
       if (!person && !service)
         return err(
@@ -1924,7 +2290,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       c.s.roleChanges.set(`${id}:${slug}`, role)
       return {
         status: 201,
-        body: { member: { accountId: id, name: (person?.name ?? service?.name) as string, role } },
+        body: {
+          member: {
+            accountId: id,
+            name: (person?.name ?? service?.name) as string,
+            role,
+            invitationsWithdrawn: 0,
+          },
+        },
       }
     },
   },
@@ -1943,6 +2316,17 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         )
       const list = membersOf(c.s, slug)
       const had = list.find((x) => x.accountId === c.params.account)
+      if (c.body.was !== undefined && c.body.was !== had?.role) {
+        const name = c.s.accounts.find((x) => x.id === c.params.account)?.name ?? 'Someone'
+        return err(
+          409,
+          'role_changed',
+          had
+            ? `The role of ${name} in "${slug}" changed meanwhile: now ${had.role}.`
+            : `${name} is no longer in "${slug}".`,
+          'Look at the list again, then decide.',
+        )
+      }
       if (!had)
         return err(
           400,
@@ -1963,9 +2347,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         list.filter((x) => x.role === 'curator').length === 1
       )
         return LAST_CURATOR(slug)
+      const invitationsWithdrawn =
+        had.role === 'curator' && role !== 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
       had.role = role
       c.s.roleChanges.set(`${had.accountId}:${slug}`, role)
-      return { status: 200, body: { member: { accountId: had.accountId, name: had.name, role } } }
+      return {
+        status: 200,
+        body: { member: { accountId: had.accountId, name: had.name, role, invitationsWithdrawn } },
+      }
     },
   },
   'DELETE /v1/brains/{slug}/members/{account}': {
@@ -1984,7 +2373,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return LAST_CURATOR(slug)
       list.splice(i, 1)
       c.s.roleChanges.set(`${had.accountId}:${slug}`, null)
-      return { status: 200, body: { removed: had.accountId } }
+      const invitationsWithdrawn = had.role === 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
+      return { status: 200, body: { removed: had.accountId, invitationsWithdrawn } }
     },
   },
   'GET /v1/brains/{slug}/repos': {
@@ -2106,7 +2496,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         if (typeof body.canCreateBrains === 'boolean') v.canCreate = body.canCreateBrains
         return {
           status: 200,
-          body: { account: { id: v.id, isAdmin: false, canCreateBrains: v.canCreate, canInvite: false } },
+          body: {
+            account: {
+              id: v.id,
+              isAdmin: false,
+              canCreateBrains: v.canCreate,
+              canInvite: false,
+              invitationsWithdrawn: 0,
+            },
+          },
         }
       }
       const p = a as Account
@@ -2122,6 +2520,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             isAdmin: p.isAdmin,
             canCreateBrains: p.isAdmin || Boolean(p.canCreate),
             canInvite: false,
+            invitationsWithdrawn: 0,
           },
         },
       }
@@ -2154,9 +2553,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         })
         .map((b) => b.slug)
       let keysRevoked = 0
+      let withdrawn = 0
       if (a) {
         if (!a.removed) keysRevoked = s.tokens.filter((t) => t.account === a.id).length
         a.removed = true
+        withdrawn = withdrawFor(s, a.mine ?? a.email)
         for (const sid of [...s.sessions]) if (sid === `fx.${a.id}`) s.sessions.delete(sid)
       }
       if (v) {
@@ -2169,7 +2570,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           }
         v.removed = true
       }
-      return { status: 200, body: { removed: true, keysRevoked, brainsWithoutCurator: orphan } }
+      return {
+        status: 200,
+        body: {
+          removed: true,
+          keysRevoked,
+          brainsWithoutCurator: orphan,
+          invitationsWithdrawn: withdrawn + (a ? withdrawSent(s, a.id, null) : 0),
+        },
+      }
     },
   },
   'POST /v1/admin/accounts/{id}/restore': {
@@ -2194,24 +2603,68 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return {
         status: 200,
         body: {
-          keys: s.keys
-            .filter((k) => k.account === params.id)
-            .map((k) => ({
-              id: k.id,
-              kind: 'main',
-              name: k.name,
-              last4: k.last4,
-              perm: 'write',
-              createdAt: k.createdAt,
-              expiresAt: null,
-              lastUsedAt: k.lastUsedAt,
-              lastClient: k.lastClient,
-              status: k.revoked ? 'revoked' : 'active',
-              liveShortKeys: k.liveShortKeys,
-              liveShortRefs: k.liveShortRefs,
-            })),
+          keys: [
+            ...s.tokens
+              .filter((t) => t.account === params.id)
+              .map((t) => ({
+                id: t.id,
+                kind: 'token',
+                name: t.name,
+                last4: t.last4,
+                perm: t.perm,
+                createdAt: t.createdAt,
+                expiresAt: t.expiresAt,
+                lastUsedAt: t.lastUsedAt,
+                lastClient: t.lastClient,
+                status: t.expired ? 'expired' : 'active',
+                allBrains: t.allBrains,
+                brains: t.brains ?? [],
+              })),
+            ...s.keys
+              .filter((k) => k.account === params.id)
+              .map((k) => ({
+                id: k.id,
+                kind: 'main',
+                name: k.name,
+                last4: k.last4,
+                perm: 'write',
+                createdAt: k.createdAt,
+                expiresAt: null,
+                lastUsedAt: k.lastUsedAt,
+                lastClient: k.lastClient,
+                status: k.revoked ? 'revoked' : 'active',
+                liveShortKeys: k.liveShortKeys,
+                liveShortRefs: k.liveShortRefs,
+                allBrains: true,
+                brains: [],
+              })),
+          ],
         },
       }
+    },
+  },
+  'GET /v1/admin/accounts/{id}/apps': {
+    screen: 'keys',
+    run: ({ s, who, params }) => {
+      if (!who?.isAdmin) return ADMIN_ONLY
+      const a = s.accounts.find((x) => x.id === params.id)
+      const apps = a && a.id !== 'acc_eric' && !a.alone ? [appOf(s, a)] : []
+      return { status: 200, body: { apps: apps.filter((x) => !s.endedApps.has(x.id)) } }
+    },
+  },
+  'DELETE /v1/admin/apps/{id}': {
+    run: ({ s, who, params, web }) => {
+      if (!web) return WEB_ONLY('Revoking a connected app')
+      const id = String(params.id)
+      if (!who?.isAdmin || s.endedApps.has(id) || !s.accounts.some((a) => `app_${a.id}` === id))
+        return err(
+          404,
+          'not_found',
+          'No connected app with that id is available to you.',
+          'Check the connected app id.',
+        )
+      s.endedApps.add(id)
+      return { status: 200, body: { revoked: id } }
     },
   },
   'POST /v1/admin/services': {
@@ -2318,6 +2771,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'DELETE /v1/keys/{id}': {
     run: ({ s, who, params }) => {
+      const t = s.tokens.find((x) => x.id === params.id && (who?.isAdmin || x.account === who?.id))
+      if (t) {
+        s.tokens = s.tokens.filter((x) => x !== t)
+        return { status: 200, body: { revoked: t.id } }
+      }
       const k = s.keys.find((x) => x.id === params.id)
       if (!k || !who?.isAdmin)
         return err(404, 'not_found', 'No key with that id is available to you.', 'Check the key id.')
@@ -2332,6 +2790,20 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) =>
       inWiki(c, (w) => {
         const st = c.s.states.get('map')
+        const by = c.query.get('areas')
+        if (by === 'top' || by === 'all') {
+          const d =
+            st === 'empty'
+              ? { pages: [], links: [] }
+              : c.s.seeded
+                ? wikiData(c, w)
+                : W.graphDataOf(w, st === 'much-data' ? BIG.pages : [])
+          const intro =
+            st === 'empty'
+              ? ''
+              : 'The audience, the product and how we decide. Start with the overview pages.'
+          return { status: 200, body: G.topAreasOf(d, intro, by === 'all') }
+        }
         if (st === 'empty') return { status: 200, body: { intro: '', groups: [], count: 0 } }
         if (st === 'much-data' && c.query.get('areas') === '1')
           return { status: 200, body: W.areasOf(w, BIG.pages) }
@@ -2374,18 +2846,20 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'GET /v1/brains/{slug}/wiki/log': {
     screen: 'log',
     run: (c) =>
-      inWiki(c, (w) => {
+      inWiki(c, (w, curator) => {
         const st = c.s.states.get('log')
         if (st === 'empty') return { status: 200, body: { items: [], next: null, total: 0 } }
-        return logOf(w, c.query, st === 'much-data')
+        const x = c.params.slug === 'growth' && curator ? c.s.sleep : null
+        const of = x && x.state !== 'never' ? { lines: Z.linesOf(x), told: Z.toldOf(x) } : null
+        return logOf(w, c.query, st === 'much-data', curator, of)
       }),
   },
   'GET /v1/brains/{slug}/pages/{address}': {
     screen: 'page',
     run: (c) =>
-      inWiki(c, (w, curator) => {
+      inWiki(c, (w) => {
         const seeded = c.s.seeded ? G.seededReading(wikiData(c, w), c.params.address as string) : null
-        return seeded ?? readPage(w, c.params.address as string, c.query, curator)
+        return seeded ?? readPage(w, c.params.address as string, c.query)
       }),
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
@@ -2396,37 +2870,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) => inWiki(c, (w, curator) => changeWiki(w, c.who as Account, curator, c.body)),
   },
   'GET /v1/brains/{slug}/wiki/changes': {
-    screen: 'review-later',
-    run: (c) =>
-      inWiki(c, (w, curator) =>
-        c.s.states.get('review-later') === 'empty'
-          ? { status: 200, body: { items: [], next: null, total: 0, asOf: AT } }
-          : W.changesOf(w, curator, c.query),
-      ),
-  },
-  'POST /v1/brains/{slug}/wiki/changes/keep': {
-    run: (c) => inWiki(c, (w, curator) => W.keepChanges(w, c.who as Account, curator, c.web, c.body)),
+    run: (c) => inWiki(c, (w, curator) => W.changesOf(w, curator, c.query)),
   },
   'GET /v1/wiki/changes/{id}': {
-    screen: 'review-change',
-    run: (c) => inChange(c, (w) => W.changeOf(w, c.params.id as string)),
-  },
-  'POST /v1/wiki/changes/{id}/keep': {
-    run: (c) =>
-      inChange(c, (w, curator) =>
-        c.web
-          ? W.keepChange(w, c.params.id as string, c.who as Account, curator)
-          : {
-              status: 403,
-              body: {
-                error: {
-                  code: 'web_only',
-                  message: 'Keep is done in the rsc-brain web.',
-                  howToProceed: 'Open «Review later» in the web.',
-                },
-              },
-            },
-      ),
+    screen: 'change',
+    run: (c) => inChange(c, (w, _edits, curator) => W.changeOf(w, c.params.id as string, curator)),
   },
   'POST /v1/wiki/changes/{id}/undo': {
     run: (c) =>
@@ -2454,7 +2902,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inJournal(c, 'members', (_j, w) => {
         const members = membersOf(c.s, c.params.slug as string).map((m) => ({
           ...m,
-          email: w.role === 'curator' ? m.email : null,
+          ...emailIn(c.s, m, w.role === 'curator'),
         }))
         return {
           status: 200,
@@ -2621,17 +3069,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               },
             },
           }
-        // A brain that asks first keeps it waiting for a curator; otherwise it applies at once.
-        const waits = settingsOf(c.s, String(c.params.slug)).writeMode === 'ask_first'
-        if (!waits) {
-          const made = createPage(w, c.who as Account, op, 'proposal')
-          if (made.status !== 201) return made
-        }
+        const made = createPage(w, c.who as Account, op, 'proposal')
+        if (made.status !== 201) return made
         const id = `prp_fx_new_${w.seq}`
         return {
           status: 201,
           body: {
-            status: waits ? 'held' : 'applied',
+            status: 'applied',
             proposal: {
               id,
               brainId: `brn_${String(c.params.slug).replace(/-/g, '')}`,
@@ -2639,7 +3083,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               reason: typeof c.body.reason === 'string' ? c.body.reason : null,
               authorId: (c.who as Account).id,
               agent: null,
-              status: waits ? 'pending' : 'applied',
+              status: 'applied',
               old: false,
               supersedes: null,
               supersededBy: null,
@@ -2656,14 +3100,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               {
                 index: 0,
                 op,
-                status: waits ? 'held' : 'applied',
-                holdReason: waits ? 'ask_first' : null,
+                status: 'applied',
+                holdReason: null,
                 staleCurrent: null,
               },
             ],
             review: null,
             undo: null,
-            pages: waits ? [] : [{ page: String(op.address), revision: 1, change: 'created' }],
+            pages: [{ page: String(op.address), revision: 1, change: 'created' }],
             held: [],
             returned: [],
             warnings: [],
@@ -2689,6 +3133,27 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (!b) return NO_BRAIN
       const st = c.s.states.get('proposals')
       return P.listOf(inboxOf(c.s, b.slug, st === 'much-data'), c.query, st === 'empty')
+    },
+  },
+  'GET /v1/proposals': {
+    screen: 'queue',
+    run: (c) => {
+      const mine = curatedBy(c.s, c.who)
+      if (!mine.length) return NOT_CURATING
+      const st = c.s.states.get('queue')
+      return P.queueOf(
+        mine
+          .filter((b) => b.status === 'active')
+          .map((b) => ({
+            slug: b.slug,
+            name: b.name,
+            inbox:
+              st === 'empty'
+                ? { brain: b.slug, proposals: [] }
+                : inboxOf(c.s, b.slug, st === 'much-data' && b.slug === 'growth'),
+          })),
+        c.query,
+      )
     },
   },
   'GET /v1/proposals/{id}/review': {
@@ -2741,8 +3206,50 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) => {
       const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
       if (!b) return NO_BRAIN
-      return { status: 200, body: healthOf(b.slug, c.s.states.get('health'), c.s.debates) }
+      return {
+        status: 200,
+        body: healthOf(
+          b.slug,
+          c.s.states.get('health'),
+          c.s.fine,
+          { role: b.role, archived: b.status === 'archived' },
+          c.query,
+        ),
+      }
     },
+  },
+  // Sleep (spec rsc-brain-sleep): how it is, for whoever may propose; the figures, for the curators.
+  'GET /v1/brains/{slug}/sleep': {
+    screen: 'sleep',
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      if (b.role === 'reader') return err(403, 'forbidden', 'A reader does not propose.', 'Ask a curator.')
+      const set = settingsOf(c.s, b.slug)
+      return {
+        status: 200,
+        body: Z.statusOf(b.slug === 'growth' ? c.s.sleep : Z.freshSleep('never'), {
+          curator: b.role === 'curator',
+          archived: b.status === 'archived',
+          enabled: set.sleepEnabled,
+          hours: set.sleepHours,
+        }),
+      }
+    },
+  },
+  'DELETE /v1/brains/{slug}/sleep/keeper': {
+    run: (c) => {
+      const m = manages(c)
+      if (!('brain' in m)) return m
+      c.s.sleep.keeper = false
+      return { status: 200, body: { keeper: null } }
+    },
+  },
+  'POST /v1/sleeps/{id}/end': {
+    run: (c) => Z.endSleepOf(c.s.sleep, String(c.params.id)),
+  },
+  'POST /v1/sleeps/{id}/undo': {
+    run: (c) => Z.undoSleepOf(c.s.sleep, c.body),
   },
   // Memory health (spec learning-memory E): curators only; the figures of the API's shape, made from the journal.
   'GET /v1/brains/{slug}/memory/health': {
@@ -2760,7 +3267,18 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           '"weeks" is a whole number from 1 to 52.',
           'Send weeks=12, or leave it out.',
         )
-      return { status: 200, body: memoryOf(b.slug, journalOf(c.s, b.slug), c.s.states.get('memory'), weeks) }
+      return {
+        status: 200,
+        body: memoryOf(
+          b.slug,
+          journalOf(c.s, b.slug, c.s.states.get('entries') === 'much-data'),
+          c.s.states.get('memory'),
+          weeks,
+          b.slug === 'growth' && !(c.s.sleep.state === 'doing' && !c.s.sleep.undoneAt && !c.s.sleep.stopped)
+            ? Z.toldOf(c.s.sleep)
+            : null,
+        ),
+      }
     },
   },
   // How agents rated an item (spec learning-memory C2, CA-C19): every line and the counts for a curator; for anyone
@@ -2773,6 +3291,24 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const curator = b.role === 'curator'
       const DAY = 86_400_000
       const at = (d: number) => new Date(Date.now() - d * DAY).toISOString()
+      // Nothing but a change of the wiki that a person undid.
+      if (curator && c.s.states.get('evidence') === 'much-data')
+        return {
+          status: 200,
+          body: {
+            counts: { for: '1.00', against: '2.00', againstError: '2.00' },
+            facts: [
+              {
+                fact: 'person_error',
+                side: 'against',
+                weight: '1.00',
+                error: true,
+                at: at(1),
+                session: 'change:chg_0123456789ab',
+              },
+            ],
+          },
+        }
       const facts = [
         { fact: 'used', side: 'for', weight: '0.50', error: false, at: at(6), session: 'ses_fixture_a' },
         {
@@ -2863,7 +3399,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           title: r.title,
           summary: r.summary,
           snippet: r.body.slice(0, 160),
-          ...W.marksOf(live, r.address),
         }
       })
       const pages =
@@ -2882,8 +3417,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
                 title: p.title,
                 snippet: p.snippet,
                 ...words,
-                ...('unreviewed' in p && p.unreviewed ? { unreviewed: true } : {}),
-                ...('reviewedByAgent' in p && p.reviewedByAgent ? { reviewedByAgent: true } : {}),
                 at: AT,
               }))
       // Journal entries of each brain asked, as the server mixes them in.
@@ -2963,88 +3496,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
 }
 
-// The health of a wiki (B2): the first brain (and Support, where Ana reads) has something in each common
-// section; "much-data" a long list. Every page comes with its title.
-function healthOf(slug: string, st: State | undefined, debates: ReadonlySet<string> = new Set()) {
-  const none = {
-    debates: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    orphans: [] as Array<{ address: string; title: string }>,
-    broken: [] as Array<{ from: string; fromTitle: string; to: string }>,
-    conflicts: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    stale: [] as Array<{ address: string; title: string; updatedAt: string; newEntries: number }>,
-    unavailableSources: [] as Array<{
-      address: string
-      title: string
-      entryId: string
-      state: 'forgotten' | 'purged'
-    }>,
-    long: [] as Array<{ address: string; title: string; chars: number }>,
-    similarTitles: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    maintenance: {
-      suggested: false,
-      lastAt: '2026-10-28T18:00:00.000Z',
-      pending: false,
-      approvalsSince: 3,
-      every: 20,
-    },
-  }
-  if (st === 'empty' || (slug !== 'growth' && slug !== 'support')) return none
-  const h = {
-    ...none,
-    broken: [
-      { from: 'audience/retention', fromTitle: 'Retention', to: 'drafts/hooks-that-work' },
-      { from: 'audience/intros', fromTitle: 'Writing intros', to: 'audience/hook-length' },
-      { from: 'product/pricing', fromTitle: 'Pricing', to: 'product/plans' },
-    ],
-    conflicts: [
-      { a: 'audience/intros', aTitle: 'Writing intros', b: 'audience/old-intros', bTitle: 'Old intros' },
-      { a: 'audience/retention', aTitle: 'Retention', b: 'product/pricing', bTitle: 'Pricing' },
-    ],
-    orphans: [
-      { address: 'misc/naming', title: 'Naming videos' },
-      { address: 'misc/thumbnails', title: 'Thumbnails' },
-      { address: 'misc/shorts', title: 'Shorts' },
-      { address: 'misc/music', title: 'Music' },
-    ],
-    stale: [
-      {
-        address: 'audience/retention',
-        title: 'Retention',
-        updatedAt: '2026-06-01T10:00:00.000Z',
-        newEntries: 4,
-      },
-    ],
-    similarTitles: [
-      { a: 'audience/intros', aTitle: 'Writing intros', b: 'audience/old-intros', bTitle: 'Old intros' },
-      // A templated wiki: long titles almost the same, which wrap on a phone (axe target-size at 375 px).
-      {
-        a: 'reports/weekly-retention-report-for-the-onboarding-funnel-2026-w43',
-        aTitle: 'Weekly retention report for the onboarding funnel, week 43 of 2026',
-        b: 'reports/weekly-retention-report-for-the-onboarding-funnel-2026-w44',
-        bTitle: 'Weekly retention report for the onboarding funnel, week 44 of 2026',
-      },
-      {
-        a: 'reports/monthly-retention-report-for-the-support-channel-2026-10',
-        aTitle: 'Monthly retention report for the support channel, October 2026',
-        b: 'reports/monthly-retention-report-for-the-support-channel-2026-09',
-        bTitle: 'Monthly retention report for the support channel, September 2026',
-      },
-    ],
-    maintenance: { suggested: true, lastAt: null, pending: false, approvalsSince: 21, every: 20 },
-  }
-  const known = (x: { a: string; b: string }) => debates.has(`${slug}|${x.a}|${x.b}`)
-  h.debates = h.conflicts.filter(known)
-  h.conflicts = h.conflicts.filter((x) => !known(x))
-  if (st === 'much-data')
-    h.orphans = Array.from({ length: 60 }, (_, i) => ({
-      address: `misc/page-${String(i + 1).padStart(2, '0')}`,
-      title: `Page ${i + 1}`,
-    }))
-  return h
-}
-
 // Memory health of a fixture brain (spec learning-memory E): figures counted for its journal, in the API's shape.
-function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number) {
+function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number, sleep: unknown) {
   const DAY = 86_400_000
   const monday = (d: Date) =>
     new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10)
@@ -3077,6 +3530,23 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
   const used = series.reduce((a, w) => a + w.used, 0)
   const shown = series.reduce((a, w) => a + w.shown, 0)
   const many = st === 'much-data'
+  // Counted as the server does (spec learning-memory C3): usefulness is 2 × for ÷ (for + against), and a use adds 0.5.
+  const compiled = live.filter((e) => e.type !== 'summary' && e.type !== 'correction')
+  const proved = (e: { id: string; title: string; type: string }, sessions: number) => {
+    const plus = 1 + sessions / 2
+    return {
+      id: e.id,
+      title: e.title,
+      type: e.type,
+      for: plus.toFixed(2),
+      against: '1.00',
+      usefulness: Number(((2 * plus) / (plus + 1)).toPrecision(4)),
+      sessions,
+    }
+  }
+  const candidates = empty
+    ? []
+    : compiled.slice(0, many ? 23 : 2).map((e, i) => proved(e, many ? 30 - i : 7 - i * 3))
   const misled = empty ? [] : live.slice(0, many ? 30 : 1)
   return {
     window: { from, to, weeks },
@@ -3090,7 +3560,7 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
       byVia: empty
         ? []
         : [cut('direct', 3, 5), cut('priority', 0, 1), cut('recent', 5, 18), cut('words', 1, 1)],
-      byOrigin: empty ? [] : [cut('entry', 8, 23), cut('page_reviewed', 1, 1), cut('page_unreviewed', 0, 1)],
+      byOrigin: empty ? [] : [cut('entry', 8, 23), cut('page_reviewed', 1, 2)],
     },
     sessions: {
       declared: series.reduce((a, w) => a + w.declared, 0),
@@ -3107,6 +3577,22 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           for: i === 0 ? '2.00' : '1.50',
           against: '1.25',
         })),
+    mostUseful: [
+      ...candidates.map(({ type: _t, sessions: _s, ...x }) => ({ kind: 'entry' as const, ...x })),
+      ...(empty
+        ? []
+        : [
+            {
+              kind: 'page' as const,
+              id: 'pg_fixture_retention',
+              title: 'Retention',
+              address: 'audience/retention',
+              for: '2.00',
+              against: '1.00',
+              usefulness: 1.333,
+            },
+          ]),
+    ].slice(0, 10),
     misleading: [
       ...misled.map((e, i) => ({
         kind: 'entry' as const,
@@ -3151,10 +3637,10 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           type: e.type,
           lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
         })),
-    awaitingReview: empty ? 0 : 1,
-    candidates: null,
-    sleep: null,
-    availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },
+    awaitingReview: 0,
+    candidates: { count: candidates.length, items: candidates.slice(0, 20) },
+    sleep,
+    availableFrom: {},
     silence: { lastFactAt: empty ? null : new Date(Date.now() - DAY).toISOString(), alert: false },
   }
 }
@@ -3169,8 +3655,6 @@ const PRIVATE = new Set([
   'PUT /v1/brains/{slug}/wiki/settings',
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
-  'POST /v1/brains/{slug}/wiki/changes/keep',
-  'POST /v1/wiki/changes/{id}/keep',
   'POST /v1/wiki/changes/{id}/undo',
   'PUT /v1/brains/{slug}/protection/{address}',
   'POST /v1/brains/{slug}/members',
@@ -3193,14 +3677,25 @@ const PRIVATE = new Set([
   'GET /v1/connect',
   'GET /v1/me',
   'GET /v1/brains',
+  'GET /v1/home',
   'POST /v1/brains',
   'GET /v1/brains/{slug}',
   'GET /v1/brains/{slug}/overview',
   'GET /v1/brains/{slug}/charts',
+  'GET /v1/brains/{slug}/pulse',
+  'GET /v1/brains/{slug}/pulse/areas',
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',
+  'GET /v1/brains/{slug}/sleep',
+  'DELETE /v1/brains/{slug}/sleep/keeper',
+  'POST /v1/sleeps/{id}/end',
+  'POST /v1/sleeps/{id}/undo',
   'GET /v1/brains/{slug}/items/{id}/evidence',
+  'GET /v1/people',
+  'GET /v1/admin/accounts/{id}/apps',
+  'GET /v1/admin/accounts/{id}/to-check',
+  'DELETE /v1/admin/apps/{id}',
   'GET /v1/invitations',
   'POST /v1/invitations',
   'POST /v1/invitations/{id}/resend',
@@ -3210,10 +3705,15 @@ const PRIVATE = new Set([
   'DELETE /v1/me/tokens/{id}',
   'PUT /v1/brains/{slug}/wiki/writers/{keyId}',
   'PUT /v1/brains/{slug}/wiki/debates',
+  'POST /v1/brains/{slug}/wiki/health/ok',
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}',
+  'GET /v1/me/notices',
+  'POST /v1/me/notices/read',
   'GET /v1/me/apps',
   'DELETE /v1/me/apps/{id}',
   'PUT /v1/brains/{slug}/notify',
+  'PUT /v1/me/name',
+  'POST /v1/me/email',
   'POST /v1/me/password',
   'POST /v1/me/revoke-all',
   'POST /v1/me/totp',
@@ -3222,6 +3722,10 @@ const PRIVATE = new Set([
   'POST /v1/auth/logout-everywhere',
   'GET /v1/admin/accounts',
   'POST /v1/admin/accounts/{id}/reset-link',
+  'POST /v1/admin/accounts/{id}/email/confirm',
+  'POST /v1/admin/accounts/{id}/email/free',
+  'POST /v1/admin/accounts/{id}/email/allow',
+  'POST /v1/invitations/join',
   'GET /v1/admin/brains',
   'GET /v1/brains/{slug}/wiki/map',
   'GET /v1/brains/{slug}/wiki/pages',
@@ -3252,12 +3756,41 @@ const PRIVATE = new Set([
   'POST /v1/brains/{slug}/proposals',
   'POST /v1/brains/{slug}/wiki/check',
   'GET /v1/brains/{slug}/proposals',
+  'GET /v1/proposals',
   'GET /v1/proposals/{id}/review',
   'POST /v1/proposals/{id}/approve',
   'POST /v1/proposals/{id}/return',
 ])
 
 const NOW = () => new Date().toISOString()
+const NOT_CURATING = err(
+  403,
+  'forbidden',
+  'With this session or key you curate no brain, so nothing waits for your decision.',
+  'Ask a curator of a brain for the curator role.',
+)
+const curatedBy = (s: Scen, who: Account | null) => brainsOf(s, who).filter((b) => b.role === 'curator')
+// What waits changed: whoever follows it hears so, if it is of their brains.
+function tellQueue(s: Scen): void {
+  for (const f of s.queueStreams) {
+    if (!curatedBy(s, f.who).length) {
+      f.res.end(
+        `event: closed\ndata: ${JSON.stringify({ reason: 'forbidden', message: 'You curate no brain.' })}\n\n`,
+      )
+      continue
+    }
+    const now = JSON.stringify(
+      P.queueMark(
+        curatedBy(s, f.who)
+          .filter((b) => b.status === 'active')
+          .map((b) => inboxOf(s, b.slug)),
+      ),
+    )
+    if (now === f.told) continue
+    f.told = now
+    f.res.write(`data: ${now}\n\n`)
+  }
+}
 const whoOf = (c: Ctx) => ({ id: c.who?.id ?? '', name: c.who?.name ?? '' })
 
 function wikiOf(s: Scen, slug: string): Wiki {
@@ -3266,7 +3799,7 @@ function wikiOf(s: Scen, slug: string): Wiki {
     w = freshWiki()
     s.wikis.set(slug, w)
   }
-  if (slug === 'growth' && s.states.get('review-later') === 'much-data') W.manyChanges(w)
+  if (slug === 'growth' && s.states.get('changes') === 'much-data') W.manyChanges(w)
   return w
 }
 
@@ -3328,16 +3861,18 @@ function decision(c: Ctx, b: Brain, p: P.FxProposal, d: P.Decided): Answer {
     if (brain)
       brain.stats = { ...brain.stats, pendingProposals: Math.max(0, brain.stats.pendingProposals - 1) }
     emit(c.s, b.slug, 'proposal.decided', { who: d.event.who, target: { id: p.id, label: d.event.status } })
+    tellQueue(c.s)
   }
   return d.answer
 }
 
 // The wiki of a brain the person is in, made when first read; `curator`: may edit it by hand.
-// A change of «Review later», in whichever of the viewer's brains holds it.
-function inChange(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
+// A change of a wiki, in whichever of the viewer's brains holds it.
+function inChange(c: Ctx, run: (w: Wiki, edits: boolean, curator: boolean) => Answer): Answer {
   for (const b of brainsOf(c.s, c.who)) {
     const w = wikiOf(c.s, b.slug)
-    if (W.findChange(w, c.params.id as string)) return run(w, b.role === 'curator' && b.status === 'active')
+    if (W.findChange(w, c.params.id as string))
+      return run(w, b.role === 'curator' && b.status === 'active', b.role === 'curator')
   }
   return {
     status: 404,
@@ -3360,7 +3895,7 @@ function inWiki(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
     w = freshWiki()
     c.s.wikis.set(slug, w)
   }
-  if (slug === 'growth' && c.s.states.get('review-later') === 'much-data') W.manyChanges(w)
+  if (slug === 'growth' && c.s.states.get('changes') === 'much-data') W.manyChanges(w)
   // A page lists the corrections about it from the brain's journal.
   w.corrections = (addresses) => J.correctionsAbout(journalOf(c.s, slug), addresses)
   return run(w, b?.role === 'curator')
@@ -3442,6 +3977,15 @@ function brainsOf(s: Scen, who: Account | null): Brain[] {
 // The members of a brain as the fixture first shows them (each person with their role there, Eric a
 // curator wherever no one else is, and the service accounts the administration added), kept once read
 // so the settings can change them.
+// Their email as it is now, and whether it counts as theirs, for a curator.
+function emailIn(s: Scen, m: FxMember, curator: boolean) {
+  const a = s.accounts.find((x) => x.id === m.accountId)
+  const email = a?.email ?? m.email
+  return curator && email
+    ? { email, emailConfirmed: a ? confirmed(a) : true }
+    : { email: null, emailConfirmed: null }
+}
+
 function membersOf(s: Scen, slug: string): FxMember[] {
   let m = s.members.get(slug)
   if (m) return m
@@ -3527,6 +4071,9 @@ function settingsOf(s: Scen, slug: string): FxSettings {
       longChars: 20000,
       maintenanceEvery: 20,
       approvalsSince: 3,
+      sleepEnabled: true,
+      sleepHours: 24,
+      sleepEntries: 20,
     }
     s.settings.set(slug, x)
   }
@@ -3547,7 +4094,10 @@ const settingsView = (x: FxSettings) => ({
   // Spec learning-memory B2: the lifetimes of each type (the web edits them with T010).
   entryLifetimes: { ...ENTRY_LIFETIMES, ...(x.entryLifetimes ?? {}) },
   entryLifetimesDefault: { ...ENTRY_LIFETIMES },
-  writeMode: x.writeMode ?? 'auto',
+  sleepEnabled: x.sleepEnabled,
+  sleepHours: x.sleepHours,
+  sleepEntries: x.sleepEntries,
+  writeMode: 'auto',
 })
 const ENTRY_LIFETIMES = {
   decision: null,
@@ -3565,6 +4115,9 @@ const ENTRY_LIFETIMES = {
 export function settingsBehind(s: Scen, slug: string, change: Partial<FxSettings>): void {
   const x = settingsOf(s, slug)
   Object.assign(x, change)
+  const name = (change as { name?: unknown }).name
+  const b = s.brains.find((y) => y.slug === slug)
+  if (b && typeof name === 'string') b.name = name
 }
 
 // A curator archives or unarchives a brain (B4: archiving is a curator's; deleting the administration's).
@@ -3582,6 +4135,233 @@ function archiving(c: Ctx, archived: boolean): Answer {
   row.status = archived ? 'archived' : 'active'
   const { role: _r, stats: _s, notifyProposals: _n, createdByYou: _c, ...brain } = row
   return { status: 200, body: { brain } }
+}
+
+const mayInvite = (s: Scen, who: Account) =>
+  who.isAdmin || (Boolean(s.curatorsInvite) && brainsOf(s, who).some((b) => b.role === 'curator'))
+
+const appOf = (s: Scen, a: Account) => ({
+  id: `app_${a.id}`,
+  name: 'Claude Code',
+  nameNote: 'The name the app gave itself.',
+  returnsTo: '127.0.0.1',
+  brains: s.brains.filter((b) => membersOf(s, b.slug).some((m) => m.accountId === a.id)).map((b) => b.slug),
+  allBrains: false,
+  perm: 'write',
+  createdAt: '2026-10-05T10:00:00.000Z',
+  lastUsedAt: '2026-10-29T09:00:00.000Z',
+  lastRequestAt: '2026-10-29T09:00:00.000Z',
+  endsAt: '2027-01-27T09:00:00.000Z',
+  ended: false,
+})
+
+// One of each kind of notice, in the server's words.
+const TOLD: Array<[string, string]> = [
+  ['curators.changed', 'The administration (Eric) made Bo curator of "growth".'],
+  ['admin.joined', 'Eric (administration) joined "growth" as a reader.'],
+  ['service.added', 'The administration (Eric) added the service account "Bot" to "growth" as reader.'],
+  ['service.invited', 'The service account "Bot" brought into "growth": cy@example.test (curator).'],
+  // What the update to v0.16 left to the curators of a brain that asked first.
+  [
+    'wiki_mode',
+    'The wiki of "growth" no longer asks before it applies what agents change: it applies at once, with undo. What was already waiting still waits for a curator. To make a page wait, protect it.',
+  ],
+  [
+    'invitation.taken_over',
+    'The service account "Bot" took over your invitation of cy@example.test: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.',
+  ],
+  [
+    'memory_silence',
+    'Sessions in "growth" kept closing for 7 days, and none said what it used or what misled it, so the brain cannot learn what helps. Check that your agents close with the lists: /b/growth/memory',
+  ],
+  ['curators.changed', 'Ana, a curator, left "growth".'],
+]
+
+// The open invitations of whoever no longer curates this brain (or any, deactivated) are withdrawn; an administrator's stay.
+function withdrawSent(s: Scen, id: string, slug: string | null): number {
+  const a = s.accounts.find((x) => x.id === id)
+  if (!a || (slug && a.isAdmin)) return 0
+  let n = 0
+  for (const i of s.invitations) {
+    if (i.invitedBy !== a.name || i.status !== 'pending') continue
+    if (slug && !i.brains.some((b) => b.slug === slug)) continue
+    i.brains = slug ? i.brains.filter((b) => b.slug !== slug) : []
+    if (!i.brains.length) i.status = 'revoked'
+    n += 1
+  }
+  return n
+}
+
+// A company of `n` more people for the people manager, in six more brains, each person always the same.
+const FIRST =
+  'Marta Bruno Inés Jordi Laia Pol Nora Hugo Vera Iker Alma Teo Clara Dídac Olga Rubén Sara Unai'.split(' ')
+const LAST = 'Vidal Ferrer Soler Rius Costa Prat Roca Serra Mas Bosch Pons Vila Camps Font Gil Riera'.split(
+  ' ',
+)
+function hire(s: Scen, n: number): void {
+  for (const [slug, name] of [
+    ['product', 'Product'],
+    ['sales-playbook', 'Sales playbook'],
+    ['research', 'Research'],
+    ['people-ops', 'People ops'],
+    ['infrastructure', 'Infrastructure'],
+    ['brand', 'Brand'],
+  ] as const)
+    s.brains.push(brain(slug, name, '', 'curator', 'active', { pages: 40, entries: 200 }))
+  const extra = s.brains.slice(3).map((b) => b.slug)
+  for (const slug of extra) s.roleChanges.set(`acc_ana:${slug}`, null)
+  for (let i = 0; i < n; i++) {
+    const first = FIRST[i % FIRST.length] as string
+    const last = LAST[(i * 7 + Math.floor(i / FIRST.length)) % LAST.length] as string
+    const id = `acc_crew${i}`
+    const plain = `${first}.${last}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    s.accounts.push({
+      id,
+      name: `${first} ${last}`,
+      email: `${plain.toLowerCase()}${i >= FIRST.length ? i : ''}@example.test`,
+      isAdmin: i === 7,
+      canCreate: i % 9 === 4,
+      totp: false,
+      password: PASSWORD,
+    })
+    for (const [j, b] of s.brains.entries()) {
+      const hit = b.slug !== 'legal-archive' && (i * 5 + j * 3) % 11 < 1 + (i % 5)
+      const role = ['contributor', 'reader', 'contributor', 'curator', 'reader'][(i + j) % 5] as string
+      s.roleChanges.set(`${id}:${b.slug}`, hit ? role : null)
+    }
+  }
+  // Some no longer work here: they keep their places, and cannot sign in.
+  for (const b of s.brains) membersOf(s, b.slug)
+  for (let i = 11; i < n; i += 17) (s.accounts.find((a) => a.id === `acc_crew${i}`) as Account).removed = true
+}
+
+// GET /v1/people, by the server's rule: everyone for the administration; for a curator, the members of the brains they
+// curate, with nothing of any other.
+function managedPeople(s: Scen, who: Account): Answer {
+  const mine = brainsOf(s, who)
+  const brains = who.isAdmin ? (who.alone ? mine : s.brains) : mine.filter((b) => b.role === 'curator')
+  if (!who.isAdmin && !brains.length)
+    return err(
+      403,
+      'forbidden',
+      'Only the administration, and the curators of a brain in theirs, manage people.',
+      'Ask a curator of your brain, or an administrator.',
+    )
+  const st = s.states.get('people')
+  const placesOf = (id: string) =>
+    brains.flatMap((b) => {
+      const m = membersOf(s, b.slug).find((x) => x.accountId === id)
+      return m ? [{ slug: b.slug, role: m.role }] : []
+    })
+  const hash = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7)
+  const seen = (id: string) =>
+    id === who.id
+      ? new Date(Date.now() - 60_000).toISOString()
+      : hash(id) % 8 === 0
+        ? null
+        : new Date(Date.now() - (hash(id) % 700) * 3_600_000).toISOString()
+  const accounts = who.alone
+    ? s.accounts.filter((a) => a === who || a.joined)
+    : s.accounts.filter((a) => !a.alone)
+  const people = accounts.map((a) => ({
+    id: a.id,
+    kind: 'person',
+    name: a.name,
+    email: who.isAdmin || !a.removed ? a.email : null,
+    emailConfirmed: who.isAdmin || !a.removed ? confirmed(a) : null,
+    emailToConfirm: who.isAdmin ? confirmed(a) && a.mine !== undefined && a.mine !== a.email : null,
+    emailsTakenOff: who.isAdmin ? (a.off ?? []) : null,
+    invitationOpen: s.invitations.some(
+      (i) =>
+        i.email === a.email &&
+        (i.status === 'pending' || i.status === 'expired') &&
+        (who.isAdmin || i.invitedBy === who.name),
+    ),
+    status: a.removed ? 'removed' : 'active',
+    brains: a.alone ? mine.map((b) => ({ slug: b.slug, role: b.role })) : placesOf(a.id),
+    lastSeenAt: seen(a.id),
+    rights: who.isAdmin ? { isAdmin: a.isAdmin, canCreateBrains: a.isAdmin || Boolean(a.canCreate) } : null,
+  }))
+  const services = who.alone
+    ? []
+    : s.services.map((v) => ({
+        id: v.id,
+        kind: 'service',
+        name: v.name,
+        email: null as string | null,
+        emailConfirmed: null as boolean | null,
+        emailToConfirm: null as boolean | null,
+        emailsTakenOff: null as string[] | null,
+        invitationOpen: false,
+        status: v.removed ? 'removed' : 'active',
+        brains: placesOf(v.id),
+        lastSeenAt: v.lastSeenAt,
+        rights: who.isAdmin ? { isAdmin: false, canCreateBrains: v.canCreate } : null,
+      }))
+  const many =
+    st === 'much-data'
+      ? Array.from({ length: 90 }, (_, i) => ({
+          id: `acc_many${i + 1}`,
+          kind: 'person',
+          name: `Person ${String(i + 1).padStart(2, '0')}`,
+          email: `person${i + 1}@example.test`,
+          emailConfirmed: true,
+          emailToConfirm: who.isAdmin ? false : null,
+          emailsTakenOff: who.isAdmin ? [] : null,
+          invitationOpen: false,
+          status: 'active',
+          brains: brains[0] ? [{ slug: brains[0].slug, role: 'reader' }] : [],
+          lastSeenAt: null,
+          rights: who.isAdmin ? { isAdmin: false, canCreateBrains: false } : null,
+        }))
+      : []
+  const all = [...people, ...services, ...many]
+  return {
+    status: 200,
+    body: {
+      scope: who.isAdmin ? 'installation' : 'brains',
+      brains: brains.map((b) => ({
+        slug: b.slug,
+        name: b.name,
+        status: b.status,
+        yourRole: mine.find((x) => x.slug === b.slug)?.role ?? null,
+      })),
+      people:
+        st === 'empty'
+          ? all.filter((p) => p.id === who.id)
+          : who.isAdmin
+            ? all
+            : all.filter((p) => p.brains.length),
+    },
+  }
+}
+
+// Whoever is deactivated is invited to nothing.
+function withdrawFor(s: Scen, email: string): number {
+  const open = s.invitations.filter(
+    (i) => i.email === email && (i.status === 'pending' || i.status === 'expired'),
+  )
+  for (const i of open) i.status = 'revoked'
+  if (email === 'marta@example.test') s.inviteUsed = true
+  return open.length
+}
+
+// What an administrator does with the email a person put on themselves.
+function onEmail({ s, who, params, body, web }: Ctx, work: (a: Account) => Answer | null): Answer {
+  if (!web) return CSRF
+  if (!who?.isAdmin) return ADMIN_ONLY
+  const a = s.accounts.find((x) => x.id === params.id)
+  if (!a)
+    return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
+  if (a.email !== body.email)
+    return err(
+      409,
+      'email_changed',
+      'The email of that person changed meanwhile.',
+      'Look at it again, then decide.',
+    )
+  const no = work(a)
+  return no ?? { status: 200, body: { account: { id: a.id, email: a.email, emailConfirmed: confirmed(a) } } }
 }
 
 // The accounts as the administration lists them: people with their role in each brain, then services.
@@ -3790,6 +4570,8 @@ export type EmitOptions = {
   query?: string | null
   // A service account's key did it; by default when it has a reference (only short keys have one).
   service?: boolean
+  // When it happened, if not now.
+  at?: string
 }
 
 function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
@@ -3824,7 +4606,7 @@ function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
   const who = o.who === undefined ? { id: 'acc_eric', name: 'Eric' } : o.who
   const event = {
     id: String(s.seq),
-    at: NOW(),
+    at: o.at ?? NOW(),
     brain: slug,
     kind,
     who,
@@ -3838,9 +4620,20 @@ function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
     summaryEntryId: kind === 'session.closed' ? (o.summaryEntryId ?? null) : null,
   }
   const frame = `id: ${s.seq}\ndata: ${JSON.stringify(event)}\n\n`
-  const line = { seq: s.seq, brain: slug, frame, kind, who: who?.id ?? null }
+  const line = {
+    seq: s.seq,
+    brain: slug,
+    frame,
+    kind,
+    who: who?.id ?? null,
+    happened: { ...event, service: event.key.service },
+  }
   s.log.push(line)
   for (const st of s.streams) if (st.brain === slug && sees(st.viewer, line)) st.res.write(frame)
+}
+
+function fill(s: Scen, slug: string, size: Day): void {
+  for (const { kind, ...e } of dayOf(size, Date.now())) emit(s, slug, kind, e)
 }
 
 export type ScenarioHandle = {
@@ -3926,16 +4719,62 @@ export async function startFixture(
           b.seeded === 5000 ||
           b.seeded === 'lumpy' ||
           b.seeded === 'small' ||
-          b.seeded === 'loose'
+          b.seeded === 'loose' ||
+          b.seeded === 'laws' ||
+          b.seeded === 'few-laws'
         )
           s.seeded = b.seeded
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
+        if (b.curatorsInvite === true) s.curatorsInvite = true
+        if (b.told === true) s.told = TOLD.map((_, i) => String(i + 1))
+        if (b.less === true) s.less = true
+        // Ana signs in with the email of Marta, who is invited; `gone`: and Eric with the one Ana had.
+        if (b.unconfirmed) {
+          const [ana, eric] = ['acc_ana', 'acc_eric'].map((id) =>
+            s.accounts.find((a) => a.id === id),
+          ) as Account[]
+          if (ana) Object.assign(ana, { mine: ana.email, email: 'marta@example.test' })
+          // Confirmed, and deactivated before that.
+          if (ana && b.unconfirmed === 'off') Object.assign(ana, { mine: ana.email, removed: true })
+          // She administers too: it counts, and nobody else confirmed it.
+          if (ana && b.unconfirmed === 'admin') Object.assign(ana, { isAdmin: true })
+          if (eric && b.unconfirmed === 'gone') Object.assign(eric, { mine: eric.email, email: ana?.mine })
+          s.invitations.unshift({
+            id: 'inv_pending_marta',
+            email: 'marta@example.test',
+            status: 'pending',
+            brains: [{ slug: 'growth', role: 'contributor' }],
+            isAdmin: false,
+            canCreateBrains: false,
+            invitedBy: 'RSC Factory',
+            linkEnded: false,
+            createdAt: '2026-10-28T10:00:00.000Z',
+            expiresAt: '2026-10-31T10:00:00.000Z',
+          })
+        }
+        if (Z.SLEEP_STATES.includes(b.sleep as Z.SleepState)) s.sleep = Z.freshSleep(b.sleep as Z.SleepState)
+        // Ana cures Growth and is in nothing else.
+        if (b.curator === true) {
+          s.roleChanges.set('acc_ana:growth', 'curator')
+          for (const x of s.brains) if (x.slug !== 'growth') s.roleChanges.set(`acc_ana:${x.slug}`, null)
+        }
+        if (typeof b.crew === 'number') hire(s, b.crew)
+        // Something waits in three of the brains the person curates, nothing in a fourth, and two in one they only read.
+        if (b.queue === true)
+          s.brains = [
+            ...s.brains.map((x) => (x.slug === 'support' ? { ...x, role: 'curator' } : x)),
+            brain('sales', 'Sales', 'What closes a sale.', 'curator', 'active', {
+              pages: 12,
+              pendingProposals: 1,
+            }),
+            brain('finance', 'Finance', 'The numbers of the year.', 'curator', 'active', { pages: 9 }),
+            brain('payroll', 'Payroll', 'Who is paid what.', 'reader', 'active', {
+              pages: 4,
+              pendingProposals: 2,
+            }),
+          ]
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
-        // Brains set to Ask first: a proposal waits there for a curator.
-        if (Array.isArray(b.askFirst))
-          for (const slug of b.askFirst)
-            if (typeof slug === 'string') settingsOf(s, slug).writeMode = 'ask_first'
         return send(res, { status: 201, body: { id: s.id } })
       }
       const control = /^\/__fixture\/scenarios\/([\w]+)\/state$/.exec(url.pathname)
@@ -3976,7 +4815,17 @@ export async function startFixture(
         if (b.sessionRef !== undefined) o.sessionRef = b.sessionRef as string | null
         if (b.summaryEntryId !== undefined) o.summaryEntryId = b.summaryEntryId as string | null
         if (b.onBehalf !== undefined) o.onBehalf = b.onBehalf as { id: string; name: string } | null
+        if (b.at !== undefined) o.at = String(b.at)
         emit(s, String(b.brain), String(b.kind ?? 'entry.saved'), o)
+        return send(res, { status: 200, body: {} })
+      }
+      // A whole day of events in a brain: much, little, or one that is days gone (spec activity-live).
+      const filling = /^\/__fixture\/scenarios\/([\w]+)\/day$/.exec(url.pathname)
+      if (filling && method === 'POST') {
+        const s = scenarios.get(filling[1] as string)
+        if (!s) return send(res, { status: 404, body: {} })
+        const b = await bodyOf(req)
+        fill(s, String(b.brain), String(b.size) as Day)
         return send(res, { status: 200, body: {} })
       }
       // The server ends the open streams of a brain, saying why (a role changed, a key revoked, an error).
@@ -3985,11 +4834,24 @@ export async function startFixture(
         const s = scenarios.get(closing[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
+        const said = `event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`
+        // Without a brain, the feed of what waits in all of them.
+        if (b.brain === undefined) for (const f of s.queueStreams) f.res.end(said)
         for (const st of [...s.streams])
           if (st.brain === String(b.brain)) {
-            st.res.end(`event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`)
+            st.res.end(said)
             s.streams.delete(st)
           }
+        return send(res, { status: 200, body: {} })
+      }
+      // The role of the person changes in a brain while the web is open (null: they are out of it).
+      const demoting = /^\/__fixture\/scenarios\/([\w]+)\/role$/.exec(url.pathname)
+      if (demoting && method === 'POST') {
+        const s = scenarios.get(demoting[1] as string)
+        if (!s) return send(res, { status: 404, body: {} })
+        const b = await bodyOf(req)
+        s.roleChanges.set(`acc_eric:${b.brain}`, b.role === null ? null : String(b.role))
+        tellQueue(s)
         return send(res, { status: 200, body: {} })
       }
       // The live events go down (open streams are cut and new ones refused) or come back: a lost connection.
@@ -3998,7 +4860,7 @@ export async function startFixture(
         const s = scenarios.get(down[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         s.streamsDown = (await bodyOf(req)).down === true
-        if (s.streamsDown) for (const st of [...s.streams]) st.res.destroy()
+        if (s.streamsDown) for (const st of [...s.streams, ...s.queueStreams]) st.res.destroy()
         return send(res, { status: 200, body: {} })
       }
       // Another curator edits a page of the wiki meanwhile (an edit conflict, CA10).
@@ -4007,6 +4869,15 @@ export async function startFixture(
         const s = scenarios.get(behind[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
+        if (s.seeded) {
+          s.edited ??= structuredClone(seededWiki(s.seeded))
+          const p = s.edited.pages.find((x) => x.address === b.address)
+          if (p) p.updatedAt = new Date().toISOString()
+          if (p && typeof b.title === 'string') p.title = b.title
+          if (p && typeof b.to === 'string') p.address = b.to
+          if (p && typeof b.body === 'string') p.summary = b.body
+          return send(res, { status: p ? 200 : 404, body: {} })
+        }
         const brain = String(b.brain)
         if (!s.wikis.has(brain)) s.wikis.set(brain, freshWiki())
         editBehind(
@@ -4016,6 +4887,7 @@ export async function startFixture(
           {
             ...(Array.isArray(b.tags) ? { tags: b.tags as string[] } : {}),
             ...(typeof b.to === 'string' ? { address: b.to } : {}),
+            ...(typeof b.title === 'string' ? { title: b.title } : {}),
           },
         )
         return send(res, { status: 200, body: {} })
@@ -4058,7 +4930,7 @@ export async function startFixture(
         return send(res, { status: 200, body: {} })
       }
       // Another curator decides a proposal meanwhile, or its author sends a new version of it.
-      const behindProposal = /^\/__fixture\/scenarios\/([\w]+)\/proposal-(decided|changed)$/.exec(
+      const behindProposal = /^\/__fixture\/scenarios\/([\w]+)\/proposal-(decided|changed|sent)$/.exec(
         url.pathname,
       )
       if (behindProposal && method === 'POST') {
@@ -4066,6 +4938,16 @@ export async function startFixture(
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
         const brain = String(b.brain ?? 'growth')
+        // An agent sends one more, which waits.
+        if (behindProposal[2] === 'sent') {
+          P.send(inboxOf(s, brain), String(b.id), String(b.title), NOW(), {
+            ...(b.agent ? { agent: String(b.agent) } : {}),
+            ...(b.author ? { author: String(b.author) } : {}),
+          })
+          emit(s, brain, 'proposal.submitted', { target: { id: String(b.id), label: String(b.title) } })
+          tellQueue(s)
+          return send(res, { status: 200, body: {} })
+        }
         const p = inboxOf(s, brain).proposals.find((x) => x.id === b.id)
         if (!p) return send(res, { status: 404, body: {} })
         if (behindProposal[2] === 'changed') P.changeBehind(p)
@@ -4073,9 +4955,11 @@ export async function startFixture(
           const by = { id: 'acc_eva', name: String(b.by ?? 'Eva') }
           const status = (b.status as 'approved' | 'returned' | 'withdrawn' | undefined) ?? 'approved'
           P.decideBehind(p, by, status, NOW())
+          if (typeof b.comment === 'string') p.comment = b.comment
           const br = s.brains.find((x) => x.slug === brain)
           if (br) br.stats = { ...br.stats, pendingProposals: Math.max(0, br.stats.pendingProposals - 1) }
           emit(s, brain, 'proposal.decided', { who: by, target: { id: p.id, label: status } })
+          tellQueue(s)
         }
         return send(res, { status: 200, body: {} })
       }
@@ -4143,6 +5027,8 @@ export async function startFixture(
           const [screen, state] = x.split(':')
           s.states.set(screen as Screen, state as State)
         }
+        const day = url.searchParams.get('day')
+        if (day) fill(s, 'growth', day as Day)
         const signed = [...s.sessions][0]
         res.writeHead(303, {
           location: url.searchParams.get('next') ?? '/',
@@ -4195,10 +5081,36 @@ export async function startFixture(
         const given = String(req.headers['last-event-id'] ?? url.searchParams.get('lastEventId') ?? '')
         if (/^\d+$/.test(given))
           for (const e of s.log)
-            if (e.brain === slug && e.seq > Number(given) && sees(viewer, e)) res.write(e.frame)
+            if (
+              e.brain === slug &&
+              e.seq > Number(given) &&
+              Date.now() - Date.parse(e.happened.at) < 24 * 3_600_000 &&
+              sees(viewer, e)
+            )
+              res.write(e.frame)
         const stream = { brain: slug, res, viewer }
         s.streams.add(stream)
         req.on('close', () => s.streams.delete(stream))
+        return
+      }
+      // What waits in all the brains of the person, live.
+      if (url.pathname === '/v1/proposals/events' && method === 'GET') {
+        const session = c.rscb_session && s.sessions.has(c.rscb_session) ? c.rscb_session : null
+        const who = session ? (s.accounts.find((a) => `fx.${a.id}` === session) ?? null) : null
+        if (!who) return send(res, UNAUTHORIZED)
+        if (!curatedBy(s, who).length) return send(res, NOT_CURATING)
+        if (s.streamsDown) return send(res, err(503, 'busy', 'The installation is restarting.', 'Try again.'))
+        // The states that force what the list holds have no feed of their own.
+        if (s.states.has('queue')) return send(res, err(503, 'busy', 'No feed here.', 'Read the list.'))
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.write(': following\n\n')
+        const f = { who, res, told: '' }
+        s.queueStreams.add(f)
+        req.on('close', () => s.queueStreams.delete(f))
+        tellQueue(s)
         return
       }
       const m = match(method, url.pathname)
@@ -4259,7 +5171,8 @@ export async function startFixture(
     scenario: (preset = 'signed-out') => handle(make(preset)),
     close: () =>
       new Promise<void>((r) => {
-        for (const sc of scenarios.values()) for (const st of sc.streams) st.res.end()
+        for (const sc of scenarios.values())
+          for (const st of [...sc.streams, ...sc.queueStreams]) st.res.end()
         server.closeAllConnections()
         server.close(() => r())
       }),

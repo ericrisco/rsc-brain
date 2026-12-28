@@ -1,5 +1,5 @@
 // What the words of rsc-brain mean, on one screen (e2e Alex F41): a person who never used the product
-// reads «journal», «proposal» or «Review later» and knows what each is and where it lives. Reachable from
+// reads «journal», «proposal» or «correction» and knows what each is and where it lives. Reachable from
 // the side bar and from the keyboard help, in both languages.
 import { T } from '../text.ts'
 

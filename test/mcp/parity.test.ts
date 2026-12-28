@@ -32,6 +32,9 @@ const SIDE = /mcpside|apiside/g
 const IDS = /\b(acc|brn|crd|ses|ent|rel|pg|prp|wlg|inv|app|chg)_[0-9a-f]{12}\b/g
 const fold = (v: unknown) => JSON.parse(JSON.stringify(v).replace(SIDE, 'side').replace(IDS, '$1_*'))
 
+// The page of the tests mentions one that does not exist.
+const PLANNED = { address: 'audience/retention', other: 'audience/hooks' }
+
 describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () => {
   let w: World
   let eric: { id: string; key: string }
@@ -115,8 +118,8 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
   const seen = async (id: string) =>
     String((await w.callWeb(web, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint)
 
-  const read = async (id: string) =>
-    String((await w.callWeb(web, 'GET', `/v1/wiki/changes/${id}`)).body.fingerprint)
+  const sleeping = async () =>
+    String((await w.db.one('SELECT session_id FROM sleeps ORDER BY opened_at DESC LIMIT 1'))?.session_id)
 
   const CASES: Record<string, Case> = {
     brain_list: { args: () => ({}), api: () => ['GET', '/v1/brains'] },
@@ -227,10 +230,62 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       api: () => ['GET', '/v1/brains/par/neighbours?address=audience%2Fretention&hops=2&direction=both'],
     },
     brain_map: { args: () => ({ brain: 'par' }), api: () => ['GET', '/v1/brains/par/wiki/map'] },
-    brain_health: { args: () => ({ brain: 'par' }), api: () => ['GET', '/v1/brains/par/wiki/health'] },
+    brain_health: {
+      args: () => ({ brain: 'par' }),
+      api: () => ['GET', '/v1/brains/par/wiki/health?limit=20'],
+    },
+    // Spec rsc-brain-health-for-agents: the same problem from both sides, marked once.
+    brain_health_ok: {
+      args: () => ({ brain: 'par', kind: 'broken', items: [PLANNED], reason: 'It will be written.' }),
+      api: () => [
+        'POST',
+        '/v1/brains/par/wiki/health/ok',
+        { kind: 'broken', ok: true, items: [PLANNED], reason: 'It will be written.' },
+      ],
+      drop: (r) => {
+        delete r.changed
+      },
+    },
+    brain_health_done: {
+      args: () => ({
+        brain: 'par',
+        note: 'Two are long because they are long.',
+        checkedAt: '2026-10-29T10:00:00.000Z',
+      }),
+      api: () => [
+        'POST',
+        '/v1/brains/par/wiki/health/done',
+        { note: 'Two are long because they are long.', checkedAt: '2026-10-29T10:00:00.000Z' },
+      ],
+    },
     brain_compile_pack: {
       args: () => ({ brain: 'par', maxChars: 8000 }),
       api: () => ['GET', '/v1/brains/par/wiki/compile?maxChars=8000'],
+    },
+    // Spec rsc-brain-sleep: the first opens it and the second goes on with it, so what the first was given comes as seen.
+    brain_sleep: {
+      args: () => ({ brain: 'par', maxChars: 20_000 }),
+      api: () => ['POST', '/v1/brains/par/sleep', { maxChars: 20_000 }],
+      drop: (r) => {
+        delete r.resumed
+        for (const list of ['candidates', 'misleading', 'suspects', 'entries', 'corrections', 'pages'])
+          for (const x of r[list] as Json[]) delete x.seen
+        for (const g of r.wiki as { items: Json[] }[]) for (const x of g.items) delete x.seen
+      },
+    },
+    // Closed once: with the same request key, the API answers what the tool got.
+    brain_sleep_done: {
+      args: async () => ({
+        session: await sleeping(),
+        summary: 'Went through it.',
+        left: 'One for a person.',
+        requestKey: 'k-s',
+      }),
+      api: async () => [
+        'POST',
+        `/v1/sleeps/${await sleeping()}/done`,
+        { summary: 'Went through it.', left: 'One for a person.', requestKey: 'k-s' },
+      ],
     },
     brain_propose: {
       args: (s) => ({ brain: 'par', title: `Hooks ${s}side`, ops: [opOn(`audience/${s}side`)] }),
@@ -246,7 +301,7 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         delete r.warnings
       },
     },
-    // Spec learning-memory A2: «Review later» and undo, with Eric's key (it may write to the wiki of "par").
+    // Spec learning-memory A2: the changes and undo, with Eric's key (it may write to the wiki of "par").
     brain_changes: {
       args: () => ({ brain: 'par', state: 'undone' }),
       api: () => ['GET', '/v1/brains/par/wiki/changes?state=undone'],
@@ -257,15 +312,6 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       drop: (r) => {
         delete (r.change as Json | undefined)?.decidedAt
       },
-    },
-    // Spec rsc-brain-agent-review: a change of another account, kept with Eric's key.
-    brain_keep: {
-      args: async (s) => ({ id: t('keep', s), fingerprint: await read(t('keep', s)), reason: 'Read.' }),
-      api: async (s) => [
-        'POST',
-        `/v1/wiki/changes/${t('keep', s)}/keep`,
-        { fingerprint: await read(t('keep', s)), reason: 'Read.' },
-      ],
     },
     brain_check: {
       args: () => ({ brain: 'par', title: 'Check', ops: [opOn('checked/page')] }),
@@ -363,30 +409,24 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       )
       assert.equal(r.status, 200, r.text)
     }
+    // The cleanup is offered once a day, so only to the first of two that ask: it is spent before they are compared.
+    await w.db.query(
+      "INSERT INTO wiki_cleanup (brain_id, checked_at, checked_plain_at) SELECT id, $1, $1 FROM brains WHERE slug = 'par'",
+      [w.clock()],
+    )
     readSession = await session()
-    const mode = (writeMode: string) => w.callWeb(web, 'PUT', '/v1/brains/par/wiki/settings', { writeMode })
-    assert.equal((await mode('ask_first')).status, 200)
+    w.allWait = true
     await twins('withdraw', (s) => proposal(s))
     await twins('review', (s) => proposal(s, 'Review', 'reviewed'))
     await twins('decide', (s) => proposal(s, 'Decide', 'decided'))
-    assert.equal((await mode('auto')).status, 200)
-    // Changes in «Review later» to undo, one per side (spec learning-memory A2).
+    w.allWait = false
+    // Changes to undo, one per side (spec learning-memory A2).
     await twins('undo', async (s) => {
       const r = await w.call(eric.key, 'POST', '/v1/brains/par/proposals', {
         title: `Undo ${s}side`,
         ops: [opOn(`undone/${s}side`)],
       })
       assert.equal(r.body.status, 'applied', r.text)
-      return String(r.body.undo)
-    })
-    // And to keep, made by another account (spec rsc-brain-agent-review).
-    const cole = await w.person('Cole')
-    await w.member('par', cole.id, 'contributor')
-    await twins('keep', async (s) => {
-      const r = await w.call(cole.key, 'POST', '/v1/brains/par/proposals', {
-        title: `Keep ${s}side`,
-        ops: [opOn(`kept/${s}side`)],
-      })
       return String(r.body.undo)
     })
   })

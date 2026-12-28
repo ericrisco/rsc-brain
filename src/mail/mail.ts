@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer'
 import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
 import { afterwards, type Db } from '../db/db.ts'
+import { NOBODYS } from '../domain/guards.ts'
 
 // An image that travels inside the mail and is shown by its content id (cid:), never fetched from an address.
 export type Inline = { filename: string; content: Buffer; contentType: string; cid: string }
@@ -164,6 +165,8 @@ export async function send(
   outbox: Outbox | undefined,
   kind: MailKind,
   m: Message,
+  // By another server than the one set up: the one there was before a change.
+  via?: MailSettings,
 ): Promise<{ sent: boolean; error: string | null }> {
   const log = (status: 'sent' | 'failed' | 'skipped', error = '') =>
     afterwards(() =>
@@ -176,7 +179,11 @@ export async function send(
       ]),
     )
   try {
-    const s = await mailSettings(db)
+    if (m.to.endsWith(NOBODYS)) {
+      await log('skipped', 'an address that is nobody’s')
+      return { sent: false, error: 'That address is nobody’s.' }
+    }
+    const s = via ?? (await mailSettings(db))
     if (!s) {
       await log('skipped', 'mail is not set up')
       return { sent: false, error: 'Mail is not set up.' }
@@ -203,8 +210,9 @@ export async function sendAll(
   clock: Clock,
   outbox: Outbox | undefined,
   letters: Letter[],
+  via?: MailSettings,
 ): Promise<void> {
-  for (const l of letters) await send(db, clock, outbox, l.kind, l.message)
+  for (const l of letters) await send(db, clock, outbox, l.kind, l.message, via)
 }
 
 export async function mailConfigured(db: Db): Promise<boolean> {

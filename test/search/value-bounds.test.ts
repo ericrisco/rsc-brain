@@ -3,7 +3,6 @@
 // from the review of 0.14.0, which found each of them unproven.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { limitSearchFeatures } from '../../src/db/extensions.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import { cut } from '../../src/domain/rarity.ts'
 import { fakeProvider } from '../helpers/meaning.ts'
@@ -57,10 +56,10 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
     )
   const pages = (slug: string, rows: Row[]) =>
     w.db.query(
-      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at, ev_for, ev_used, revision, reviewed_revision)
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at, ev_for, ev_used)
        SELECT 'pg_' || b.slug || '_' || x.id, b.id, 'p/' || x.id, 'topic', x.title, '', x.text, coalesce(x.status, 'current'), d.at, d.at,
-              1 + coalesce(x.used, 0) * 0.5, coalesce(x.used, 0), 1, CASE WHEN x.seen THEN 1 ELSE 0 END
-         FROM brains b, jsonb_to_recordset($2::jsonb) AS x(id text, title text, text text, status text, used int, seen boolean, days numeric),
+              1 + coalesce(x.used, 0) * 0.5, coalesce(x.used, 0)
+         FROM brains b, jsonb_to_recordset($2::jsonb) AS x(id text, title text, text text, status text, used int, days numeric),
               LATERAL (SELECT $1::timestamptz - make_interval(secs => coalesce(x.days, 0) * 86400) AS at) d WHERE b.slug = $3`,
       [w.now, JSON.stringify(rows), slug],
     )
@@ -86,8 +85,6 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
 
   before(async () => {
     w = await world({ meaning: { test } })
-    // These are about the order of rarity.ts, also in a database that has pg_search.
-    limitSearchFeatures(w.db, { bm25: false })
     ada = await w.person('Ada', { isAdmin: true })
   })
   after(async () => {
@@ -126,20 +123,20 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       await first('brains=fact&in=entries&q=rhodium%20zinc', 'ent_fact_best')
     })
 
-    it('a page a person has seen; a much used one of the second brain', async () => {
-      await brain('seen')
-      await pages('seen', [
+    it('a page used a little; a much used one of the second brain', async () => {
+      await brain('some')
+      await pages('some', [
         ...many(5, 'a', rare),
         ...many(7, 'b', zinc),
-        { id: 'best', title: zinc, text: 'x', seen: true },
+        { id: 'best', title: zinc, text: 'x', used: 2 },
         ...many(900, 'o', 'Other'),
       ])
-      await first('brains=seen&in=pages&q=rhodium%20zinc', 'pg_seen_best')
+      await first('brains=some&in=pages&q=rhodium%20zinc', 'pg_some_best')
       await brain('one')
       await brain('two')
       await pages('one', [...many(5, 'a', 'Rhodium'), ...many(15, 'b', 'Zinc'), ...many(500, 'o', 'Other')])
       await pages('two', [
-        { id: 'best', title: 'Zinc', text: 'x', used: 60, seen: true },
+        { id: 'best', title: 'Zinc', text: 'x', used: 60 },
         ...many(15, 'b', 'Zinc'),
         ...many(400, 'o', 'Other'),
       ])
@@ -150,9 +147,10 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
     it('a much used stale page, and one that is close in meaning, are said to be left out', async () => {
       await brain('out')
       await pages('out', [
-        ...many(5, 'a', rare),
+        // Rarer than zinc, so read first; not so much that a stale page cannot be worth more.
+        ...many(12, 'a', rare),
         ...many(28, 'b', 'Zinc'),
-        { id: 'best', title: zinc, text: 'x', used: 60, seen: true, status: 'stale' },
+        { id: 'best', title: zinc, text: 'x', used: 60, status: 'stale' },
         ...many(900, 'o', 'Other'),
       ])
       const on = await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', {
@@ -197,7 +195,8 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
           )
       }
       cut.rows = was
-      await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', { enabled: false })
+      const off = await w.callWeb(await w.web(ada.id), 'DELETE', '/v1/admin/meaning')
+      assert.ok(off.status < 300, off.text)
     })
   })
 
@@ -335,7 +334,7 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
         )
         // Under it, it is worth what it is worth.
         assert.equal(low.factors.capped_by, undefined, where)
-        assert.ok(Math.abs(low.score - src.factors.relevance * 0.96) < 0.001, `${where}: ${low.score}`)
+        assert.ok(Math.abs(low.score - src.factors.relevance * 1.2) < 0.001, `${where}: ${low.score}`)
       }
       assert.deepEqual(c.items.map(bare), ['src', 'base', 'low'])
     })
@@ -495,6 +494,61 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       ])
       for (const task of [`${gone} cranes`, `${gone.split(' ').slice(0, 5).join(' ')} cranes`])
         assert.equal((await context('steps', { task })).items.length, 30, task)
+    })
+
+    it('nor when many steps of a finished job share the word of the task that weighs most', async () => {
+      await brain('job')
+      await entries('job', [
+        ...many(51, 'm', 'Migration', { type: 'step', days: 900 }),
+        ...many(400, 'c', 'Rule', { type: 'decision', text: 'The clinic decided.' }),
+        ...many(200, 'o', 'Other', { type: 'decision' }),
+      ])
+      assert.ok((await context('job', { task: 'clinic migration' })).items.length > 100)
+    })
+
+    it('of many words, the ones that weigh most say what a long task asks for', async () => {
+      const common = ['harbour', 'yard', 'office', 'supplier', 'invoice', 'monday']
+      const rare = ['rhodium', 'zircon', 'tungsten', 'osmium', 'iridium', 'gallium']
+      await brain('heavy')
+      await entries('heavy', [
+        ...rare.map((x) => ({ id: x, title: x, text: 'x' })),
+        ...common.flatMap((x) => many(60, x, 'Note', { text: `about ${x}` })),
+        ...many(200, 'o', 'Other'),
+      ])
+      const c = await context('heavy', { task: [...common, ...rare].join(' '), max: '128000' })
+      assert.deepEqual(c.items.map(bare).sort(), [...rare].sort())
+    })
+
+    it('titles full of quotes do not take the answer of the tool over its limit; more room never gives less', async () => {
+      await brain('quoted')
+      await entries('quoted', many(450, 'e', 'Crane'))
+      await pages('quoted', many(2000, 'p', 'The "plan" for "the" "crane" of the "yard"'))
+      const ask = async (max: number) => {
+        const res = await fetch(`${w.base}/mcp`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${ada.key}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'mem_context', arguments: { brain: 'quoted', max, task: 'crane' } },
+          }),
+        })
+        const { result } = (await res.json()) as { result: { content: { text: string }[] } }
+        const text = result.content[0]?.text ?? ''
+        assert.ok(text.startsWith('{') && text.endsWith('}'), text.slice(-120))
+        return JSON.parse(text) as Context
+      }
+      const [some, more] = [await ask(90_000), await ask(128_000)]
+      // A few items less may go in, for the map has its eighth of more room.
+      assert.ok(more.items.length > some.items.length * 0.9, `${more.items.length}, ${some.items.length}`)
+      assert.ok(more.text.length >= some.text.length, `${more.text.length}, ${some.text.length}`)
+      const map = /<<<map [^>]*>>>\n([\s\S]*?)<<<end>>>/.exec(more.text)?.[1] ?? ''
+      assert.ok(map.length >= 128_000 / 8, `the map has its eighth: ${map.length}`)
     })
 
     it('with very many short things about the task the answer is still whole', async () => {

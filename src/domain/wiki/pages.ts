@@ -3,13 +3,17 @@
 // never fall behind. Any member of the brain reads all of it.
 import { AppError, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, inBrain } from '../context.ts'
+import { zoneOf } from '../charts.ts'
+import { type Ctx, inBrain, personInWeb } from '../context.ts'
+import { installation } from '../installation.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { agentNameSql, isReviewedByAgent, reviewedByAgentSql } from './agent-reviews.ts'
+import { type SleepTold, tellSleeps } from '../sleep-told.ts'
+import { asEachFound, mayWithChanges } from './changes.ts'
+import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
+import { marksInUndo } from './marks-in-undo.ts'
 import { isAddress, type LinkKind, type PageStatus, type PageType, type Source } from './model.ts'
-import { hasPermission } from './writers.ts'
 
 export const pageNotFound = (address: string) =>
   new AppError(
@@ -18,6 +22,10 @@ export const pageNotFound = (address: string) =>
     `There is no page at "${address}" in this brain.`,
     'Check the address in the map (GET /v1/brains/:slug/wiki/map), or propose the page.',
   )
+
+// Every page is seen as it is (spec rsc-brain-trust-valid-keys, D3). The answers still say so, always the same, for the
+// clients that read these two.
+export const SEEN = { unreviewed: false, reviewedByAgent: false } as const
 
 export type WikiPage = {
   id: string
@@ -35,10 +43,8 @@ export type WikiPage = {
   updatedAt: string
   // Only a person in the web or a key with the wiki write permission writes it (spec learning-memory A3).
   protected: boolean
-  // A change no person saw left it at this revision (spec learning-memory A1, CA-A9).
-  unreviewed: boolean
-  // No person saw it, and an agent a curator trusted reviewed it (spec rsc-brain-agent-review): never a person's review.
-  reviewedByAgent: boolean
+  unreviewed: false
+  reviewedByAgent: false
 }
 
 export const pageOf = (r: Row): WikiPage => ({
@@ -56,8 +62,7 @@ export const pageOf = (r: Row): WikiPage => ({
   createdAt: (r.created_at as Date).toISOString(),
   updatedAt: (r.updated_at as Date).toISOString(),
   protected: Boolean(r.protected),
-  unreviewed: r.reviewed_revision != null && Number(r.revision) > Number(r.reviewed_revision),
-  reviewedByAgent: isReviewedByAgent(r),
+  ...SEEN,
 })
 
 // The page an address leads to, through any address it ever had.
@@ -194,6 +199,8 @@ async function correctionsOf(ctx: Ctx, page: { id: string; brainId: string }): P
 
 export type PageReading = {
   page: WikiPage
+  // Where people open it: what a page made out of it cites. Absent before the installation has an address.
+  url?: string
   redirectedFrom?: string
   notice?: string
   // `inLeft`: how many links to it did not fit in the answer (http/bounds.ts).
@@ -202,41 +209,6 @@ export type PageReading = {
   // Who saved the revision the page is at (an edit that meets a newer revision names them).
   lastChange: { revision: number; authorId: string; authorName: string; at: string } | null
   corrections: PageCorrection[]
-  // The latest change still awaiting review that touched it, for «Review it» (usability T1, B1); null otherwise.
-  reviewChange?: string | null
-  // The agent's review the page stands on while no person has seen it: what the agent is called, which key, whose, why
-  // (null once purged) and when; and the change it kept, for who may open «Review later». Null otherwise.
-  agentReview: {
-    agent: string
-    keyName: string
-    owner: { id: string; name: string }
-    reason: string | null
-    at: string
-    change: string | null
-  } | null
-}
-
-async function agentReviewOf(db: Db, row: Row, mayOpen: boolean): Promise<PageReading['agentReview']> {
-  if (!isReviewedByAgent(row)) return null
-  const owner = await db.one<{ name: string; agent: string }>(
-    `SELECT a.name, ${agentNameSql('a', '$2::text')} AS agent FROM accounts a WHERE a.id = $1`,
-    [row.agent_reviewed_by, row.agent_reviewed_key],
-  )
-  const change = mayOpen
-    ? await db.one<{ id: string }>(
-        `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
-          WHERE x.page_id = $1 AND x.revision_after = $2 AND c.agent_reviewed_at IS NOT NULL LIMIT 1`,
-        [row.id, row.agent_reviewed_revision],
-      )
-    : undefined
-  return {
-    agent: owner?.agent ?? '',
-    keyName: String(row.agent_reviewed_key),
-    owner: { id: String(row.agent_reviewed_by), name: owner?.name ?? '' },
-    reason: row.agent_reviewed_reason == null ? null : String(row.agent_reviewed_reason),
-    at: (row.agent_reviewed_at as Date).toISOString(),
-    change: change?.id ?? null,
-  }
 }
 
 async function lastChangeOf(db: Db, pageId: string, revision: number): Promise<PageReading['lastChange']> {
@@ -255,36 +227,20 @@ async function lastChangeOf(db: Db, pageId: string, revision: number): Promise<P
     : null
 }
 
-async function mayReview(ctx: Ctx, brain: { id: string }, role: string): Promise<boolean> {
-  if (role === 'curator') return true
-  return ctx.who.credential.kind !== 'web' && (await hasPermission(ctx.db, brain.id, ctx.who.credential))
-}
-
 export async function getPage(ctx: Ctx, slug: string, address: string): Promise<PageReading> {
-  const { brain, role } = await inBrain(ctx, { slug })
+  const { brain } = await inBrain(ctx, { slug })
   const row = await resolve(ctx.db, brain.id, address)
   if (!row) throw pageNotFound(address)
   const page = pageOf(row)
-  const mayOpen = page.unreviewed && (await mayReview(ctx, brain, role))
   const out: PageReading = {
     page,
     links: await linksOf(ctx.db, page),
     sources: await sourcesOf(ctx.db, page.id),
     lastChange: await lastChangeOf(ctx.db, page.id, page.revision),
     corrections: await correctionsOf(ctx, page),
-    // Only for who may open «Review later»: a curator, or a key a curator let write to the wiki (closing review R4).
-    reviewChange: mayOpen
-      ? ((
-          await ctx.db.one<{ id: string }>(
-            `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
-              WHERE x.page_id = $1 AND x.state = 'applied' AND c.state IN ('pending_review', 'partly_undone')
-              ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
-            [page.id],
-          )
-        )?.id ?? null)
-      : null,
-    agentReview: await agentReviewOf(ctx.db, row, mayOpen),
   }
+  const base = (await installation(ctx.db)).publicUrl
+  if (base) out.url = `${base}/b/${brain.slug}/pages/${page.address}`
   if (page.address !== address) out.redirectedFrom = address
   if (page.status === 'retired') out.notice = 'retired: this page is kept for its history only.'
   if (page.status === 'superseded' && page.supersededBy) {
@@ -424,9 +380,7 @@ export async function wikiMap(
   const { brain } = await inBrain(ctx, { slug })
   const s = await settingsOf(ctx.db, brain.id)
   const rows = await ctx.db.query(
-    `SELECT address, type, title, summary, tags, status,
-            coalesce(revision > reviewed_revision, false) AS unreviewed,
-            ${reviewedByAgentSql('pages')} AS by_agent FROM pages
+    `SELECT address, type, title, summary, tags, status FROM pages
       WHERE brain_id = $1 AND ($2 OR status = 'current')
       ORDER BY type, split_part(address, '/', 1), address, id`,
     [brain.id, Boolean(o.all)],
@@ -445,8 +399,6 @@ export async function wikiMap(
       summary: String(r.summary),
       tags: (r.tags as string[]) ?? [],
       status: r.status as PageStatus,
-      ...(r.unreviewed === true ? { unreviewed: true } : {}),
-      ...(r.by_agent === true ? { reviewedByAgent: true } : {}),
     })
   }
   return { intro: s.mapIntro, groups, count: rows.length }
@@ -462,46 +414,117 @@ export type MapArea = {
   title: string | null
   count: number
   types: PageType[]
-  unreviewed: number
+  byType: Partial<Record<PageType, number>>
+  unreviewed: 0 // for the clients that read it
   updatedAt: string
 }
-export type MapAreas = { intro: string; count: number; areas: MapArea[] }
+export type MapAreas = {
+  intro: string
+  count: number
+  areas: MapArea[]
+  // Pages that changed since the day began where the person is.
+  changedToday: number
+  byType: Partial<Record<PageType, number>>
+  // Of the largest alone: how many areas are not in the answer, and their pages.
+  areasLeft?: { areas: number; pages: number }
+  // When some are left: the 14 of all of them that changed last.
+  recent?: MapArea[]
+  // The pages at the top with nothing under them: no areas of one page.
+  loose?: { count: number; byType: Partial<Record<PageType, number>>; updatedAt: string | null }
+}
 
-// The areas of a wiki (the first part of its addresses) with how many pages each holds, the last to change first; or null
-// when the wiki is small enough to come whole.
+// An area is a first part of the addresses with some page under it, whatever its status; what is at the top with nothing under
+// it is in none. This says it for every answer that speaks of areas: the map, how a list spreads, and the list of the pages
+// with none.
+const UNDER = (address: string) => `position('/' in ${address}) > 0`
+const IN_AREA = (address: string) =>
+  `(${UNDER(address)} OR ${address} IN (
+      SELECT split_part(c.address, '/', 1) FROM pages c WHERE c.brain_id = $1 AND ${UNDER('c.address')}))`
+
+// How many areas «top» gives.
+export const TOP_AREAS = 200
+
+// The areas of a wiki (the first part of its addresses) with how many pages each holds and of which types. Without `show`,
+// the last to change first, or null when the wiki is small enough to come whole; with it, whatever its size, the largest
+// first: the first ones («top») or every one of them («all»).
 export async function wikiAreas(
   ctx: Ctx,
   slug: string,
-  o: { whole?: number } = {},
+  o: { whole?: number; show?: 'top' | 'all'; tz?: string | undefined } = {},
 ): Promise<MapAreas | null> {
+  const tz = zoneOf(o.tz, ctx.tz ?? 'UTC')
   const { brain } = await inBrain(ctx, { slug })
   const s = await settingsOf(ctx.db, brain.id)
-  const n = await ctx.db.one<{ n: number }>('SELECT count(*)::int AS n FROM pages WHERE brain_id = $1', [
-    brain.id,
-  ])
-  const count = n?.n ?? 0
-  if (count <= (o.whole ?? MAP_WHOLE)) return null
+  if (!o.show) {
+    const n = await ctx.db.one<{ n: number }>('SELECT count(*)::int AS n FROM pages WHERE brain_id = $1', [
+      brain.id,
+    ])
+    if ((n?.n ?? 0) <= (o.whole ?? MAP_WHOLE)) return null
+  }
   const rows = await ctx.db.query(
-    `SELECT split_part(address, '/', 1) AS area, count(*)::int AS count,
+    `SELECT split_part(address, '/', 1) AS area, type, count(*)::int AS count,
             max(title) FILTER (WHERE position('/' in address) = 0) AS title,
-            array_agg(DISTINCT type ORDER BY type) AS types,
-            (count(*) FILTER (WHERE revision > reviewed_revision AND NOT ${reviewedByAgentSql('pages')}))::int
-              AS unreviewed,
-            max(updated_at) AS updated_at
-       FROM pages WHERE brain_id = $1 GROUP BY 1 ORDER BY max(updated_at) DESC, 1`,
-    [brain.id],
+            max(updated_at) AS updated_at, bool_or(${UNDER('address')}) AS under,
+            count(*) FILTER (WHERE updated_at >= date_trunc('day', $2::timestamptz, $3))::int AS today
+       FROM pages WHERE brain_id = $1 GROUP BY 1, 2 ORDER BY 1, 2`,
+    [brain.id, ctx.clock(), tz],
   )
-  return {
-    intro: s.mapIntro,
-    count,
-    areas: rows.map((r) => ({
+  const byType: MapAreas['byType'] = {}
+  const found = new Map<string, MapArea>()
+  const areaful = new Set<string>()
+  let changedToday = 0
+  for (const r of rows) {
+    const type = r.type as PageType
+    const n = Number(r.count)
+    const at = (r.updated_at as Date).toISOString()
+    byType[type] = (byType[type] ?? 0) + n
+    changedToday += Number(r.today)
+    const a: MapArea = found.get(String(r.area)) ?? {
       area: String(r.area),
-      title: r.title == null ? null : String(r.title),
-      count: Number(r.count),
-      types: r.types as PageType[],
-      unreviewed: Number(r.unreviewed),
-      updatedAt: (r.updated_at as Date).toISOString(),
-    })),
+      title: null,
+      count: 0,
+      types: [],
+      byType: {},
+      unreviewed: 0,
+      updatedAt: at,
+    }
+    if (r.under) areaful.add(a.area)
+    a.count += n
+    a.types.push(type)
+    a.byType[type] = n
+    if (r.title != null) a.title = String(r.title)
+    if (at > a.updatedAt) a.updatedAt = at
+    found.set(a.area, a)
+  }
+  const every = [...found.values()]
+  const count = every.reduce((n, a) => n + a.count, 0)
+  const whole = { intro: s.mapIntro, count, changedToday, byType }
+  const byName = (x: MapArea, y: MapArea) => (x.area < y.area ? -1 : 1)
+  if (!o.show)
+    return {
+      ...whole,
+      areas: every.sort((x, y) =>
+        x.updatedAt === y.updatedAt ? byName(x, y) : x.updatedAt < y.updatedAt ? 1 : -1,
+      ),
+    }
+  const single = (a: MapArea) => !areaful.has(a.area)
+  const loose = { count: 0, byType: {} as MapAreas['byType'], updatedAt: null as string | null }
+  for (const a of every.filter(single)) {
+    const type = a.types[0] as PageType
+    loose.count += 1
+    loose.byType[type] = (loose.byType[type] ?? 0) + 1
+    if (!loose.updatedAt || a.updatedAt > loose.updatedAt) loose.updatedAt = a.updatedAt
+  }
+  const areas = every.filter((a) => !single(a)).sort((x, y) => y.count - x.count || byName(x, y))
+  const left = o.show === 'top' ? areas.slice(TOP_AREAS) : []
+  const byChange = (x: MapArea, y: MapArea) =>
+    x.updatedAt === y.updatedAt ? byName(x, y) : x.updatedAt < y.updatedAt ? 1 : -1
+  return {
+    ...whole,
+    areas: left.length ? areas.slice(0, TOP_AREAS) : areas,
+    areasLeft: { areas: left.length, pages: left.reduce((n, a) => n + a.count, 0) },
+    ...(left.length ? { recent: [...areas].sort(byChange).slice(0, 14) } : {}),
+    loose,
   }
 }
 
@@ -534,29 +557,126 @@ export type LogLine = {
   // Why: the curator's for a change by hand, the proposal's for an approval.
   reason: string | null
   pages: string[]
+  // The first of them that are still there, each with its title and its address now.
+  named: { address: string; title: string }[]
   // Written directly by a key with the permission (kind 'write', spec v0.6): the key, by its name then.
   keyName: string | null
   // A maintenance pass (spec v0.6 «Limpieza diaria»).
   maintenance: boolean
+  // The change it wrote, or the one it undid, for who may read the changes; and whether whoever asks can undo it now: it
+  // is this line's own, something of it is still applied, and its text before was not purged. For a key, no page it still
+  // applies to is one a person's correction points at, and no mark of a person goes: that undo is refused (undo.ts).
+  change: string | null
+  undoable: boolean
+  // It is the line of that change itself, and not that of its undo by hand, which has the same change.
+  own: boolean
+  // The Sleep whose change this is, or undoes in the web; for the curators.
+  sleep: string | null
 }
 
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
+
+// Of the undos among these changes, what the parts that are left of each would put back (asEachFound).
+async function inUndos(db: Db, brainId: string, ids: string[], applied: Row[]): Promise<void> {
+  const rows = await db.query(
+    `SELECT x.change_id, x.part, x.page_id, x.state, x.addresses_before, x.addresses_added, c.log_id, c.sleep_id
+       FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id JOIN wiki_log l ON l.id = c.log_id AND l.kind = 'undo'
+      WHERE x.change_id = ANY($1)`,
+    [ids],
+  )
+  if (rows.length === 0) return
+  const going = (r: Row) => r.state === 'applied'
+  await asEachFound(
+    db,
+    brainId,
+    [...new Set(rows.map((r) => r.change_id))].map((id) => {
+      const its = rows.filter((r) => r.change_id === id)
+      return {
+        change: its[0] as Row,
+        rows: its,
+        going: new Set(its.filter(going).map((r) => Number(r.part))),
+      }
+    }),
+  )
+  const found = new Map(rows.map((r) => [`${r.change_id} ${r.page_id}`, r.addresses_before]))
+  for (const r of applied)
+    if (found.has(`${r.change_id} ${r.page_id}`))
+      r.addresses_before = found.get(`${r.change_id} ${r.page_id}`)
+}
+
+// The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for
+// a person in the web.
+async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
+  const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
+  if (ids.length === 0 || personInWeb(ctx)) return new Set()
+  const rows = await ctx.db.query(
+    // The links into its page are read only where the change moved some: a page can have thousands.
+    `SELECT change_id, page_id, created, revision_before, addresses_before, superseded_by_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after
+         FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
+    [ids],
+  )
+  await inUndos(ctx.db, brainId, ids, rows)
+  // All the pages of a change, undone or not, read once for it and only when it moved links.
+  const moved = [...new Set(rows.filter((r) => r.links_in_after != null).map((r) => String(r.change_id)))]
+  const pagesOf = new Map<string, Set<string>>(moved.map((id) => [id, new Set()]))
+  if (moved.length > 0)
+    for (const r of await ctx.db.query(
+      'SELECT change_id, page_id FROM wiki_change_parts WHERE change_id = ANY($1)',
+      [moved],
+    ))
+      pagesOf.get(String(r.change_id))?.add(String(r.page_id))
+  const parts = rows.map((row) => ({
+    change: String(row.change_id),
+    pageId: String(row.page_id),
+    row,
+    changePages: pagesOf.get(String(row.change_id)) ?? new Set<string>(),
+  }))
+  const { correctedParts, outside } = await guardedInUndo(ctx, brainId, parts)
+  const byChange = new Map(ids.map((id) => [id, parts.filter((p) => p.change === id)]))
+  const marks = await marksInUndo(ctx, brainId, [...byChange.values()])
+  return new Set([
+    ...parts.filter((p) => correctedParts.has(p) || outside.get(p)?.length).map((p) => p.change),
+    ...[...marks.keys()].flatMap((undo) => undo[0]?.change ?? []),
+  ])
+}
+
+// How many pages a line of the log names by their title.
+const LOG_NAMED = 3
+
+// The pages at these addresses, whatever address each is found by, as they are now.
+async function titlesAt(db: Db, brainId: string, addresses: string[]) {
+  const rows = await db.query(
+    `SELECT a.address AS asked, p.address, p.title FROM page_addresses a JOIN pages p ON p.id = a.page_id
+      WHERE a.brain_id = $1 AND a.address = ANY($2)`,
+    [brainId, addresses],
+  )
+  return new Map(rows.map((r) => [String(r.asked), { address: String(r.address), title: String(r.title) }]))
+}
 
 // The log, newest first; by kind of change and by a page it touched, when asked.
 export async function wikiLog(
   ctx: Ctx,
   slug: string,
   o: { cursor?: string; limit?: number; kind?: string; page?: string } = {},
-): Promise<PageOf<LogLine>> {
+): Promise<PageOf<LogLine> & { sleeps: Record<string, SleepTold> }> {
   if (o.kind !== undefined && !(LOG_KINDS as readonly string[]).includes(o.kind))
     throw invalid(`"kind" is one of: ${LOG_KINDS.join(', ')}.`, 'Fix "kind".')
-  const { brain } = await inBrain(ctx, { slug })
+  const { brain, role } = await inBrain(ctx, { slug })
+  const may = await mayWithChanges(ctx, brain, role)
   const c = decode(o.cursor)
   const limit = o.limit ?? PAGE.default
   const only = `($2::text IS NULL OR l.kind = $2) AND ($3::text IS NULL OR $3 = ANY(l.pages))`
   const rows = await ctx.db.query(
-    `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why
+    `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why,
+            (SELECT c.sleep_id FROM wiki_changes c WHERE c.id = l.change_id) AS sleep_id,
+            (SELECT c.log_id = l.id FROM wiki_changes c WHERE c.id = l.change_id) AS own,
+            EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.state = 'applied'
+                      LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before
+                     WHERE c.id = l.change_id AND c.log_id = l.id
+                       AND (x.created OR (b.page_id IS NOT NULL AND b.purged_at IS NULL))) AS undoable
        FROM wiki_log l LEFT JOIN accounts a ON a.id = l.actor_id LEFT JOIN proposals pr ON pr.id = l.proposal_id
       WHERE l.brain_id = $1 AND ${only}
         AND ($4::timestamptz IS NULL OR (l.at, l.id) < ($4, $5))
@@ -569,6 +689,16 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const told =
+    role === 'curator'
+      ? await tellSleeps(ctx, brain, role, [
+          ...new Set(page.flatMap((r) => (r.sleep_id == null ? [] : [String(r.sleep_id)]))),
+        ])
+      : new Map<string, SleepTold>()
+  const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
+  // A few more than it names: some may be gone.
+  const firstOf = (r: Row) => ((r.pages as string[]) ?? []).slice(0, LOG_NAMED * 4)
+  const titles = await titlesAt(ctx.db, brain.id, [...new Set(page.flatMap(firstOf))])
   return {
     items: page.map((r) => ({
       id: String(r.id),
@@ -580,9 +710,18 @@ export async function wikiLog(
       summary: String(r.summary),
       reason: r.why == null || r.kind === 'purge' ? null : String(r.why),
       pages: (r.pages as string[]) ?? [],
+      named: firstOf(r)
+        .flatMap((a) => titles.get(a) ?? [])
+        .filter((x, i, all) => all.findIndex((y) => y.address === x.address) === i)
+        .slice(0, LOG_NAMED),
       keyName: r.key_name == null ? null : String(r.key_name),
       maintenance: Boolean(r.maintenance),
+      change: may.read && r.change_id != null ? String(r.change_id) : null,
+      undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
+      own: may.read && r.own === true,
+      sleep: told.has(String(r.sleep_id)) ? String(r.sleep_id) : null,
     })),
+    sleeps: Object.fromEntries(told),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
   }
@@ -600,12 +739,14 @@ export type WikiSettings = {
   approvalsSince: number
   // How long each type of entry lasts without use, in days (null: never), as in force (spec learning-memory B2).
   entryLifetimes: Lifetimes
-  // Agents' changes apply at once («auto») or wait for a curator («ask_first», v0.7.15) (spec learning-memory A4).
-  writeMode: WriteMode
+  // Sleep (spec rsc-brain-sleep): whether it is offered and said to be due, every how many hours at most, and how many
+  // entries that wait to be compiled make it due.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
+  // Always «auto», for the clients that read it: what an agent changes applies at once (spec rsc-brain-trust-valid-keys, D8).
+  writeMode: 'auto'
 }
-
-export const WRITE_MODES = ['auto', 'ask_first'] as const
-export type WriteMode = (typeof WRITE_MODES)[number]
 
 export const DEFAULT_GUIDE = `How to compile this brain's journal into its wiki.
 
@@ -632,37 +773,48 @@ export async function settingsOf(db: Db, brainId: string): Promise<WikiSettings>
     maintenanceEvery: r ? Number(r.maintenance_every) : 20,
     approvalsSince: r ? Number(r.approvals_since) : 0,
     entryLifetimes: lifetimesOf(r?.entry_lifetimes),
-    writeMode: r?.write_mode === 'ask_first' ? 'ask_first' : 'auto',
+    sleepEnabled: r ? Boolean(r.sleep_enabled) : true,
+    sleepHours: r ? Number(r.sleep_hours) : 24,
+    sleepEntries: r ? Number(r.sleep_entries) : 20,
+    writeMode: 'auto',
   }
 }
 
 export type PageListItem = {
   address: string
   title: string
+  summary: string
   type: PageType
   status: PageStatus
   tags: string[]
   in: number
   out: number
   updatedAt: string
-  // A change no person saw left it at this revision (usability T1, B1).
-  unreviewed: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent: boolean
+  unreviewed: false
+  reviewedByAgent: false
 }
 
 // A row of the list for an agent: what says which page it is.
-export type PageRow = Pick<PageListItem, 'address' | 'title' | 'type' | 'status' | 'tags'> & {
-  summary: string
+export type PageRow = Pick<PageListItem, 'address' | 'title' | 'type' | 'status' | 'tags' | 'summary'>
+// How the pages that match spread, each part counted as if it were not chosen itself: what else there is to choose.
+export type PageFacets = {
+  areas: { area: string; title: string | null; count: number }[]
+  // Areas that do not fit in the list.
+  areasLeft: number
+  // Those in no area.
+  loose: number
+  types: Partial<Record<PageType, number>>
+  statuses: Partial<Record<PageStatus, number>>
+  tags: { tag: string; count: number }[]
 }
 export type PageListQuery = {
   q?: string
-  // Only the pages a change no person saw left as they are.
-  // `true`: no person has seen the page as it is; 'nobody': nor has an agent reviewed it.
-  unreviewed?: boolean | 'nobody'
+  // Each word of `q`, in any order and in the summary too; without it, `q` as it is in the title or the address.
+  words?: boolean
+  facets?: boolean
   prefix?: string
-  // Only the pages at the level of `prefix` with no deeper part, as the graph gathers them.
-  loose?: boolean
+  // Only the pages at the level of `prefix` with no deeper part, as the graph gathers them; «all»: only those in no area.
+  loose?: boolean | 'all'
   type?: string
   status?: string
   tag?: string
@@ -682,7 +834,8 @@ const FOLDED = (x: string) =>
 // The columns the list sorts by ("-" before one: the other way), each with its tie broken by address.
 const SORTS = {
   address: 'p.address COLLATE "C"',
-  title: 'p.title COLLATE "C"',
+  // As a person reads them: «Ámbito» with the a.
+  title: 'lower(brain_unaccent(p.title)) COLLATE "C"',
   type: 'p.type',
   status: 'p.status',
   in: 'in_n',
@@ -711,23 +864,23 @@ export async function listPages(
   ctx: Ctx,
   slug: string,
   o: PageListQuery = {},
-): Promise<PageOf<PageListItem>> {
-  const { rows, total, nextAfter } = await pageRows(ctx, slug, o, true)
+): Promise<PageOf<PageListItem> & { facets?: PageFacets }> {
+  const { rows, total, nextAfter, facets } = await pageRows(ctx, slug, o, true)
   const items = rows.map(
     (r): PageListItem => ({
       address: String(r.address),
       title: String(r.title),
+      summary: String(r.summary),
       type: r.type as PageType,
       status: r.status as PageStatus,
       tags: (r.tags as string[]) ?? [],
       in: Number(r.in_n),
       out: Number(r.out_n),
       updatedAt: (r.updated_at as Date).toISOString(),
-      unreviewed: r.unreviewed === true,
-      reviewedByAgent: r.by_agent === true,
+      ...SEEN,
     }),
   )
-  return { items, total, next: nextAfter(items.length) }
+  return { items, total, next: nextAfter(items.length), ...(facets ? { facets } : {}) }
 }
 
 // The same list in short rows, for an agent that lists or counts (spec rsc-brain-search-at-scale, CA9). Rows that would
@@ -752,6 +905,226 @@ export async function listShort(ctx: Ctx, slug: string, o: PageListQuery = {}): 
   return { items, total, next: nextAfter(items.length) }
 }
 
+const MOST_WORDS = 8
+const wordsOf = (o: PageListQuery): string[] => {
+  // Words are trimmed, as the graph trims them; only spaces is no filter.
+  const q = o.q?.trim()
+  if (!q) return []
+  return o.words ? [...new Set(q.split(/\s+/))].slice(0, MOST_WORDS) : [q]
+}
+
+// What the filters ask of a page `p`, in three parts: where it is, which kind it is, and the rest.
+function asked(o: PageListQuery, p: (v: unknown) => string) {
+  const rest: string[] = []
+  for (const word of wordsOf(o)) {
+    const w = FOLDED(`${p(word)}::text`)
+    rest.push(
+      `(strpos(p.address, ${w}) > 0 OR strpos(${FOLDED(o.words ? "p.title || ' ' || p.summary" : 'p.title')}, ${w}) > 0)`,
+    )
+  }
+  if (o.tag !== undefined) rest.push(`${p(o.tag)} = ANY(p.tags)`)
+  if (o.linkKind !== undefined) {
+    // A semi-join on the set of pages with such a link (a hash, not a scan of the links for every page).
+    const k = p(o.linkKind)
+    rest.push(
+      `p.id IN (SELECT from_page FROM l WHERE kind = ${k} UNION SELECT to_id FROM l WHERE kind = ${k})`,
+    )
+  }
+  const place: string[] = []
+  if (o.prefix !== undefined)
+    place.push(`(p.address = ${p(o.prefix)} OR p.address LIKE ${p(`${likeText(o.prefix)}/%`)})`)
+  if (o.loose === 'all') place.push(`NOT ${IN_AREA('p.address')}`)
+  else if (o.loose) {
+    // The page at the prefix itself, or one part below it with no page that is not retired under it; every
+    // address with a page under it (each part of each address but the last) is worked out once, hashed.
+    const deeper = o.prefix === undefined ? '%/%' : `${likeText(o.prefix)}/%/%`
+    const self = o.prefix === undefined ? 'false' : `p.address = ${p(o.prefix)}`
+    place.push(
+      `(${self} OR (p.address NOT LIKE ${p(deeper)} AND p.address NOT IN (
+         SELECT array_to_string((string_to_array(c.address, '/'))[1:k], '/')
+           FROM pages c, generate_series(1, cardinality(string_to_array(c.address, '/')) - 1) k
+          WHERE c.brain_id = $1 AND c.status <> 'retired')))`,
+    )
+  }
+  const kind: string[] = []
+  if (o.type !== undefined) kind.push(`p.type = ${p(o.type)}`)
+  if (o.status !== undefined) kind.push(`p.status = ANY(${p(o.status.split(','))}::text[])`)
+  return { rest, place, kind }
+}
+
+// The numbers of the values a query is given, each used at least once.
+function numbered(first: unknown): { params: unknown[]; p: (v: unknown) => string } {
+  const params = [first]
+  return {
+    params,
+    p: (v) => {
+      params.push(v)
+      return `$${params.length}`
+    },
+  }
+}
+
+const FACET_AREAS = 100
+const FACET_TAGS = 40
+
+// The matches are looked for once, for the total and all the facets.
+async function facetsOf(
+  db: Db,
+  brainId: string,
+  o: PageListQuery,
+  between: string,
+): Promise<{ facets: PageFacets; total: number }> {
+  const { type, status, tag, ...rest } = o
+  const { params, p } = numbered(brainId)
+  const ask = asked(rest, p)
+  const tagged = tag === undefined ? 'true' : `${p(tag)} = ANY(p.tags)`
+  const typed = type === undefined ? 'true' : `m.type = ${p(type)}`
+  const stated = status === undefined ? 'true' : `m.status = ANY(${p(status.split(','))}::text[])`
+  const rows = await db.query(
+    `${o.linkKind === undefined ? 'WITH' : `${between},`} m AS MATERIALIZED (
+       SELECT CASE WHEN ${IN_AREA('p.address')} THEN split_part(p.address, '/', 1) END AS area, p.type, p.status, p.tags, ${tagged} AS tagged,
+              ${ask.place.length ? ask.place.join(' AND ') : 'true'} AS here
+         FROM pages p WHERE ${['p.brain_id = $1', ...ask.rest].join(' AND ')})
+     SELECT NULL AS tag, m.area, m.type, m.status, m.here, ${typed} AS typed, ${stated} AS stated, count(*)::int AS n
+       FROM m WHERE m.tagged GROUP BY 2, 3, 4, 5, 6, 7
+     UNION ALL
+     (SELECT x.tag, NULL, NULL, NULL, NULL, NULL, NULL, count(*)::int FROM m, unnest(m.tags) AS x(tag)
+       WHERE m.here AND ${typed} AND ${stated} GROUP BY 1 ORDER BY 8 DESC, 1 LIMIT ${FACET_TAGS})`,
+    params,
+  )
+  const of = {
+    area: new Map<string, number>(),
+    type: new Map<string, number>(),
+    status: new Map<string, number>(),
+  }
+  const add = (m: Map<string, number>, k: unknown, n: number) => m.set(String(k), (m.get(String(k)) ?? 0) + n)
+  let total = 0
+  let loose = 0
+  for (const r of rows) {
+    if (r.tag !== null) continue
+    const n = Number(r.n)
+    if (r.typed && r.stated) {
+      if (r.area === null) loose += n
+      else add(of.area, r.area, n)
+    }
+    if (r.here && r.stated) add(of.type, r.type, n)
+    if (r.here && r.typed) add(of.status, r.status, n)
+    if (r.here && r.typed && r.stated) total += n
+  }
+  const every = [...of.area].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+  // The one that is open is always there.
+  const open = o.prefix?.split('/')[0]
+  const areas = every.filter(([a], i) => i < FACET_AREAS || a === open)
+  const titles = new Map(
+    (
+      await db.query('SELECT address, title FROM pages WHERE brain_id = $1 AND address = ANY($2)', [
+        brainId,
+        areas.map(([a]) => a),
+      ])
+    ).map((r) => [String(r.address), String(r.title)]),
+  )
+  const facets: PageFacets = {
+    areas: areas.map(([area, count]) => ({ area, title: titles.get(area) ?? null, count })),
+    areasLeft: every.length - areas.length,
+    loose,
+    types: Object.fromEntries(of.type),
+    statuses: Object.fromEntries(of.status),
+    tags: rows.filter((r) => r.tag !== null).map((r) => ({ tag: String(r.tag), count: Number(r.n) })),
+  }
+  return { facets, total }
+}
+
+// How well a title answers the words looked for: it is them, it starts with them, a word of it does, it has them.
+function matchOf(o: PageListQuery, p: (v: unknown) => string): string {
+  const q = o.q?.trim().replace(/\s+/g, ' ')
+  if (!q) return '0'
+  const t = FOLDED('p.title')
+  const w = FOLDED(`${p(q)}::text`)
+  return `CASE WHEN ${t} = ${w} THEN 0
+               WHEN starts_with(${t}, ${w}) THEN CASE WHEN substr(${t}, length(${w}) + 1, 1) ~ '[[:alnum:]]' THEN 2 ELSE 1 END
+               WHEN strpos(' ' || ${t}, ' ' || ${w}) > 0 THEN 3
+               WHEN strpos(${t}, ${w}) > 0 THEN 4 ELSE 5 END`
+}
+
+type Linked = { id: string; out_n: number; in_n: number }
+
+// How many pages link to each of these and how many each links to, as the graph draws them. `hubs`: the ones most linked to,
+// tens of thousands of links each; there the retired ones are looked for once, and not one by one.
+async function linksAt(
+  db: Db,
+  brainId: string,
+  rows: readonly Row[],
+  hubs = false,
+): Promise<Map<string, Linked>> {
+  const inForce = hubs
+    ? `WHERE l.from_page NOT IN (SELECT id FROM pages WHERE brain_id = $1 AND status = 'retired') AND`
+    : `JOIN pages f ON f.id = l.from_page AND f.status <> 'retired' WHERE`
+  const found = await db.query<Linked>(
+    `WITH x AS (SELECT unnest($2::text[]) AS id)
+     SELECT x.id,
+            (SELECT count(DISTINCT t.id)::int
+               FROM page_links l
+               LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
+               JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
+              WHERE l.from_page = p.id AND l.brain_id = $1 AND t.id <> p.id) AS out_n,
+            (SELECT count(*)::int
+               FROM (SELECT l.from_page FROM page_links l WHERE l.to_page = p.id AND l.brain_id = $1
+                     UNION
+                     SELECT l.from_page FROM page_addresses a
+                       JOIN page_links l ON l.brain_id = a.brain_id AND l.to_address = a.address AND l.to_page IS NULL
+                      WHERE a.page_id = p.id AND a.brain_id = $1) l
+               ${inForce} l.from_page <> p.id) AS in_n
+       FROM x JOIN pages p ON p.id = x.id AND p.status <> 'retired'`,
+    [brainId, rows.map((r) => r.id)],
+  )
+  return new Map(found.map((x) => [x.id, x]))
+}
+
+function countInto(rows: Row[], of: Map<string, Linked>): void {
+  for (const r of rows) {
+    r.out_n = of.get(String(r.id))?.out_n ?? 0
+    r.in_n = of.get(String(r.id))?.in_n ?? 0
+  }
+}
+
+const MOST_COUNTED = 3000
+
+// The first `want` pages in the order of how many link to them, without telling every pair of the brain apart (over a
+// second in a wiki of 77 000 pages): the links written to each page are at least the pages that link to it, so only those
+// with the most written are counted, and more of them when they do not settle it (many pages with as few). Null when not even
+// those do: then all are.
+async function mostLinked(
+  db: Db,
+  params: unknown[],
+  filtered: string,
+  want: number,
+  some = want + 6,
+): Promise<Row[] | null> {
+  const rows = await db.query(
+    `WITH n AS MATERIALIZED (
+       SELECT x.id, sum(x.n)::int AS n FROM (
+         SELECT to_page AS id, count(*) AS n FROM page_links WHERE brain_id = $1 AND to_page IS NOT NULL GROUP BY 1
+         UNION ALL
+         SELECT a.page_id, m.n FROM page_addresses a
+           JOIN (SELECT to_address, count(*) AS n FROM page_links
+                  WHERE brain_id = $1 AND to_address IS NOT NULL GROUP BY 1) m ON m.to_address = a.address
+          WHERE a.brain_id = $1) x GROUP BY 1)
+     SELECT p.id, p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary, coalesce(n.n, 0) AS written
+       FROM pages p LEFT JOIN n ON n.id = p.id WHERE ${filtered}
+      ORDER BY written DESC, p.address COLLATE "C" LIMIT ${some + 1}`,
+    params,
+  )
+  const left = rows.length > some ? Number(rows.pop()?.written) : -1
+  countInto(rows, await linksAt(db, String(params[0]), rows, true))
+  rows.sort((x, y) => Number(y.in_n) - Number(x.in_n) || (String(x.address) < String(y.address) ? -1 : 1))
+  // Those left out have at most as many as the first of them was written. As many of them as the ones given is no doubt when
+  // these come before by their address, which they do when they have all that was written to them: most of all, none.
+  const settled = (r: Row) => Number(r.in_n) > left || (Number(r.in_n) === left && Number(r.written) === left)
+  if (left < 0 || (rows.length >= want && rows.slice(0, want).every(settled))) return rows.slice(0, want)
+  const more = some < want + 60 ? want + 60 : MOST_COUNTED
+  return some < MOST_COUNTED ? mostLinked(db, params, filtered, want, more) : null
+}
+
 // The rows of a part of the list, how many there are in all, and the cursor after the first `n` of them. `links`: with
 // how many pages link in and out, or only to filter or sort by it.
 async function pageRows(
@@ -759,56 +1132,28 @@ async function pageRows(
   slug: string,
   o: PageListQuery,
   links: boolean,
-): Promise<{ rows: Row[]; total: number; nextAfter: (n: number) => string | null }> {
+): Promise<{ rows: Row[]; total: number; nextAfter: (n: number) => string | null; facets?: PageFacets }> {
   checkFilters(o)
   const desc = o.sort?.startsWith('-') ?? false
-  const column = (o.sort === undefined ? 'address' : o.sort.replace(/^-/, '')) as keyof typeof SORTS
+  // With no words there is no match to be the best: the order of always.
+  const best = o.sort === 'best' && wordsOf(o).length > 0
+  const column = (
+    o.sort === undefined || (o.sort === 'best' && !best)
+      ? 'address'
+      : best
+        ? 'title'
+        : o.sort.replace(/^-/, '')
+  ) as keyof typeof SORTS
   if (!(PAGE_SORTS as string[]).includes(column))
     throw invalid(
-      `"sort" is one of: ${PAGE_SORTS.join(', ')}, with "-" before it for the other way.`,
+      `"sort" is one of: ${PAGE_SORTS.join(', ')}, with "-" before it for the other way, or best.`,
       'Fix "sort".',
     )
   const { brain } = await inBrain(ctx, { slug })
   const limit = o.limit ?? PAGE.default
-  const params: unknown[] = [brain.id]
-  const p = (v: unknown) => {
-    params.push(v)
-    return `$${params.length}`
-  }
-  const where = ['p.brain_id = $1']
-  // Words are trimmed, as the graph trims them; only spaces is no filter.
-  const words = o.q?.trim()
-  if (words) {
-    const w = FOLDED(`${p(words)}::text`)
-    where.push(`(strpos(p.address, ${w}) > 0 OR strpos(${FOLDED('p.title')}, ${w}) > 0)`)
-  }
-  if (o.prefix !== undefined)
-    where.push(`(p.address = ${p(o.prefix)} OR p.address LIKE ${p(`${likeText(o.prefix)}/%`)})`)
-  if (o.loose) {
-    // The page at the prefix itself, or one part below it with no page that is not retired under it; every
-    // address with a page under it (each part of each address but the last) is worked out once, hashed.
-    const deeper = o.prefix === undefined ? '%/%' : `${likeText(o.prefix)}/%/%`
-    const self = o.prefix === undefined ? 'false' : `p.address = ${p(o.prefix)}`
-    where.push(
-      `(${self} OR (p.address NOT LIKE ${p(deeper)} AND p.address NOT IN (
-         SELECT array_to_string((string_to_array(c.address, '/'))[1:k], '/')
-           FROM pages c, generate_series(1, cardinality(string_to_array(c.address, '/')) - 1) k
-          WHERE c.brain_id = $1 AND c.status <> 'retired')))`,
-    )
-  }
-  if (o.type !== undefined) where.push(`p.type = ${p(o.type)}`)
-  if (o.status !== undefined) where.push(`p.status = ANY(${p(o.status.split(','))}::text[])`)
-  if (o.tag !== undefined) where.push(`${p(o.tag)} = ANY(p.tags)`)
-  if (o.unreviewed) where.push('p.revision > p.reviewed_revision')
-  if (o.unreviewed === 'nobody') where.push(`NOT ${reviewedByAgentSql('p')}`)
-  if (o.linkKind !== undefined) {
-    // A semi-join on the set of pages with such a link (a hash, not a scan of the links for every page).
-    const k = p(o.linkKind)
-    where.push(
-      `p.id IN (SELECT from_page FROM l WHERE kind = ${k} UNION SELECT to_id FROM l WHERE kind = ${k})`,
-    )
-  }
-  const filtered = where.join(' AND ')
+  const { params, p } = numbered(brain.id)
+  const parts = asked(o, p)
+  const filtered = ['p.brain_id = $1', ...parts.rest, ...parts.place, ...parts.kind].join(' AND ')
   // Every link of the brain between two pages that exist and are not retired (a mention through any address
   // the page it leads to ever had), once per kind: what the graph draws.
   const between = `WITH l AS MATERIALIZED (
@@ -818,43 +1163,65 @@ async function pageRows(
         LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
         JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
        WHERE l.brain_id = $1 AND t.id <> l.from_page)`
-  const linked = links || o.linkKind !== undefined || column === 'in' || column === 'out'
-  const total = await ctx.db.one<{ n: number }>(
-    `${o.linkKind === undefined ? '' : between} SELECT count(*)::int AS n FROM pages p WHERE ${filtered}`,
-    [...params],
-  )
+  // Every link of the brain is read only when it says which pages are given, or in which order. To show how many each one
+  // has, those of the pages given are enough: in a wiki of 77 000 pages, a hundredth of the time.
+  const linked = o.linkKind !== undefined || column === 'in' || column === 'out'
   const c = o.cursor === undefined ? null : cursorFrom(o.cursor)
   if (c && column === 'address' && !desc && !('after' in c))
     throw invalid('"cursor" is not one this list gave.', 'Use "next" unchanged.')
   if (c && (column !== 'address' || desc) && !('offset' in c))
     throw invalid('"cursor" is not one this list gave.', 'Use "next" unchanged.')
+  const every = [...params]
+  const countOf = async () => {
+    const n = await ctx.db.one<{ n: number }>(
+      `${o.linkKind === undefined ? '' : between} SELECT count(*)::int AS n FROM pages p WHERE ${filtered}`,
+      every,
+    )
+    return { total: n?.n ?? 0 }
+  }
+  // How many match, first, and then the rows: a request holds one connection and not two.
+  const counted: { total: number; facets?: PageFacets } =
+    o.facets && links ? await facetsOf(ctx.db, brain.id, o, between) : await countOf()
   const keyset = c && 'after' in c ? ` AND p.address COLLATE "C" > ${p(c.after)}` : ''
   const offset = c && 'offset' in c ? c.offset : 0
+  // Past the last one there is nothing, whatever the order: no link is counted to find it out.
+  if (offset > 0 && offset >= counted.total) return { rows: [], nextAfter: () => null, ...counted }
   const dir = desc ? 'DESC' : 'ASC'
   const order =
-    column === 'address' ? `p.address COLLATE "C" ${dir}` : `${SORTS[column]} ${dir}, p.address COLLATE "C"`
-  const rows = await ctx.db.query(
-    `${
-      linked
-        ? `${between},
+    column === 'address'
+      ? `p.address COLLATE "C" ${dir}`
+      : `${best ? `${matchOf(o, p)}, length(p.title), ` : ''}${SORTS[column]} ${dir}, p.address COLLATE "C"`
+  const few =
+    column === 'in' && desc && o.linkKind === undefined && offset + limit < MOST_COUNTED
+      ? await mostLinked(ctx.db, params, filtered, offset + limit + 1)
+      : null
+  const rows =
+    few?.slice(offset) ??
+    (await ctx.db.query(
+      `${
+        linked
+          ? `${between},
      o AS (SELECT from_page AS id, count(DISTINCT to_id)::int AS n FROM l GROUP BY from_page),
      i AS (SELECT to_id AS id, count(DISTINCT from_page)::int AS n FROM l GROUP BY to_id)`
-        : 'WITH o AS (SELECT NULL::text AS id, 0 AS n WHERE false), i AS (SELECT * FROM o)'
-    }
-     SELECT p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
-            coalesce(p.revision > p.reviewed_revision, false) AS unreviewed,
-            ${reviewedByAgentSql('p')} AS by_agent,
+          : 'WITH o AS (SELECT NULL::text AS id, 0 AS n WHERE false), i AS (SELECT * FROM o)'
+      }
+     SELECT p.id, p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
             coalesce(o.n, 0) AS out_n, coalesce(i.n, 0) AS in_n
        FROM pages p LEFT JOIN o ON o.id = p.id LEFT JOIN i ON i.id = p.id
       WHERE ${filtered}${keyset}
       ORDER BY ${order} LIMIT ${p(limit + 1)} OFFSET ${p(offset)}`,
-    params,
-  )
+      params,
+    ))
+  if (links && !linked && rows.length > 0) countInto(rows, await linksAt(ctx.db, brain.id, rows))
   // `n` rows given, and where the next part starts when there are more.
   const nextAfter = (n: number) => {
     const last = rows[n - 1]
     if (rows.length <= n || !last) return null
     return column === 'address' && !desc ? cursorOf(String(last.address)) : cursorOf(`#${offset + n}`)
   }
-  return { rows: rows.slice(0, limit), total: total?.n ?? 0, nextAfter }
+  return {
+    rows: rows.slice(0, limit),
+    nextAfter,
+    ...counted,
+  }
 }

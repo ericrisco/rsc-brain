@@ -14,16 +14,15 @@ import {
   factorsSql,
   type Hit,
   inOrder,
+  keptOnce,
   neighboursOf,
   ranked,
   shortened,
   withoutSecrets,
 } from './search.ts'
 import { searchWords } from './search-words.ts'
-import { pageOrigin, type Served, track, type Via } from './trail.ts'
+import { originOf, type Served, track, type Via } from './trail.ts'
 import { entryFactors, type Factors, short } from './value.ts'
-import { isReviewedByAgent } from './wiki/agent-reviews.ts'
-import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
 
 // How much of a page's title its line of the map has.
@@ -42,8 +41,8 @@ const MISSES = 20
 
 // The answer has the text and, item by item, what is in it: with many short ones the second takes more than the first, and
 // an answer over the limit comes without either. Counted as an agent's tool gives it, a text inside a text, with room for
-// the rest of the answer.
-const REPLY = MAX_REPLY_CHARS - 16_000
+// the closing note and the counts.
+const REPLY = MAX_REPLY_CHARS - 8_000
 const inReply = (x: unknown) => JSON.stringify(JSON.stringify(x)).length
 
 export const CONTEXT = { default: 32_000, min: 4_000, max: 128_000 }
@@ -61,10 +60,6 @@ export type ContextItem = {
   type: string
   title: string
   address?: string
-  // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
-  unreviewed?: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
   // Why it is there (spec learning-memory R5): by rule («priority»: a correction, the last summary, something pinned), and
   // then with nothing to weigh; or by what it is worth, and then what that is made of.
   why: Via
@@ -105,9 +100,7 @@ function block(r: Row, brainSlug: string): Item {
 
 function pageBlock(r: Row, brainSlug: string, via?: string): Item {
   const how = via ? ` via="${attr(via)}"` : ''
-  const unreviewed = r.reviewed_revision != null && Number(r.revision) > Number(r.reviewed_revision)
-  const byAgent = isReviewedByAgent(r)
-  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${byAgent ? ' reviewed=agent' : unreviewed ? ' reviewed=no' : ''}${how}>>>`
+  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${how}>>>`
   const summary = String(r.summary) ? `\n${neutralize(String(r.summary))}` : ''
   const body = `${neutralize(String(r.title))}${summary}\n\n${neutralize(String(r.body))}`
   return {
@@ -119,8 +112,6 @@ function pageBlock(r: Row, brainSlug: string, via?: string): Item {
       type: String(r.type),
       title: String(r.title),
       address: String(r.address),
-      ...(unreviewed ? { unreviewed: true } : {}),
-      ...(byAgent ? { reviewedByAgent: true } : {}),
     },
   }
 }
@@ -140,8 +131,6 @@ export type StartContext = {
   adjusted: boolean
   /** The task was longer than what is used of it. */
   taskCut?: true
-  /** When the wiki is due a cleanup (spec v0.6 «Limpieza diaria»): the suggestion and the health report. */
-  cleanup?: Cleanup
 }
 
 export async function startContext(
@@ -149,7 +138,7 @@ export async function startContext(
   slug: string,
   o: { task?: string; agent?: string; max?: number; ref?: string; session?: string },
 ): Promise<StartContext> {
-  const { brain, role } = await inBrain(ctx, { slug })
+  const { brain } = await inBrain(ctx, { slug })
   const asked = o.max ?? CONTEXT.default
   const max = Math.min(CONTEXT.max, Math.max(CONTEXT.min, asked))
   // The secrets go before the cut: half of one is not seen as one.
@@ -165,10 +154,13 @@ export async function startContext(
   const p = [brain.id, now]
   // Active, not superseded, not lapsed (spec learning-memory B2); $1 is the brain, $2 the time of the request. The
   // limit of each type goes into the SQL as a date, so the queries keep their parameters.
+  const lifetimes = await lifetimesByBrain(ctx.db, [brain.id])
+  const byUse = keptOnce(now)
   const VIGENT = `e.state = 'active' AND e.superseded_by IS NULL AND ${notLapsedIn(
     'e',
     now,
-    await lifetimesByBrain(ctx.db, [brain.id]),
+    lifetimes,
+    await byUse(ctx.db, lifetimes),
     (v) => (v === now ? '$2' : sqlLiteral(v)),
     'ARRAY[$1]',
   )}`
@@ -189,6 +181,7 @@ export async function startContext(
         want: many,
         wantPages: manyPages,
         gate: GATE.relevance,
+        kept: byUse,
       })
     : { candidates: [], enough: 0 }
   const inside = about.candidates.sort(inOrder).filter((c) => (c.factors?.relevance ?? 0) >= about.enough)
@@ -297,7 +290,7 @@ export async function startContext(
       ? []
       : kind === 'page'
         ? ctx.db.query(
-            `SELECT p.id, p.address, p.type, p.title, p.status, p.updated_at, p.revision, p.reviewed_revision, p.agent_reviewed_revision, ${what}
+            `SELECT p.id, p.address, p.type, p.title, p.status, p.updated_at, ${what}
                FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) AND p.status IN ('current', 'stale')`,
             [brain.id, ids],
           )
@@ -392,11 +385,6 @@ export async function startContext(
   const purpose = brain.purpose
     ? `\n\n## Purpose of the brain "${brain.slug}"\n<<<purpose brain=${brain.slug}>>>\n${neutralize(brain.purpose)}\n<<<end>>>`
     : ''
-  // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
-  const cleanup = await cleanupDue(ctx, brain, role)
-  const cleaning = cleanup
-    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup" (or brain_health).`
-    : ''
   const cutNote = taskCut
     ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
     : ''
@@ -407,13 +395,13 @@ export async function startContext(
     const open = `\n\n## How to use this brain (from its curators)\n<<<note brain=${brain.slug} by="curators">>>\n`
     const close = '\n<<<end>>>'
     // At the smallest sizes a long note is cut, so the rest still has room.
-    const others = HEADER.length + purpose.length + cleaning.length + cutNote.length
+    const others = HEADER.length + purpose.length + cutNote.length
     const room = max - reserve - others - open.length - close.length
     usage = open + (note.length > room ? `${note.slice(0, Math.max(0, room - 1))}…` : note) + close
   }
   type Piece = { text: string; section: string; ids: string[]; count: number; item?: ContextItem }
   const pieces: Piece[] = []
-  const head = HEADER + purpose + usage + cleaning + cutNote
+  const head = HEADER + purpose + usage + cutNote
   let used = head.length
   let reply = inReply(head)
   const seen = new Set<string>()
@@ -424,6 +412,12 @@ export async function startContext(
   // It goes in by whole lines, so one more is kept: with less it could end just below its part.
   const longest = mapLines.reduce((n, l) => Math.max(n, l.length + 1), 0)
   const kept = Math.min(Math.floor(max * MAP_PART) + longest, mapTakes)
+  let keptReply = 0
+  for (let i = 0, room = kept; i < mapLines.length && room > 0; i++) {
+    const line = mapLines[i] as string
+    room -= line.length + 1
+    keptReply += inReply(line)
+  }
   for (const s of sections) {
     const until = s.name === 'pinned' ? used + max * PINNED_PART : max
     let title = `\n\n## ${s.title ?? `${s.name[0]?.toUpperCase()}${s.name.slice(1)}`}`
@@ -437,6 +431,8 @@ export async function startContext(
         let body = ''
         for (const line of it.lines) {
           if (used + open.length + body.length + line.length + 1 + close.length + reserve > max) break
+          if (reply + inReply(line) > REPLY) break
+          reply += inReply(line)
           body += `${line}\n`
           n++
         }
@@ -456,8 +452,7 @@ export async function startContext(
       const text = `${title}\n${it.block}`
       const item = it.about ? { section: s.name, ...it.about, ...s.why(it.id) } : undefined
       const more = it.size === undefined ? inReply(text) + inReply(item ?? '') : 0
-      // What is left of the room is taken in the end, by the others or by the map.
-      if (it.size !== undefined || text.length > left || reply + more + max - used - text.length > REPLY) {
+      if (it.size !== undefined || text.length > left || reply + more + keptReply > REPLY) {
         if (!missed.has(it.id)) missed.set(it.id, s.name)
         continue
       }
@@ -524,7 +519,7 @@ export async function startContext(
         id: a.id,
         type: a.type,
         via: a.why,
-        origin: a.kind === 'page' ? pageOrigin(a.unreviewed) : 'entry',
+        origin: originOf(a.kind),
         shown,
       },
     ]
@@ -557,6 +552,5 @@ export async function startContext(
     max,
     adjusted: max !== asked,
     ...(taskCut ? { taskCut: true as const } : {}),
-    ...(cleanup ? { cleanup } : {}),
   }
 }

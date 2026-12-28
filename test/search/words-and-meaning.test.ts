@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import { limitSearchFeatures, searchFeatures } from '../../src/db/extensions.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import { type FakeProvider, fakeProvider } from '../helpers/meaning.ts'
-import { skipPg, TEST_SEARCH } from '../helpers/pg.ts'
+import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Hit = {
@@ -101,8 +101,8 @@ describe('found by words and by meaning (v0.6, learning-memory D5)', { skip: ski
     )
     const nan = [Number.NaN, ...new Array(31).fill(0)]
     await w.db.query(
-      `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
-       VALUES ('page', $1, $2, 'test', 'fake-1', 'not this text', $3::real[], now())`,
+      `INSERT INTO meaning_vectors (kind, target_id, piece, pieces, brain_id, provider, model, text_hash, vec, updated_at)
+       VALUES ('page', $1, 1, 2, $2, 'test', 'fake-1', 'not this text', $3::real[], now())`,
       [p?.id, p?.brain_id, nan],
     )
     try {
@@ -123,7 +123,7 @@ describe('found by words and by meaning (v0.6, learning-memory D5)', { skip: ski
     try {
       assert.deepEqual(await order(), withAll)
     } finally {
-      limitSearchFeatures(w.db, TEST_SEARCH === 'bm25' ? { vector: false } : {})
+      limitSearchFeatures(w.db, {})
     }
   })
 

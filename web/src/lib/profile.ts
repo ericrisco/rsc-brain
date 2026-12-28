@@ -3,6 +3,7 @@
 // the key of the second factor in groups people can type.
 import { localizeMessage, T } from '../text.ts'
 import { ago, clientLabel } from './brains.ts'
+import { hasHidden } from './invisible.ts'
 
 export function brainsLabel(t: { allBrains: boolean; brains: string[] | null }): string {
   if (t.allBrains) return localizeMessage('All your brains, and the ones you join later')
@@ -108,6 +109,37 @@ type BrainNotice = { slug: string; name: string; role: string; notifyProposals: 
 // Only a curator gets the notices of new proposals (B4), so only a curator can choose them.
 export function notifyRows(brains: readonly BrainNotice[]) {
   return brains.map((b) => ({ slug: b.slug, name: b.name, on: b.notifyProposals, can: b.role === 'curator' }))
+}
+
+// The four tabs of the profile, each at its own address. The tokens had one before the tabs, and links in mails and in the
+// answers of the server go to it: it is in the tab of the agents.
+export const PROFILE_TABS = [
+  { id: 'account', href: '/profile' },
+  { id: 'security', href: '/profile/security' },
+  { id: 'agents', href: '/profile/agents' },
+  { id: 'notices', href: '/profile/notices' },
+] as const
+export type ProfileTab = (typeof PROFILE_TABS)[number]['id']
+export function profileTab(path: string): ProfileTab {
+  if (path === '/profile/tokens') return 'agents'
+  return PROFILE_TABS.find((t) => t.href === path)?.id ?? 'account'
+}
+
+export function nameProblem(text: string): string | null {
+  const n = text.trim()
+  if (!n || n.length > 80) return T.profile.nameNeed
+  // As the server takes it: with characters nobody sees, or nothing but them, it would read as another.
+  return hasHidden(n) || /[\p{Cc}\p{Cs}]/u.test(n) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(n)
+    ? T.profile.nameHidden
+    : null
+}
+
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+// Another email to sign in with, before it is sent; whether somebody has it already, only the server knows.
+export function emailProblem(text: string, now: string | null): string | null {
+  const e = text.trim().toLowerCase()
+  if (!EMAIL.test(e) || hasHidden(e)) return T.profile.emailNeed
+  return e === now ? T.profile.emailSame : null
 }
 
 export function groupKey(secret: string): string {

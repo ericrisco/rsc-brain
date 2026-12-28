@@ -13,6 +13,7 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { type FetchPolicy, FetchRefused, fetchJson } from '../oauth/fetch.ts'
 import { redact } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { type Ctx, ok } from './context.ts'
 import { adminOnly, inWeb } from './guards.ts'
@@ -705,18 +706,20 @@ export async function revokeApp(ctx: Ctx, id: string) {
   inWeb(ctx, 'Revoking a connected app')
   const admin = ctx.who.isAdmin && ctx.who.kind === 'person'
   const g = await ctx.db.one<Row>(
-    'SELECT account_id FROM oauth_grants WHERE id = $1 AND revoked_at IS NULL',
+    `SELECT g.account_id, a.name FROM oauth_grants g JOIN accounts a ON a.id = g.account_id
+      WHERE g.id = $1 AND g.revoked_at IS NULL`,
     [id],
   )
   if (!g || !(admin || g.account_id === ctx.who.accountId)) throw notFound('connected app')
   await ctx.db.tx(async (db) => {
+    if (g.account_id !== ctx.who.accountId) await asAdmin(db, ctx.who)
     await endGrant(db, id, ctx.clock())
     await ok(
       { ...ctx, db },
       'connection.revoke',
       null,
       id,
-      g.account_id === ctx.who.accountId ? 'by its person' : 'by the administration',
+      `of ${g.name} (${g.account_id}), by ${g.account_id === ctx.who.accountId ? 'its person' : 'the administration'}`,
     )
   })
 }

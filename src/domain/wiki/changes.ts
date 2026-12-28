@@ -1,23 +1,16 @@
-// «Review later» (spec learning-memory A1, A2; plan §2.4): every change to the wiki that a person in the web did not make
+// The changes of a wiki (spec learning-memory A1, A2; plan §2.4): every one that a curator in the web did not make by hand
 // — a proposal applied at once, a key's direct write, a key's decision on parts that waited — is recorded as one change
-// with its parts, one per page it touched, and what each page was before (the snapshot of the one writer of pages).
-// Its pages stay «unreviewed» while their revision is past the last one a person saw (pages.reviewed_revision).
-import { createHash } from 'node:crypto'
+// with its parts, one per page it touched, and what each page was before (the snapshot of the one writer of pages), so it
+// can be undone from the log. It is accepted on arrival (spec rsc-brain-trust-valid-keys): it waits for nobody.
+import { can, type Role } from '../../auth/can.ts'
+import { actorOf } from '../../auth/principal.ts'
 import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import {
-  allow,
-  type Brain,
-  brainWith,
-  type Ctx,
-  inBrain,
-  personInWeb,
-  reviewedAsWritten,
-} from '../context.ts'
+import { allow, type Brain, brainWith, type Ctx, curatorInWeb, inBrain, personInWeb } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { AWAITING, agentNameSql } from './agent-reviews.ts'
+import { countInSleep } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { changesInNotes } from './chain.ts'
 import type { Op, Source } from './model.ts'
@@ -30,30 +23,32 @@ import {
   type SourceEntry,
   sourceEntriesOf,
 } from './review.ts'
-import { wikiPurges } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
-// A page is unreviewed while a change no person saw left it at a newer revision (CA-A9).
-export const isUnreviewed = (row: Row): boolean =>
-  row.reviewed_revision != null && Number(row.revision) > Number(row.reviewed_revision)
-
-// SQL of the same, for a page alias.
-export const unreviewedSql = (p: string) => `(${p}.revision > ${p}.reviewed_revision)`
-
-// Records a change for review, inside the caller's transaction, right after the writer applied it. A curator in the web
-// records nothing (their own gesture is reviewed): null. Otherwise (an agent, a key, a contributor in the web) the
-// change's id, for the answer's «undo».
+// Records a change, inside the caller's transaction, right after the writer applied it. A curator in the web records
+// nothing: null. Otherwise (an agent, a key, a contributor in the web) the change's id, for the answer's «undo».
 export async function recordChange(
   db: Db,
   ctx: Ctx,
-  c: { brainId: string; logId: string; proposalId?: string | null; before: PageBefore[]; revised: Revised[] },
+  c: {
+    brainId: string
+    logId: string
+    proposalId?: string | null
+    before: PageBefore[]
+    revised: Revised[]
+    // An undo, and the change it undoes: a page it puts in force again has all its sources from it, as when it was made.
+    undo?: Row
+  },
 ): Promise<string | null> {
-  if (c.revised.length === 0 || (await reviewedAsWritten(db, ctx, c.brainId))) return null
+  if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
+  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised, c.undo)
   await db.query(
-    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id,
+       sleep_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+             CASE WHEN $10::text IS NOT NULL THEN (SELECT count(*) + 1 FROM wiki_changes WHERE sleep_id = $10) END)`,
     [
       id,
       c.brainId,
@@ -64,6 +59,7 @@ export async function recordChange(
       (await keyName(db, ctx)).slice(0, 200),
       ctx.who.credential.ref?.slice(0, 200) ?? null,
       now,
+      sleepId,
     ],
   )
   const last = new Map<string, Revised>()
@@ -72,6 +68,7 @@ export async function recordChange(
     last.set(r.pageId, r)
     if (!first.has(r.pageId)) first.set(r.pageId, r)
   }
+  const states = await afterStates(db, [...last.keys()])
   // One part per page the change revised, in the order the writer first locked them.
   let part = 0
   for (const b of c.before) {
@@ -87,7 +84,7 @@ export async function recordChange(
       [b.pageId],
     )
     let sourcesBefore = new Set<string>()
-    if (b.revision !== null) {
+    if (b.revision !== null && !(c.undo && b.status !== 'current' && b.status !== 'stale')) {
       const r = await db.one<{ sources: Source[] }>(
         'SELECT sources FROM page_revisions WHERE page_id = $1 AND revision = $2',
         [b.pageId, b.revision],
@@ -101,13 +98,13 @@ export async function recordChange(
       [b.pageId],
     )
     // The rest of the state the change left the page in: an undo compares it with the page now (replanteo of CA-A10).
-    const state = await afterState(db, b.pageId)
+    const state = states.get(b.pageId) as AfterState
     await db.query(
       `INSERT INTO wiki_change_parts (change_id, part, op_index, page_id, created, revision_before, revision_after,
          address_before, address_after, status_before, superseded_by_before, addresses_before, addresses_added,
          links_in_before, sources_added, links_in_after, status_after, superseded_by_after, addresses_after,
-         links_out_after)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+         links_out_after, links_out_before)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [
         id,
         part,
@@ -129,12 +126,96 @@ export async function recordChange(
         state.supersededBy,
         JSON.stringify(state.addresses),
         JSON.stringify(state.linksOut),
+        sleepId === null || b.created
+          ? null
+          : JSON.stringify([
+              ...linksOutBefore(b, c.before),
+              ...b.mentions.map((address) => ({ kind: 'mentions', address })),
+            ]),
       ],
     )
     part += 1
   }
   await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [c.logId, id])
   return id
+}
+
+// Where the links of a page led before a change. Each page was looked at when the change first needed it, and what the change
+// did before to others (a merge) may have moved links of this one: a link between two of them is as the first one looked at
+// had it, for nothing changes a link without looking at one of its ends.
+function linksOutBefore(b: PageBefore, all: PageBefore[]): PageBefore['linksOut'] {
+  const sooner = all.slice(0, all.indexOf(b))
+  const its = new Set(sooner.map((x) => x.pageId))
+  return [
+    ...b.linksOut.filter((l) => !its.has(l.toPage)),
+    ...sooner.flatMap((x) =>
+      x.linksIn.filter((l) => l.fromPage === b.pageId).map((l) => ({ toPage: x.pageId, kind: l.kind })),
+    ),
+  ]
+}
+
+// An undo keeps how all its pages were before the first of them was put back, so that the undo of all of it gives a page that
+// was merged its address back to the one that had taken it in. But each was put back over what the ones before it did, and a
+// page undone without those finds it done: what they gave their pages (an address, links) is theirs still. The same for an
+// address that a page of no part of it has taken since. Changes the rows of the parts of an undo to what each of those in
+// `going` found. In a Sleep the pages of a merge go together (partsOf), and all is as it was before.
+export async function asEachFound(
+  db: Db,
+  brainId: string,
+  undos: { change: Row; rows: Row[]; going: ReadonlySet<number> }[],
+): Promise<void> {
+  type L = { fromPage: string; kind: string }
+  const given = (rows: Row[]) => new Set(rows.flatMap((r) => (r.addresses_added as string[] | null) ?? []))
+  const some = undos.filter((u) => u.change.sleep_id == null && given(u.rows).size > 0)
+  if (some.length === 0) return
+  const kinds = await db.query<{ id: string }>(
+    "SELECT id FROM wiki_log WHERE id = ANY($1) AND kind = 'undo'",
+    [some.map((u) => u.change.log_id)],
+  )
+  const its = some.filter((u) => kinds.some((l) => l.id === u.change.log_id))
+  if (its.length === 0) return
+  const holders = new Map(
+    (
+      await db.query<{ address: string; page_id: string }>(
+        'SELECT address, page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)',
+        [brainId, its.flatMap((u) => [...given(u.rows)])],
+      )
+    ).map((r) => [r.address, r.page_id]),
+  )
+  for (const { rows, going } of its) {
+    const pages = new Set(rows.map((r) => String(r.page_id)))
+    const ofOthers = (a: string) => holders.has(a) && !pages.has(holders.get(a) as string)
+    for (const r of rows.filter((x) => going.has(Number(x.part)))) {
+      const sooner = rows.filter((x) => Number(x.part) < Number(r.part))
+      const stay = sooner.filter((x) => !going.has(Number(x.part)))
+      const [theirs, all] = [given(stay), given(sooner)]
+      r.addresses_before = ((r.addresses_before as string[] | null) ?? []).filter(
+        (a) => !theirs.has(a) && !(all.has(a) && ofOthers(a)),
+      )
+      const after = r.links_in_after as L[] | null
+      if (!after) continue
+      // Nothing is written by this: the links between pages of the change are not put back from here. It is for the check of
+      // the pages of the change that link to it, or did (undo.ts): one whose link the undo had taken off already when it came
+      // to this page did not link to it, so it may have been written since, as in v0.23.0.
+      const from = new Set(stay.map((x) => String(x.page_id)))
+      r.links_in_before = [
+        ...((r.links_in_before as L[] | null) ?? []).filter((l) => !from.has(l.fromPage)),
+        ...after.filter((l) => from.has(l.fromPage)),
+      ]
+    }
+  }
+}
+
+// What a change of a Sleep kept of where the links of a page led: the typed ones, by page, and the addresses it mentioned. Null
+// when it kept nothing.
+export function keptLinks(row: Row): { typed: PageBefore['linksOut']; mentions: string[] } | null {
+  const all = row.links_out_before as (PageBefore['linksOut'][number] & { address?: string })[] | null
+  return (
+    all && {
+      typed: all.filter((l) => l.address === undefined),
+      mentions: all.flatMap((l) => l.address ?? []),
+    }
+  )
 }
 
 // The state of a page an undo compares (replanteo of CA-A10): status, what supersedes it, its addresses and its links
@@ -145,25 +226,25 @@ export type AfterState = {
   addresses: string[]
   linksOut: string[]
 }
-export async function afterState(db: Db, pageId: string): Promise<AfterState> {
-  const p = await db.one<{ status: string; superseded_by: string | null }>(
-    'SELECT status, superseded_by FROM pages WHERE id = $1',
-    [pageId],
+export async function afterStates(db: Db, pageIds: string[]): Promise<Map<string, AfterState>> {
+  const rows = await db.query<Row>(
+    `SELECT p.id, p.status, p.superseded_by,
+            ARRAY(SELECT address FROM page_addresses WHERE page_id = p.id ORDER BY address) AS addresses,
+            ARRAY(SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = p.id ORDER BY 1) AS out
+       FROM pages p WHERE p.id = ANY($1)`,
+    [pageIds],
   )
-  const addresses = await db.query<{ address: string }>(
-    'SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address',
-    [pageId],
+  return new Map(
+    rows.map((p) => [
+      String(p.id),
+      {
+        status: String(p.status),
+        supersededBy: p.superseded_by == null ? null : String(p.superseded_by),
+        addresses: p.addresses as string[],
+        linksOut: p.out as string[],
+      },
+    ]),
   )
-  const out = await db.query<{ k: string }>(
-    `SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = $1 ORDER BY 1`,
-    [pageId],
-  )
-  return {
-    status: String(p?.status ?? ''),
-    supersededBy: p?.superseded_by == null ? null : String(p.superseded_by),
-    addresses: addresses.map((a) => a.address),
-    linksOut: out.map((l) => l.k),
-  }
 }
 
 // What a correction left by a return or an undo says of it, in its own words: teach() ends with it.
@@ -220,11 +301,10 @@ export async function teach(
   )
 }
 
-// «kept» is a person's; what a key kept has a state of its own, so one is never listed or counted as the other (spec
-// rsc-brain-agent-review).
-export type ChangeState = 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
+// «kept» (by a person) and «kept_by_agent» are history: what somebody reviewed before v0.16.
+export type ChangeState = 'accepted' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
 export const CHANGE_STATES: readonly ChangeState[] = [
-  'pending_review',
+  'accepted',
   'kept',
   'kept_by_agent',
   'undone',
@@ -248,8 +328,8 @@ export type ChangeView = {
   // Why it was undone, and the correction that became (usability T1, M5); null otherwise or once purged.
   comment: string | null
   correction: string | null
-  // The agent that kept it: what it is called, whose key, its name then, why (null once purged) and when. It stays as history when a person
-  // reviews the change later or undoes it; null when no agent did.
+  // The agent that kept it, before v0.16: what it is called, whose key, its name then, why (null once purged) and when. It
+  // is history; null when no agent did.
   agentReview: {
     agent: string
     account: { id: string; name: string }
@@ -259,8 +339,9 @@ export type ChangeView = {
   } | null
 }
 
+// A service is the agent itself; a person's key is the agent it was made for, by the key's name.
 const VIEW = `SELECT c.*, a.name AS actor_name, ra.name AS agent_reviewed_name,
-       ${agentNameSql('ra', 'c.agent_reviewed_key')} AS agent_name, coalesce(p.title, l.summary) AS title,
+       CASE WHEN ra.kind = 'service' THEN ra.name ELSE c.agent_reviewed_key END AS agent_name, coalesce(p.title, l.summary) AS title,
        (SELECT count(*)::int FROM wiki_change_parts x WHERE x.change_id = c.id) AS part_count,
        (SELECT coalesce(json_agg(json_build_object('address', pg.address,
                  'op', coalesce(po.op->>'op', CASE WHEN x.created THEN 'create' END)) ORDER BY x.part), '[]')
@@ -298,11 +379,11 @@ const viewOf = (r: Row): ChangeView => ({
         },
 })
 
-// Who sees «Review later» (plan §2.5): the curators, in the web and through their keys, and the keys a curator let write
-// to the wiki. A reader, and a contributor without the permission, are told no; outside the brain, it does not exist.
-export const REVIEW_LATER_IS_FOR_CURATORS = [
-  '«Review later» is for the curators of the brain and the keys they let write to its wiki.',
-  'Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.',
+// Who reads the changes (plan §2.5): the curators, in the web and through their keys, and the keys a curator let write to
+// the wiki. A reader, and a contributor without the permission, are told no; outside the brain, they do not exist.
+export const CHANGES_ARE_FOR_CURATORS = [
+  'The changes of the wiki are for the curators of the brain and the keys they let write to it.',
+  'Ask a curator of the brain to look at it, or to give your key the permission to write to the wiki.',
 ] as const
 async function mayRead(ctx: Ctx, brain: Brain, role: string): Promise<void> {
   if (role === 'curator') return
@@ -310,7 +391,20 @@ async function mayRead(ctx: Ctx, brain: Brain, role: string): Promise<void> {
     await allow(ctx, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
     return
   }
-  throw denied(...REVIEW_LATER_IS_FOR_CURATORS)
+  throw denied(...CHANGES_ARE_FOR_CURATORS)
+}
+
+// What the log says of the changes to whoever reads it: whether they may read them, and whether they may undo them now.
+export async function mayWithChanges(
+  ctx: Ctx,
+  brain: Brain,
+  role: Role,
+): Promise<{ read: boolean; undo: boolean }> {
+  const web = personInWeb(ctx)
+  const keyMay = !web && (await hasPermission(ctx.db, brain.id, ctx.who.credential))
+  const facts = { role, brainStatus: brain.status }
+  const undo = (web || keyMay) && can(actorOf(ctx.who), keyMay ? 'wiki.propose' : 'wiki.decide', facts).ok
+  return { read: role === 'curator' || undo, undo }
 }
 
 // A change by its id: the brain it belongs to is resolved first, and someone outside it gets the same 404 as for an id
@@ -326,22 +420,25 @@ export async function changeOf(
   return { row, brain, role }
 }
 
-// Who decides on a change, keeping or undoing it: a curator in the web, or a key a curator let write to the wiki. The
-// permission is held until the transaction ends (`lock`), so taking it back counts at once.
-export async function mayDecideChange(
+// Who undoes a change: a curator in the web, or a key a curator let write to the wiki. The permission is held until the
+// transaction ends (`lock`), so taking it back counts at once.
+export async function mayUndoChange(
   ctx: Ctx,
   id: string,
   lock: boolean,
-  doing: 'Keeping' | 'Undoing',
 ): Promise<{ row: Row; brain: Brain; role: string }> {
   const at = await changeOf(ctx, id, lock)
+  await mayUndoIn(ctx, at, lock)
+  return at
+}
+export async function mayUndoIn(ctx: Ctx, at: { brain: Brain; role: string }, lock: boolean): Promise<void> {
   const byKey = !personInWeb(ctx)
   if (byKey && !(await hasPermission(ctx.db, at.brain.id, ctx.who.credential, lock)))
     throw new AppError(
       403,
       'web_only',
-      `${doing} a change happens in the web, or with a key that may write to the wiki.`,
-      'Open «Review later» in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
+      'Undoing a change happens in the web, or with a key that may write to the wiki.',
+      'Open the log of the wiki in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
     )
   await allow(
     ctx,
@@ -349,7 +446,6 @@ export async function mayDecideChange(
     { role: at.role as 'curator', brainStatus: at.brain.status },
     at.brain.id,
   )
-  return at
 }
 
 export async function listChanges(
@@ -359,32 +455,29 @@ export async function listChanges(
 ): Promise<PageOf<ChangeView>> {
   const { brain, role } = await inBrain(ctx, { slug })
   await mayRead(ctx, brain, role)
-  const state = o.state ?? 'pending_review'
+  const state = o.state ?? 'all'
   const c = decode(o.cursor)
   const limit = o.limit ?? PAGE.default
   const params: unknown[] = [brain.id, c?.at ?? null, c?.id ?? '', limit + 1]
   let filter = ''
-  // «Awaiting review» holds the changes partly undone too (usability T1, B2).
-  const states = state === 'pending_review' ? [...AWAITING] : [state]
   if (state !== 'all') {
-    params.push(states)
-    filter = ` AND c.state = ANY($${params.length}::text[])`
+    params.push(state)
+    filter = ` AND c.state = $${params.length}`
   }
   if (o.since !== undefined) {
     params.push(o.since)
     filter += ` AND c.created_at >= $${params.length}::timestamptz`
   }
-  // The oldest first: what has waited longest is reviewed first (spec A2).
   const rows = await ctx.db.query(
-    `${VIEW} WHERE c.brain_id = $1${filter} AND ($2::timestamptz IS NULL OR (c.created_at, c.id) > ($2, $3))
-      ORDER BY c.created_at, c.id LIMIT $4`,
+    `${VIEW} WHERE c.brain_id = $1${filter} AND ($2::timestamptz IS NULL OR (c.created_at, c.id) < ($2, $3))
+      ORDER BY c.created_at DESC, c.id DESC LIMIT $4`,
     params,
   )
   const totalParams: unknown[] = [brain.id]
   let totalFilter = ''
   if (state !== 'all') {
-    totalParams.push(states)
-    totalFilter += ` AND c.state = ANY($${totalParams.length}::text[])`
+    totalParams.push(state)
+    totalFilter += ` AND c.state = $${totalParams.length}`
   }
   if (o.since !== undefined) {
     totalParams.push(o.since)
@@ -418,8 +511,7 @@ export type ChangePart = {
   // The operation that made it, in its own words (usability T1, M2): its reason, and for a link, move, merge or status
   // what it linked, where it moved, what it took in, the status it set. Null for a part with no operation known.
   operation: PartOperation | null
-  // What it changed besides the body, each before and after, and only what changed (spec rsc-brain-agent-review, CA4:
-  // only what was read is kept). A new page has nothing before. The sources name entries by id: `sourceEntries`.
+  // What it changed besides the body, each before and after, and only what changed. A new page has nothing before. The sources name entries by id: `sourceEntries`.
   fields: ChangedField[]
 }
 // `purged`: a revision of the part was purged, so whether this changed, and from what to what, is gone.
@@ -492,7 +584,9 @@ function fieldsOf(
 
 // The parts of a change and what each needs to stay (plan §2.5): a part needs the parts of the same operation (a merge,
 // a «supersedes» link: one gesture, several pages), the parts that created a page it links to, and — for a proposal —
-// the parts of the operations its own operation needed (dependencies of a proposal).
+// the parts of the operations its own operation needed (dependencies of a proposal). An undo keeps no operations, and what
+// two pages gave each other in it (an address, being superseded by the other) ties them too: in one of a Sleep, so that it
+// can be undone whole after.
 export async function partsOf(
   db: Db,
   row: Row,
@@ -517,7 +611,20 @@ export async function partsOf(
   const opDeps = ops.size
     ? dependencies([...ops.keys()].sort((a, b) => a - b).map((i) => ops.get(i) as Op))
     : []
-  type Built = { part: ChangePart & { pageId: string }; links: Set<string>; opIndex: number | null }
+  type Built = {
+    part: ChangePart & { pageId: string }
+    links: Set<string>
+    opIndex: number | null
+    had: string[]
+    has: string[]
+    under: unknown[]
+  }
+  const gave = (a: Built, b: Built) =>
+    row.sleep_id != null &&
+    (a.had.some((x) => b.has.includes(x)) ||
+      b.had.some((x) => a.has.includes(x)) ||
+      a.under.includes(b.part.pageId) ||
+      b.under.includes(a.part.pageId))
   const built: Built[] = []
   for (const r of rows) {
     const revs = await db.query<Revision>(
@@ -532,6 +639,9 @@ export async function partsOf(
     built.push({
       links: new Set((after?.links ?? []).map((l) => l.to)),
       opIndex,
+      had: (r.addresses_before as string[] | null) ?? [],
+      has: (r.addresses_after as string[] | null) ?? [],
+      under: [r.superseded_by_before, r.superseded_by_after],
       part: {
         pageId: String(r.page_id),
         part: Number(r.part),
@@ -560,6 +670,7 @@ export async function partsOf(
           b !== a &&
           ((a.opIndex != null && b.opIndex === a.opIndex) ||
             (b.part.created && a.links.has(b.part.address)) ||
+            gave(a, b) ||
             (b.opIndex != null && needOps.has(b.opIndex))),
       )
       .map((b) => b.part.part)
@@ -567,34 +678,9 @@ export async function partsOf(
   return built.map((b) => ({ ...b.part, opIndex: b.opIndex }))
 }
 
-// A change as the tray shows it, read again.
+// A change, read again.
 export async function viewOfChange(db: Db, id: string): Promise<ChangeView> {
   return viewOf((await db.one(`${VIEW} WHERE c.id = $1`, [id])) as Row)
-}
-
-// Everything that, if it changed, changes what is kept: the state of the change and of its parts, each page as it is now
-// (its revision, addresses, status and links out), the purges of the wiki and that of its proposal. A link into a page from elsewhere is a
-// change of the page it comes from, not of this one.
-export async function changeFingerprint(db: Db, row: Row): Promise<string> {
-  const now = await db.one<{ state: string }>('SELECT state FROM wiki_changes WHERE id = $1', [row.id])
-  const parts = await db.query(
-    `SELECT x.part, x.state, x.page_id, p.revision, p.address
-       FROM wiki_change_parts x JOIN pages p ON p.id = x.page_id WHERE x.change_id = $1 ORDER BY x.part`,
-    [row.id],
-  )
-  const seen: unknown[] = []
-  for (const x of parts)
-    seen.push([x.part, x.state, x.page_id, x.revision, x.address, await afterState(db, String(x.page_id))])
-  const purges = await wikiPurges(db, String(row.brain_id))
-  // What it says of itself, which a purge of the proposal it comes from takes away.
-  const said = await db.one(
-    `SELECT l.summary, l.reason, p.title, p.purged_at FROM wiki_log l
-       LEFT JOIN proposals p ON p.id = coalesce($2, l.proposal_id) WHERE l.id = $1`,
-    [row.log_id, row.proposal_id],
-  )
-  return createHash('sha256')
-    .update(JSON.stringify({ id: row.id, state: now?.state, purges, said, parts: seen }))
-    .digest('hex')
 }
 
 export type ChangeDetail = {
@@ -603,14 +689,10 @@ export type ChangeDetail = {
   // The journal entries among the sources it changed, named as the reader may read them, as a proposal's review does: a
   // forgotten one keeps its words only for a curator, a purged one for nobody.
   sourceEntries: SourceEntry[]
-  fingerprint: string
 }
 
-// The change as it is read. The fingerprint comes first: whatever changes while the rest is read leaves it old, and
-// keeping with it is refused, never the other way round.
-// It comes last too, so whoever reads a long one in parts has it only after the rest.
+// The change as it is read.
 export async function changeDetail(db: Db, row: Row, curator: boolean): Promise<ChangeDetail> {
-  const fingerprint = await changeFingerprint(db, row)
   const parts = (await partsOf(db, row)).map(({ pageId: _p, opIndex: _o, ...p }) => p)
   const sources = parts.flatMap((p) =>
     p.fields.flatMap((f) =>
@@ -621,7 +703,6 @@ export async function changeDetail(db: Db, row: Row, curator: boolean): Promise<
     change: await viewOfChange(db, String(row.id)),
     parts,
     sourceEntries: await sourceEntriesOf(db, String(row.brain_id), sources, curator),
-    fingerprint,
   }
 }
 

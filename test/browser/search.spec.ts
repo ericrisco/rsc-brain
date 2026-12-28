@@ -1,14 +1,12 @@
-// Spec B6 «Search» (PR23, T039): ⌘K or Ctrl K from anywhere searches the current brain or all of mine; each
+// Spec B6 «Search» (PR23, T039): its button, on every screen, searches the current brain or all of mine; each
 // result says why it is there; filters at the side, in a panel on a phone; with no results it suggests
 // removing the filters or searching all; Enter opens and Esc goes back, with the keyboard where it was.
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, noSideScroll, openSearch, scenario, test } from './fixture.ts'
 
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog', { name: 'Search' })
 
-// Ctrl+K is heard once the signed-in shell is drawn (its keys on): pressed before, it reaches nothing.
 const signedInShell = async (page: import('@playwright/test').Page) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Your brains' })).toBeVisible()
-  await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
 }
 
 test('inside a brain it searches that brain; each result says why', async ({ page, context, baseURL }) => {
@@ -19,7 +17,7 @@ test('inside a brain it searches that brain; each result says why', async ({ pag
   page.on('request', (r) => {
     if (r.url().includes('/v1/search')) asked.push(r.url())
   })
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await expect(d.getByLabel('Search for')).toBeFocused()
   await expect(d.getByRole('radio', { name: 'This brain (Growth)' })).toBeChecked()
@@ -39,7 +37,7 @@ test('Enter opens a result; the arrows move between results', async ({ page, con
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('retention')
   await d.getByLabel('Search for').press('Enter')
@@ -56,43 +54,28 @@ test('Enter opens a result; the arrows move between results', async ({ page, con
 test('Esc goes back, with the keyboard where it was', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
-  const link = page
-    .getByRole('navigation', { name: 'Sections of this brain' })
-    .getByRole('link', { name: 'Journal' })
-  await link.focus()
-  await page.keyboard.press('Control+k')
+  const button = page.locator('.rail').getByRole('button', { name: 'Search', exact: true })
+  await button.focus()
+  await page.keyboard.press('Enter')
   await expect(dialog(page)).toBeVisible()
   await dialog(page).getByLabel('Search for').fill('retention')
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toBeHidden()
-  await expect(link).toBeFocused()
+  await expect(button).toBeFocused()
   // Also from a result.
-  await page.keyboard.press('Control+k')
+  await page.keyboard.press('Enter')
   await dialog(page).getByLabel('Search for').press('Enter')
   await dialog(page).getByLabel('Search for').press('ArrowDown')
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toBeHidden()
-  await expect(link).toBeFocused()
-})
-
-test('Ctrl K works while typing in a field; letters do not', async ({ page, context, baseURL }) => {
-  await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/b/growth/journal')
-  const field = page.getByLabel('External reference')
-  await page.locator('summary').filter({ hasText: 'Filter the sessions' }).click()
-  await field.fill('g j')
-  await expect(page).toHaveURL(/\/journal$/)
-  await field.press('Control+k')
-  await expect(dialog(page)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(field).toBeFocused()
+  await expect(button).toBeFocused()
 })
 
 test('no results: remove the filters, or search all my brains', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Written or changed since').fill('2030-01-01')
   await d.getByLabel('Search for').fill('retention')
@@ -140,7 +123,7 @@ test('outside a brain it searches all my brains; much data shows more on request
   await scenario(context, baseURL as string, 'signed-in', { search: 'much-data' })
   await page.goto('/')
   await signedInShell(page)
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await expect(d.getByRole('radio')).toHaveCount(0)
   await d.getByLabel('Search for').fill('intro')
@@ -155,7 +138,7 @@ test('an error says what happened and keeps the words', async ({ page, context, 
   const s = await scenario(context, baseURL as string, 'signed-in', { search: 'error' })
   await page.goto('/')
   await signedInShell(page)
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('retention')
   await d.getByLabel('Search for').press('Enter')
@@ -175,7 +158,7 @@ test('«Show more» pages the words that were searched, not what the field says 
   await scenario(context, baseURL as string, 'signed-in', { search: 'much-data' })
   await page.goto('/')
   await signedInShell(page)
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('intro')
   await d.getByLabel('Search for').press('Enter')
@@ -203,7 +186,7 @@ test('reopened in another brain, the old results are gone', async ({ page, conte
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await dialog(page).getByLabel('Search for').fill('intro')
   await dialog(page).getByLabel('Search for').press('Enter')
   await expect(dialog(page).getByRole('list', { name: 'Results' })).toBeVisible()
@@ -212,7 +195,7 @@ test('reopened in another brain, the old results are gone', async ({ page, conte
   await page.getByRole('link', { name: 'All brains', exact: true }).click()
   await page.getByRole('link', { name: 'Support' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await expect(dialog(page).getByRole('radio', { name: 'This brain (Support)' })).toBeChecked()
   await expect(dialog(page).getByRole('list', { name: 'Results' })).toHaveCount(0)
 })
@@ -232,7 +215,7 @@ test('a filter changed while a search is on its way runs; the older answer never
     if (n === 2) await new Promise((r) => setTimeout(r, 1_500))
     await route.continue()
   })
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('retention')
   await d.getByLabel('Search for').press('Enter')
@@ -253,7 +236,7 @@ test('snippets highlight what matched and show no markdown; Type follows what is
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('retention')
   await d.getByLabel('Search for').press('Enter')
@@ -300,7 +283,7 @@ test('new words sent while a search is on its way replace it; old answers never 
     if (n === 1) await new Promise((r) => setTimeout(r, 1_500))
     await route.continue()
   })
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('retention')
   await d.getByLabel('Search for').press('Enter')
@@ -320,7 +303,7 @@ test('what is left out because it is no longer in force is said, with what repla
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = dialog(page)
   await d.getByLabel('Search for').fill('old intros')
   await expect(d.getByText('Nothing found for "old intros".')).toBeVisible()
@@ -336,7 +319,7 @@ test('what is left out because it is no longer in force is said, with what repla
   await expect(d).toBeHidden()
   await expect(page).toHaveURL(/audience\/old-intros$/)
   // With nothing left out, nothing is said.
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await dialog(page).getByLabel('Search for').fill('annual')
   await expect(dialog(page).getByRole('list', { name: 'Results' })).toBeVisible()
   await expect(dialog(page).getByRole('list', { name: 'Left out' })).toHaveCount(0)

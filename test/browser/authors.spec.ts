@@ -7,15 +7,13 @@ import { expect, noSideScroll, scenario, test } from './fixture.ts'
 test.describe('imported authors in the administration', () => {
   test('listed apart, anonymised after asking, and said', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/admin/people')
+    await page.goto('/people')
     const part = page.getByRole('region', { name: 'Imported authors' })
     await expect(part).toContainText('Old Colleague (imported)')
     await expect(part).toContainText('Growth')
     await expect(part).toContainText('They cannot sign in')
     // Not among the people who sign in.
-    await expect(page.getByRole('region', { name: 'People in this installation' })).not.toContainText(
-      'Old Colleague',
-    )
+    await expect(page.getByRole('table', { name: 'People' })).not.toContainText('Old Colleague')
     const anonymise = part.getByRole('button', { name: 'Anonymise Old Colleague (imported)' })
     await anonymise.focus()
     await page.keyboard.press('Enter')
@@ -32,8 +30,8 @@ test.describe('imported authors in the administration', () => {
 
   test('no imported author, no section', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { people: 'empty' })
-    await page.goto('/admin/people')
-    await expect(page.getByRole('heading', { level: 2, name: 'People in this installation' })).toBeVisible()
+    await page.goto('/people')
+    await expect(page.getByRole('table', { name: 'People' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Imported authors' })).toHaveCount(0)
   })
 })

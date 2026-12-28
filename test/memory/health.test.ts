@@ -74,11 +74,43 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
     recent.rate = recent.used / recent.shown
     via.unshift({ key: 'priority', rate: 0, shown: 1, used: 0 })
     via.sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1))
+    // Since tranche 3c: the candidates and the most useful, counted by hand from the same table (README, «Since then»).
+    assert.deepEqual([got.candidates, got.availableFrom], [{ count: 0, items: [] }, {}])
+    got.candidates = null
+    got.availableFrom = expected.health.availableFrom
+    const useful = (got.mostUseful as Json[]).map((x) => [x.item, x.usefulness])
+    assert.deepEqual(
+      [useful.slice(0, 2).sort(), useful[2], useful.slice(3).sort()],
+      [
+        [
+          ['E4', 1.231],
+          ['E7', 1.231],
+        ],
+        ['P1', 1.2],
+        [
+          ['E1', 1.091],
+          ['E10', 1.091],
+          ['E2', 1.091],
+        ],
+      ],
+    )
+    delete got.mostUseful
     for (const k of Object.keys(expected.health)) {
       if (k === 'mostUsed') continue
       assert.deepEqual(got[k], expected.health[k], k)
     }
     assert.deepEqual(Object.keys(got).sort(), Object.keys(expected.health).sort())
+  })
+
+  it('a page that a session of before v0.16 says nobody had seen counts as any other page', async () => {
+    const pages = await w.db.query(
+      "UPDATE session_items SET origin = 'page_unreviewed' WHERE origin = 'page_reviewed' RETURNING used",
+    )
+    assert.ok(pages.length > 0)
+    const r = await w.callWeb(await w.web(cora), 'GET', `/v1/brains/${SLUG}/memory/health?weeks=3`)
+    const usage = (x: Json) => x.usage as { byOrigin: Json[] }
+    assert.deepEqual(usage(r.body), usage(health))
+    assert.ok(usage(r.body).byOrigin.some((x) => x.key === 'page_reviewed'))
   })
 
   it('the most used: by «for», each run of equal «for» as a set, ties by id in the product', () => {

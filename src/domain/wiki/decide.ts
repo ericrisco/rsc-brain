@@ -13,6 +13,7 @@ import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, brainWith, type Ctx } from '../context.ts'
 import { emit } from '../events.ts'
+import { refuseInSleep } from '../sleep.ts'
 import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
 import { RETURNED, recordChange, teach } from './changes.ts'
 import { type ByKey, byKeyLabel } from './labels.ts'
@@ -271,7 +272,7 @@ function overlay(
   return out
 }
 
-// `undo`: the change in «Review later» when a key applied it (spec learning-memory A1); null in the web.
+// `undo`: the change that undoes it when a key applied it (spec learning-memory A1); null in the web.
 export type Decision = { proposal: Proposal; ops: ProposalOp[]; applied: Revised[]; undo: string | null }
 
 // The activity's label of a decision: its status, first (the web's live notice reads it), then the key, if one.
@@ -294,7 +295,7 @@ function notHeld(i: number, o: ProposalOp): never {
     'not_held',
     `Operation ${i} is ${o.status}: only the parts that wait for a person are decided.`,
     o.status === 'applied'
-      ? 'It is in «Review later»: keep it or undo it there.'
+      ? 'It is in the wiki already: to take it back, undo its change from the log of the wiki.'
       : 'Leave it out; its author redoes it on the current page.',
   )
 }
@@ -434,6 +435,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         ...(byKey ? { keyName: byKey.key } : {}),
         // An approved maintenance proposal is a cleanup (spec v0.6 «Limpieza diaria»).
         maintenance: Boolean(row.maintenance),
+        entries: row.collected as string[],
       })
       applied = done.revised
       written = done
@@ -442,6 +444,8 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       // A deadlock, a lock not had in time or a serialisation failure is the database's, not the proposal's: let it
       // fail whole so the curator retries, instead of recording it on the proposal.
       const code = (err as { code?: string }).code
+      // And what a key may not decide is no fault of the proposal, which goes on waiting for a person.
+      if (code === 'waits_for_person') throw err
       if (code === '40P01' || code === '55P03' || code === '40001') throw err
       const e =
         err instanceof ApplyError ? err : new ApplyError(undefined, 'the change could not be applied.')
@@ -449,7 +453,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       failure = e
       return null
     }
-    // A key's decision goes into «Review later»; a person's in the web is reviewed (spec learning-memory A1, H1).
+    // A key's decision is a change that can be undone; a curator's in the web is not (spec learning-memory A1, H1).
     const undo = written
       ? await recordChange(db, c, {
           brainId,
@@ -540,6 +544,8 @@ export async function returnProposal(
     const { row, brainId, byKey, curator } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
+    // What goes back leaves a correction: said before any work, and not at the end of it (webCorrection).
+    await refuseInSleep(c, brainId, 'write corrections, and what is returned leaves one')
     const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const now = ctx.clock()
     // Only what waits goes back; parts applied at once stay applied (spec learning-memory A1).

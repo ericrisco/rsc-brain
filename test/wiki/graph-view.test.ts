@@ -358,6 +358,25 @@ describe('the graph of a wiki (G10)', () => {
     assert.ok(JSON.stringify(small).length <= 20_000)
   })
 
+  it('`most` asks for more or fewer of what comes in part; without it, the answer is the one of always', () => {
+    const pages = Array.from({ length: 2352 }, (_, i) => [page(`law-${i}/a`), page(`law-${i}/b`)]).flat()
+    const groups = (most?: number, maxChars?: number) =>
+      graphView(pages, [], { ...(most ? { most } : {}), ...(maxChars ? { maxChars } : {}) })
+    assert.deepEqual([groups().groups.length, groups().left], [500, 1852])
+    assert.deepEqual([groups(1000).groups.length, groups(1000).left], [1000, 1352])
+    assert.deepEqual([groups(20).groups.length, groups(20).left], [20, 2332])
+    // As many as fit: never half of them when a few less would do.
+    const tight = groups(1000, 40_000).groups.length
+    const usual = groups(undefined, 40_000).groups.length
+    assert.ok(tight >= usual && tight < 1000, `${tight} against ${usual}`)
+    // One level of pages, with nothing to split them by.
+    const flat = Array.from({ length: 2100 }, (_, i) => page(`p${i}`))
+    const v = graphView(flat, [link('p1', 'p2')], { most: 900 })
+    assert.deepEqual([v.mode, v.nodes.length, v.left], ['pages', 900, 1200])
+    // What comes whole stays whole.
+    assert.equal(graphView(pages.slice(0, 100), [], { most: 10 }).left, 0)
+  })
+
   it('a page with no deeper part is a page beside the groups, at the top and inside a group', () => {
     const pages = [
       page('eng/backend/a'),

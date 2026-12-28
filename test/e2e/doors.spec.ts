@@ -37,7 +37,12 @@ test('first run from the web makes the administrator and signs them in', async (
   await expect(page.locator('pre')).toHaveText(E2E_SECRET)
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+  // And the last one asks about search by meaning; left for later, nobody is asked again.
+  await expect(page.getByRole('heading', { level: 1, name: 'Find things by what they mean' })).toBeVisible()
+  await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page.getByRole('heading', { name: 'Your brains' })).toBeVisible()
+  const meaning = await (await page.request.get('/v1/admin/meaning')).json()
+  expect([meaning.enabled, meaning.decided]).toEqual([false, true])
   expect((await page.request.post('/v1/setup/key', { headers: WEB, data: {} })).status()).toBe(404)
   await expect(page.locator('body')).not.toContainText(E2E_SECRET)
   // U1: the administrator sees it worked and the next step, with the agent command for this address.

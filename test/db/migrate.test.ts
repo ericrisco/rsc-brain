@@ -59,6 +59,23 @@ describe('migrate on postgres', { skip: skipPg }, () => {
     await rm(join(dir, '0003_broken.sql'))
   })
 
+  it('a number that comes later than a higher one is applied when it comes (0052 was published before 0048)', async () => {
+    const x = await freshDatabase()
+    const d = await mkdtemp(join(tmpdir(), 'mig-'))
+    try {
+      await writeFile(join(d, '0001_a.sql'), 'CREATE TABLE a (id text)')
+      await writeFile(join(d, '0004_d.sql'), 'CREATE TABLE d (id text)')
+      assert.deepEqual(await migrate(x.db, d), ['0001_a', '0004_d'])
+      await writeFile(join(d, '0002_b.sql'), 'CREATE TABLE b (id text)')
+      await writeFile(join(d, '0003_c.sql'), 'CREATE TABLE c (id text)')
+      assert.deepEqual(await migrate(x.db, d), ['0002_b', '0003_c'])
+      assert.deepEqual(await migrate(x.db, d), [])
+    } finally {
+      await rm(d, { recursive: true })
+      await x.drop()
+    }
+  })
+
   it('refuses a database migrated by a newer release', async () => {
     await t.db.query("INSERT INTO schema_migrations (id) VALUES ('9999_future')")
     await assert.rejects(() => migrate(t.db, dir), NewerDatabaseError)

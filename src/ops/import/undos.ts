@@ -1,5 +1,5 @@
 // What an export of before v0.10 does not say of its undos and purges, told from what it does (spec rsc-brain-agent-review;
-// migrations 0039 and 0040 do it for the rows of this installation, with the changes of «Review later», which no export
+// migrations 0039 and 0040 do it for the rows of this installation, with the changes of the wiki, which no export
 // carries):
 //   - Which proposal the undo of an undo comes from, so purging that proposal reaches it. Two things say which undo it
 //     undid, and both are read: the words it put back, which are those of just before the other; and its line of the

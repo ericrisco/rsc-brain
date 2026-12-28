@@ -170,9 +170,7 @@ describe('a change that was saved is answered as saved, with no connection left'
     const other = await w.person('Olga')
     await w.member('sv', other.id, 'curator')
     await w.db.query('UPDATE memberships SET notify_proposals = true WHERE account_id = $1', [other.id])
-    const settings = (writeMode: string) =>
-      w.callWeb(web, 'PUT', '/v1/brains/sv/wiki/settings', { writeMode })
-    assert.equal((await settings('ask_first')).status, 200)
+    w.allWait = true
     const waits = await byKey('POST', '/v1/brains/sv/proposals', { title: 'Waits', ops: [page('waits')] })
     assert.equal(
       (await w.db.one("SELECT count(*)::int AS n FROM proposals WHERE title = 'Waits'"))?.n,
@@ -182,7 +180,8 @@ describe('a change that was saved is answered as saved, with no connection left'
     const id = (waits.body.proposal as { id: string }).id
     const review = await w.callWeb(web, 'GET', `/v1/proposals/${id}/review`)
     await byWeb('POST', `/v1/proposals/${id}/approve`, { fingerprint: review.body.fingerprint })
-    await byWeb('PUT', '/v1/brains/sv/wiki/settings', { writeMode: 'auto' })
+    w.allWait = false
+    await byWeb('PUT', '/v1/brains/sv/wiki/settings', { staleDays: 80 })
     await byKey('POST', '/v1/brains/sv/proposals', { title: 'Applied', ops: [page('applied')] })
     await byWeb('POST', '/v1/brains/sv/wiki/changes', page('by-hand'), 201)
     await byWeb('PATCH', '/v1/brains/sv/pages/by-hand', { baseRevision: 1, summary: 'Better.' })
@@ -345,7 +344,14 @@ describe('a change that was saved is answered as saved, with no connection left'
     await byWeb('PUT', '/v1/admin/meaning', { provider: 'ollama', accept: true })
     await byWeb('DELETE', '/v1/admin/meaning')
     await byWeb('DELETE', '/v1/admin/meaning/providers/ollama')
+    const lines = async () => Number((await w.db.one('SELECT count(*)::int AS n FROM mail_log'))?.n)
+    const had = await lines()
     await byWeb('DELETE', '/v1/admin/mail')
+    // The other administrators are told by mail after the answer: done before the next change is watched.
+    for (let i = 0; (await lines()) === had; i++) {
+      assert.ok(i < 200, 'the mail of the change was sent')
+      await new Promise((r) => setTimeout(r, 25))
+    }
     await w.setUpMail()
   })
 

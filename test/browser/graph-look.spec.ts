@@ -1,9 +1,9 @@
-// CA14 (spec web redesign, «El grafo»): a flat ground with no dots; the pages coloured by community (e2e
+// CA14 (spec web redesign, «El grafo»), of the flat picture: a flat ground with no dots; the pages coloured by community (e2e
 // finding 1: a grey tangle told nothing) with the most linked named; the page
 // picked (and its links) in the accent, the rest dimmed; in high contrast the pick also has a thicker ring.
 // The picture is read from a screenshot of the canvas, pixel by pixel, in the page.
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, scenario, test } from './fixture.ts'
 
 const GRAPH = '/b/growth/wiki/graph'
 const settled = (page: Page) =>
@@ -81,14 +81,15 @@ async function hues(page: Page, accentHue: number) {
 // Cape green ranges from 155° to 169° across appearances.
 const ACCENT_HUE = 162
 
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`CA14 in ${mode}: flat ground without dots, coloured communities, the pick and its links in the accent`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat'))
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     const ground = await page.evaluate(() => {
@@ -112,7 +113,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
     const sel = /selected:solid:[\d.]+:([\d.]+)/.exec(rings)
     expect(sel, rings).not.toBeNull()
     // The ring of the pick is thicker in high contrast: not by colour alone.
-    expect(Number(sel?.[1])).toBe(mode === 'contrast' ? 4 : 2.5)
+    expect(Number(sel?.[1])).toBe(mode.startsWith('contrast') ? 4 : 2.5)
   })
 
 test('CA14: the communities panel shows each cluster with the colour it has on the picture', async ({
@@ -138,17 +139,6 @@ test('CA14: the communities panel shows each cluster with the colour it has on t
   })
   expect(new Set(hued).size).toBe(hued.length)
   expect(hued.length).toBeGreaterThan(2)
-  await page.getByRole('button', { name: 'Hologram look' }).click()
-  const dot = page.locator('.graph-communities .com-dot-2')
-  const expected = await dot.evaluate((el) => {
-    const swatch = document.createElement('span')
-    swatch.style.backgroundColor = 'var(--holo-com-2)'
-    el.append(swatch)
-    const colour = getComputedStyle(swatch).backgroundColor
-    swatch.remove()
-    return colour
-  })
-  await expect(dot).toHaveCSS('background-color', expected)
 })
 
 test('CA14: a mode change repaints the graph at once, keeping the page picked', async ({
@@ -175,14 +165,14 @@ test('CA14: a mode change repaints the graph at once, keeping the page picked', 
 
 // With the inspector open: the page chosen and its name stay in the clear, the help for the keys is not over the
 // drawing, the strike-through has its legend, and the focus ring of the picture is whole on four sides.
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`graph with the inspector open (${mode}): the chosen page and its name are clear of every panel`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     // The legend of the struck-through pages, and the help behind its button, not over the picture.
@@ -237,7 +227,7 @@ test('the keys button opens the help over the picture and Escape closes it', asy
   await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
   await page.goto(GRAPH)
   await settled(page)
-  const button = page.getByRole('button', { name: 'Keys and gestures' })
+  const button = page.getByRole('button', { name: 'How to move around' })
   await button.click()
   await expect(page.locator('#graph-keys')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -255,7 +245,7 @@ test('Escape closes only the keys help when the inspector is open too', async ({
   await page.locator('canvas.graph-canvas').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('link', { name: 'Open page' })).toBeVisible()
-  await page.getByRole('button', { name: 'Keys and gestures' }).click()
+  await page.getByRole('button', { name: 'How to move around' }).click()
   await expect(page.locator('#graph-keys')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('#graph-keys')).toBeHidden()
@@ -331,14 +321,16 @@ async function legibility(page: Page) {
   }, shot)
 }
 
-for (const mode of ['light', 'dark', 'contrast'] as const)
+// The flat picture, whose nodes are of one colour each; the cloud's are measured in graph-3d.spec.ts.
+for (const mode of MODES)
   test(`the picture is legible in ${mode}: pages at 3:1 or more, links visible against the ground`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat'))
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     const v = await legibility(page)
@@ -360,16 +352,4 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
     const off = await legibility(page)
     expect(v.linkPixels, 'link pixels with the links drawn').toBeGreaterThan(off.linkPixels * 3)
     expect(v.linkPixels - off.linkPixels, 'link pixels the links add').toBeGreaterThan(500)
-  })
-
-for (const mode of ['light', 'dark', 'contrast'] as const)
-  test(`the optional hologram glows in community colours in ${mode}`, async ({ page, context, baseURL }) => {
-    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
-    await page.goto(GRAPH)
-    await settled(page)
-    await page.getByRole('button', { name: 'Hologram look' }).click()
-    await expect(page.locator('canvas.graph-canvas')).toHaveAttribute('data-reticles', /^[1-9]\d*$/)
-    const { coloured, accent } = await hues(page, ACCENT_HUE)
-    expect(coloured - accent, 'community-coloured pages beyond the accent grid').toBeGreaterThan(100)
   })

@@ -2,6 +2,8 @@
 // what a person typed, colons and quotes included, and the web reads the title back out of the line (web/src/lib/
 // activity.ts). So the key always goes in quotes, as JSON, and the owner too when the bare name could be mistaken; and
 // both are cut to fit, so what follows is still there in the 200 characters the activity keeps.
+import { shown } from '../../core/invisible.ts'
+
 const MAX = 60
 
 // As JSON, at most MAX characters with its quotes and escapes. Cut by whole characters, with «…».
@@ -19,11 +21,15 @@ function quoted(name: string): string {
   return JSON.stringify(`${letters.slice(0, n).join('')}…`)
 }
 
+// A name in a sentence of a message that agents read and follow: always in quotes, and in one line. Whatever would break it,
+// or hide or turn round what comes after, is a space.
+export const nameInMessage = (name: string): string => quoted(shown(name).replace(/\s+/g, ' ').trim())
+
 const who = (owner: string) =>
   owner.length <= MAX && !/[":\n]| with the key /.test(owner) ? owner : quoted(owner)
 
 export type ByKey = { owner: string; key: string }
 
-export const byKeyLabel = (verb: 'Kept' | 'Approved' | 'Partly approved', by: ByKey, title: string) =>
+export const byKeyLabel = (verb: 'Approved' | 'Partly approved', by: ByKey, title: string) =>
   `${verb} by ${who(by.owner)} with the key ${quoted(by.key)}: ${title}`
 export const writtenLabel = (key: string, title: string) => `Written directly by ${quoted(key)}: ${title}`

@@ -7,6 +7,9 @@ import type { Page } from '@playwright/test'
 import { expect, scenario, test } from './fixture.ts'
 
 const GRAPH = '/b/growth/wiki/graph'
+
+// This file is about the flat picture (the cloud has its own, graph-3d.spec.ts).
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat')))
 const settled = (page: Page) =>
   expect(page.locator('canvas.graph-canvas[data-settled]')).toHaveCount(1, { timeout: 30_000 })
 const atRest = (page: Page) =>
@@ -267,7 +270,8 @@ test('the Communities panel lists the clusters the picture is coloured by, bigge
   const n = await rows.count()
   expect(n).toBeGreaterThan(2)
   const counts = await panel.locator('ul .com-count').allTextContents()
-  const firstCounts = counts.slice(0, -1).map((c) => Number(c.replace(/,/g, '')))
+  // The last two rows are the small communities together and the pages without links.
+  const firstCounts = counts.slice(0, -2).map((c) => Number(c.replace(/,/g, '')))
   expect(firstCounts, 'biggest first').toEqual([...firstCounts].sort((a, b) => b - a))
   // Each row has its colour: the first community's.
   const before = await items(page)
@@ -325,7 +329,7 @@ for (const width of [1100, 1366, 1920])
     for (const open of [false, true]) {
       if (open) await page.getByRole('button', { name: 'Inspector', exact: true }).click()
       const controls = [await boxOf('.graph-center'), await boxOf('.inspector-toggle')]
-      for (const q of ['.graph-strip .tabs', '.graph-strip .sec-meta']) {
+      for (const q of ['.graph-strip h1', '.graph-strip .sec-meta']) {
         const w = await boxOf(q)
         if (!w.shown) continue
         for (const c of controls)
@@ -462,13 +466,14 @@ test('the canvas has its strip, with no numbered panel; the communities fold fro
   const strip = page.locator('.graph-strip')
   await expect(strip.locator('.panel-num')).toHaveCount(0)
   await expect(strip.getByRole('heading', { level: 1 })).toHaveText('Graph')
-  // The other screens of the wiki are a click away over the picture too.
-  await expect(strip.getByRole('navigation', { name: 'Wiki' }).getByRole('link')).toHaveText([
-    'Pages',
-    'Decisions',
-    'Graph',
-    'Log',
-  ])
+  // The other parts of the wiki are a click away in the side bar, and nothing says them again over the picture.
+  await expect(strip.getByRole('navigation')).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Sections of this brain' })
+      .getByRole('group', { name: 'Wiki' })
+      .getByRole('link'),
+  ).toHaveText([/^Pages/, /^Graph/, /^Decisions/, /^Log/])
   const shown = Number(await page.locator('canvas.graph-canvas').getAttribute('data-items'))
   await expect(strip.locator('.sec-meta')).toHaveText(new RegExp(`^${shown} pages · [\\d,]+ links$`))
   const s = (await strip.boundingBox()) as { x: number; y: number; width: number; height: number }

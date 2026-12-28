@@ -128,8 +128,8 @@ describe('with search by meaning on, what is found by words is not lost either',
             if (w === undefined && c === undefined) continue
             if (w !== undefined && c !== undefined) both += 1
             if (w === undefined) near += 1
-            // 1.2: no person has seen these pages.
-            const score = (1 - (1 - (w ?? 0)) * (1 - (c ?? 0))) * (kind === 'pages' ? 1.2 : 1)
+            // 1.5: what a page is trusted.
+            const score = (1 - (1 - (w ?? 0)) * (1 - (c ?? 0))) * (kind === 'pages' ? 1.5 : 1)
             of.set(id, {
               score,
               why: w === undefined ? 'meaning' : c === undefined ? 'words' : 'words+meaning',

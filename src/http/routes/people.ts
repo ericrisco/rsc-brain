@@ -5,9 +5,12 @@ import { invalid } from '../../core/errors.ts'
 import {
   accountKeys,
   adminBrains,
+  allowPersonEmail,
   anonymiseAuthor,
+  confirmPersonEmail,
   createService,
   deleteMail,
+  freePersonEmail,
   getMail,
   getSettings,
   joinBrain,
@@ -18,6 +21,7 @@ import {
   restoreAccount,
   setMail,
   testMail,
+  toCheck,
   updateAccount,
   updateSettings,
 } from '../../domain/admin.ts'
@@ -26,6 +30,7 @@ import { adminApps, listApps, revokeApp } from '../../domain/connections.ts'
 import {
   acceptInvitation,
   invite,
+  joinWithInvitation,
   listInvitations,
   lookInvitation,
   resendInvitation,
@@ -33,6 +38,7 @@ import {
 } from '../../domain/invitations.ts'
 import { listMembers, removeMember, setMember, setNotify } from '../../domain/members.ts'
 import { markNoticesRead, myNotices } from '../../domain/notices.ts'
+import { managedPeople } from '../../domain/people.ts'
 import { createToken, listTokens, revokeAll, revokeToken } from '../../domain/tokens.ts'
 import { bool, obj } from '../input.ts'
 import { publicRoute, type Req, type Route, route } from '../router.ts'
@@ -76,17 +82,26 @@ export const peopleRoutes: Route[] = [
   publicRoute('POST /v1/invitations/accept', async (r) => {
     fromWeb(r)
     const b = obj(r.body)
-    const s = await acceptInvitation(r.db, r.clock, r.conn, {
-      token: b.token,
-      name: b.name,
-      password: b.password,
-    })
+    const s = await acceptInvitation(
+      r.db,
+      r.clock,
+      r.conn,
+      { token: b.token, name: b.name, password: b.password },
+      r.mail,
+    )
     return {
       status: 201,
-      body: { account: s.account, brains: s.brains },
+      body: { account: s.account, brains: s.brains, notGiven: s.notGiven },
       headers: { 'set-cookie': cookie(s.session, r.conn) },
     }
   }),
+  // The same, by whoever signs in with that email already.
+  route('POST /v1/invitations/join', async (r) => ({
+    body: await joinWithInvitation(ctxOf(r), r.conn, obj(r.body).token),
+  })),
+
+  // Everyone the caller may manage: the administration, or a curator in their brains.
+  route('GET /v1/people', async (r) => ({ body: await managedPeople(ctxOf(r)) })),
 
   // Members of a brain.
   route('GET /v1/brains/:slug/members', async (r) => ({
@@ -111,12 +126,13 @@ export const peopleRoutes: Route[] = [
       member: await setMember(ctxOf(r), r.params.slug as string, {
         account: r.params.account,
         role: obj(r.body).role,
+        was: obj(r.body).was,
       }),
     },
   })),
   route('DELETE /v1/brains/:slug/members/:account', async (r) => {
-    await removeMember(ctxOf(r), r.params.slug as string, r.params.account as string)
-    return { body: { removed: r.params.account } }
+    const out = await removeMember(ctxOf(r), r.params.slug as string, r.params.account as string)
+    return { body: { removed: r.params.account, ...out } }
   }),
   route('PUT /v1/brains/:slug/notify', async (r) => {
     const on = bool(obj(r.body), 'notifyProposals')
@@ -155,7 +171,9 @@ export const peopleRoutes: Route[] = [
     return { body: { revoked: r.params.id } }
   }),
   route('GET /v1/me/notices', async (r) => ({ body: await myNotices(ctxOf(r)) })),
-  route('POST /v1/me/notices/read', async (r) => ({ body: { read: await markNoticesRead(ctxOf(r)) } })),
+  route('POST /v1/me/notices/read', async (r) => ({
+    body: { read: await markNoticesRead(ctxOf(r), obj(r.body ?? {}).ids) },
+  })),
 
   // The administration.
   route('GET /v1/admin/accounts', async (r) => ({ body: { accounts: await listAccounts(ctxOf(r)) } })),
@@ -164,6 +182,7 @@ export const peopleRoutes: Route[] = [
     return {
       body: {
         account: await updateAccount(ctxOf(r), r.params.id as string, {
+          name: b.name,
           isAdmin: b.isAdmin,
           canCreateBrains: b.canCreateBrains,
           canInvite: b.canInvite,
@@ -176,6 +195,17 @@ export const peopleRoutes: Route[] = [
   })),
   route('POST /v1/admin/accounts/:id/restore', async (r) => ({
     body: await restoreAccount(ctxOf(r), r.params.id as string),
+  })),
+  // The email a person put on themselves: that it is theirs, or taken from them for whoever it belongs to.
+  route('POST /v1/admin/accounts/:id/email/confirm', async (r) => ({
+    body: { account: await confirmPersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
+  })),
+  route('POST /v1/admin/accounts/:id/email/free', async (r) => ({
+    body: { account: await freePersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
+  })),
+  // Or let them use it after all.
+  route('POST /v1/admin/accounts/:id/email/allow', async (r) => ({
+    body: { account: await allowPersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
   })),
   // Imported authors: listed apart, and erasable (review of PR32).
   route('GET /v1/admin/authors', async (r) => ({ body: { authors: await listAuthors(ctxOf(r)) } })),
@@ -212,6 +242,9 @@ export const peopleRoutes: Route[] = [
       },
     }
   }),
+  route('GET /v1/admin/accounts/:id/to-check', async (r) => ({
+    body: await toCheck(ctxOf(r), r.params.id as string),
+  })),
   route('GET /v1/admin/accounts/:id/apps', async (r) => ({
     body: { apps: await adminApps(ctxOf(r), r.params.id as string) },
   })),
@@ -258,6 +291,7 @@ export const peopleRoutes: Route[] = [
       body: await updateSettings(ctxOf(r), {
         base: b.base,
         name: b.name,
+        publicUrl: b.publicUrl,
         curatorsInvite: b.curatorsInvite,
         rateLimit: b.rateLimit,
         factoryUrl: b.factoryUrl,

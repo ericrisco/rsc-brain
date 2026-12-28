@@ -7,43 +7,69 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 
 ## Las pantallas
 
-- **Inicio** lista tus cerebros con lo que te espera: propuestas por aprobar y cambios por revisar después.
+- **Inicio** lista tus cerebros con lo que te espera: las propuestas por aprobar.
 - **Descripción general** (de un cerebro) muestra sus cifras, las sesiones de hoy, las propuestas que esperan aprobación y
   la salud de la wiki. Un cerebro nuevo muestra tres primeros pasos: conectar tu agente, pedirle que guarde su
   primera entrada e importar una carpeta de documentación.
 - **Diario** es lo que anotaron agentes y personas, sesión a sesión. Un curador resuelve un **conflicto** (dos
   entradas que dicen lo contrario) y escribe una **corrección** cuando un agente se equivocó.
-- **Wiki** es el conocimiento compilado, en cuatro pestañas: las páginas, las decisiones, el grafo y el registro. Una
-  wiki de más de 1500 páginas se abre por sus áreas (la primera parte de cada dirección), primero la que se ha
-  escrito más tarde, y su filtro busca en todos los títulos y direcciones. **Nueva página** escribe una página a mano. La de un curador entra directamente en la wiki. La de un colaborador entra
-  como propuesta: en un cerebro que aplica los cambios al momento (lo normal) ya está en la wiki y espera en
-  «Revisar después» de los curadores; con «Preguntar antes» espera en Propuestas. Cada página guarda su
-  historial; un curador puede protegerla.
-- **Por revisar** reúne en dos pestañas todo lo que espera una decisión. **Propuestas** son cambios que aún no están en la wiki. Un curador los aprueba, todos o por partes, o los
-  devuelve con un comentario.
-- **Revisar después**, la otra pestaña (curadores), guarda lo que agentes, y colaboradores desde la web, ya cambiaron en un
-  cerebro que aplica los cambios al momento. Cada cambio enseña todo lo que cambió: el texto y también el título, el
-  resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección. Un curador conserva cada cambio o lo deshace, entero o por partes.
-  Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas líneas entran y salen, se pliega y se
-  puede marcar como vista (`j` y `k` van de una a otra, `v` la marca; ninguna tecla conserva ni deshace). En la lista
-  puedes elegir varios cambios, o todos, y conservarlos juntos.
-  Solo los cambios que un curador hace en la web cuentan como revisados al escribirse. **Conservado por un agente**
-  lista lo que conservó por su cuenta una clave a la que dejaste escribir en la wiki, con su motivo. Consérvalo tú
-  también, y cuenta como revisado por una persona, o deshazlo. La página dice siempre cuál de los dos la revisó.
-  Un agente nunca conserva un cambio que hizo o propuso su propia cuenta, ni uno que devuelve a la página una versión
-  que escribió su cuenta, o que aún lleva texto de su cuenta que ninguna persona ha revisado. Si usa un token tuyo, conserva lo que cambia una cuenta
-  de servicio como RSC Factory, pero no lo que cambian tus otros agentes con tus tokens.
+- **Wiki**, en la barra lateral, es el conocimiento compilado, en cuatro entradas propias:
+  - **Páginas** se abre con lo que contiene la wiki y lo que ha cambiado hoy, lo último que ha cambiado, sus áreas y
+    las páginas a las que más llevan las demás. Un área es la primera parte de una dirección. Hasta 200 páginas, cada área
+    enseña las suyas; con más, las áreas más grandes, o las que han cambiado últimamente cuando todas son parecidas, con
+    todas ellas a un clic y con un buscador por su nombre. Escribe en el buscador o abre un área, y
+    tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con las
+    flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección, para
+    volver a ello o enviarlo, y se pone al día solo mientras lo tienes abierto.
+  - **Grafo** es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
+- **Nueva página**, en Páginas, escribe una a mano, y ya está en la wiki: la de un curador, directamente; la de un
+  colaborador, como una propuesta que se aplica. Cada página guarda su historial; un curador puede protegerla.
+- **El registro** tiene una línea por cada cambio, primero los más nuevos. **Deshacer**
+  (curadores), en la línea de un cambio que hizo un agente o un colaborador, lo abre: enseña cada parte antes y después
+  (el texto y también el título, el resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección) y
+  el botón que lo deshace, entero o por partes. Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas
+  líneas entran y salen, se pliega y se puede marcar como vista.
+- **Por revisar** guarda las propuestas, que son lo que espera a una persona: cambios en una página protegida o contra la
+  corrección de una persona. Aún no están en la wiki. Un curador las aprueba, enteras o por partes, o las devuelve con un
+  comentario. Todo lo demás que envían los agentes ya está en la wiki y no espera a nadie. Cuando espera algo en más de un
+  cerebro de los que curas, **Todo por revisar**, al pie de la barra lateral, lo reúne en una lista, lo más antiguo
+  primero, que se filtra por cerebro y por el motivo de la espera. Cada una que decides lleva a la siguiente, y
+  puedes dejar alguna para luego.
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas
   discrepan a propósito.
 - **Uso de la memoria** (curadores), una pestaña de Salud, enseña cuánto usan los agentes de lo que se les muestra, qué los confundió, con
   enlaces para corregirlo, editarlo u olvidarlo, y qué caduca pronto. Cada entrada y cada página dicen **Cómo lo
   valoraron los agentes**.
+- **Sleep** es un repaso de toda la memoria, que hace tu agente cuando le dices «haz Sleep»: lleva a páginas lo útil, junta lo
+  que se dice dos veces, corrige lo que confundió a alguien y te deja una lista con lo que solo puede decidir una persona. No
+  empieza solo. En **Uso de la memoria** ves si hace falta y por qué, qué cambió el último y qué te dejó, y lo deshaces entero
+  con un botón, también desde el **Registro**. Con ese botón paras también uno en marcha. Si alguien cambió después una de sus páginas, se te pregunta antes. Cambia 20
+  páginas como mucho, respeta las páginas protegidas y las correcciones, y no olvida ni borra nada. En **Ajustes** → Salud se
+  apaga, y se elige cada cuántas horas toca y con cuántas entradas nuevas.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
-  repositorios vinculados al cerebro, cómo escriben los agentes en la wiki, cuánto duran las entradas, importar
+  repositorios vinculados al cerebro, cuánto duran las entradas, importar
   y exportar, y archivar.
-- **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
-  cada agente. **Personas** y **Administración** son para quien invita y gestiona la instalación.
+- **Modo**, en el menú de tu cuenta, es claro, oscuro o el de tu sistema. **Más contraste** es un interruptor aparte, para
+  cualquiera de ellos: cada palabra a 7:1, cada borde dibujado y nada dicho solo con el color. Mientras no lo toques, es
+  como lo pida tu sistema.
+- **Perfil** tiene cuatro pestañas. **Cuenta**: el nombre que leen los demás y el correo con el que inicias sesión.
+  **Seguridad**: tu contraseña, el segundo factor y cerrar sesión en todas partes. **Agentes**: las aplicaciones que
+  conectaste y tus tokens, cada uno con el botón que lo detiene. **Avisos**: los correos que recibes. También puedes cambiar
+  tu nombre en tu propia ficha de Personas; nadie más puede. **Conecta tu agente** da los pasos exactos para cada agente.
+  Un correo que cambias tú queda **sin confirmar**: entras con él como siempre, y si alguien da acceso a ese correo lo aceptas
+  con el enlace de la invitación. Se confirma al aceptarla, o cuando quien administra lo confirma en tu ficha de Personas.
+  Si quien administra te quita un correo que te pusiste, no puedes volver a ponértelo hasta que te lo permita.
+  **Administración** es para quien gestiona la instalación. Su nombre, su dirección y su logotipo están en **Marca**.
+- **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
+  curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan
+  ella y sus agentes, cambiarle el rol o añadirla a un cerebro; quien administra también cambia sus permisos, le da un
+  enlace para una contraseña nueva, revoca uno de sus agentes y la desactiva. Las invitaciones esperan en la misma lista.
+  Un cambio de rol y una salida de un cerebro se pueden deshacer durante unos segundos. Si la administración nombra, cambia
+  o quita a un curador, todos los curadores de ese cerebro reciben un aviso en su inicio, durante 30 días (y por correo, si está puesto).
+  Una invitación da, al aceptarla, solo lo que quien la envió aún puede dar; a quien entra se le dice qué ha faltado y a
+  quién pedírselo. Si quien tenía el enlace deja de poder tenerlo, el enlace deja de funcionar y la invitación se queda:
+  la lista dice que hay que reenviarla y quien la dio recibe un aviso.
 
 Las horas se muestran en la zona horaria de tu navegador, en todas las pantallas.
 

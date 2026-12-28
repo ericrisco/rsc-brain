@@ -7,6 +7,11 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { PALEST } from '../../web/src/graph/camera.ts'
+import { COLOURS } from '../../web/src/graph/communities.ts'
+import { mix, type Rgb, css as rgba, strength } from '../../web/src/graph/spheres.ts'
+import { TONES } from '../../web/src/lib/people.ts'
+import { palette } from '../../web/src/scene/colours.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
 const shared = readFileSync(new URL('shared.css', STYLES), 'utf8')
@@ -39,7 +44,8 @@ function blocks(css: string): Block[] {
   return out
 }
 
-type Mode = 'light' | 'dark' | 'contrast'
+type Mode = 'light' | 'dark' | 'contrast' | 'contrast-dark'
+const HIGH: Mode[] = ['contrast', 'contrast-dark']
 // What a mode chosen by the person sees: :root, then its own block.
 function chosen(sheet: Block[], mode: Mode) {
   const vars = new Map<string, string>()
@@ -52,11 +58,12 @@ function chosen(sheet: Block[], mode: Mode) {
   return vars
 }
 // What the system's preference gives with no choice (no data-theme): :root, then its media block.
+// `query`: what it asks for; two things at once are a block of their own, over those of each.
 function system(sheet: Block[], query: string) {
   const vars = new Map<string, string>()
   for (const b of sheet) if (!b.media && b.selector === ':root') for (const [k, v] of b.vars) vars.set(k, v)
   for (const b of sheet)
-    if (b.media?.includes(query) && b.selector === ':root:not([data-theme])')
+    if (b.media === `(${query})` && b.selector === ':root:not([data-theme])')
       for (const [k, v] of b.vars) vars.set(k, v)
   return vars
 }
@@ -73,6 +80,42 @@ const lum = (v: string) => {
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   }) as [number, number, number]
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+// How far apart two colours look (ΔE in OKLab, ×100): to somebody who sees them all, and to somebody who does not see
+// red (protanopia) or green (deuteranopia), by the matrices of Machado, Oliveira and Fernandes (2009).
+type Eyes = 'all' | 'no red' | 'no green'
+const EYES: Record<Exclude<Eyes, 'all'>, number[][]> = {
+  'no red': [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  'no green': [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+}
+const seenAs = (v: string, eyes: Eyes) => {
+  const c = hex(v).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4))
+  const by = (m: number[]) => m.reduce((sum, k, i) => sum + k * (c[i] as number), 0)
+  const [r, g, b] = (eyes === 'all' ? c : EYES[eyes].map((m) => Math.min(1, Math.max(0, by(m))))) as [
+    number,
+    number,
+    number,
+  ]
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ] as const
+}
+const apart = (a: string, b: string, eyes: Eyes) => {
+  const [p, q] = [seenAs(a, eyes), seenAs(b, eyes)]
+  return 100 * Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
 }
 function resolve(vars: Map<string, string>, value: string, depth = 0): string {
   const m = /^var\((--[\w-]+)\)$/.exec(value)
@@ -146,7 +189,8 @@ export const DARK: Record<string, string> = {
 
 const sharedBlocks = blocks(shared)
 const brain = [...sharedBlocks, ...blocks(tokens)]
-const MODES: Mode[] = ['light', 'dark', 'contrast']
+const MODES: Mode[] = ['light', 'dark', 'contrast', 'contrast-dark']
+const BOTH = 'prefers-contrast: more) and (prefers-color-scheme: dark'
 
 describe('shared tokens (shared.css)', () => {
   it('says which version it is, so the copies in both repos can be compared', () => {
@@ -253,6 +297,39 @@ describe('shared tokens (shared.css)', () => {
 })
 
 describe("Brain's tokens over the shared ones (tokens.css)", () => {
+  it('more contrast on dark: chosen or asked by the system, black ground and white text, a 3px focus (C7)', () => {
+    const asked = new Map([
+      ...system(brain, 'prefers-color-scheme: dark'),
+      ...system(brain, 'prefers-contrast: more'),
+      ...system(brain, BOTH),
+    ])
+    for (const vars of [chosen(brain, 'contrast-dark'), asked]) {
+      assert.equal(vars.get('--surface'), '#000000')
+      assert.equal(vars.get('--text'), '#ffffff')
+      assert.equal(vars.get('--focus-w'), '3px')
+    }
+    // Every value one of the others sets, it sets too: nothing of the light one is left under it.
+    const own = brain.find((b) => b.selector === ':root[data-theme="contrast-dark"]')?.vars
+    for (const mode of ['dark', 'contrast'] as const)
+      for (const b of brain)
+        if (b.selector === `:root[data-theme="${mode}"]`)
+          for (const k of b.vars.keys()) assert.ok(own?.has(k), `${k}, which ${mode} sets`)
+    // In both ways to get there, the same.
+    for (const [k, v] of own ?? []) assert.equal(asked.get(k), v, k)
+  })
+
+  it('hold every colour the brain of the sign-in asks for: an amber and a blue, in each mode', () => {
+    for (const mode of MODES) {
+      const vars = new Map([...chosen(sharedBlocks, mode), ...chosen(brain, mode)])
+      const p = palette(mode, (name) => {
+        assert.match(vars.get(name) ?? '', /^#[0-9a-f]{6}$/i, `${mode}: ${name}`)
+        return vars.get(name) as string
+      })
+      assert.ok(p.hot[0] > p.hot[1] && p.hot[1] > p.hot[2], `${mode}: the warm one is an amber`)
+      assert.ok(p.cool[2] > p.cool[1] && p.cool[1] > p.cool[0], `${mode}: the cool one is a blue`)
+    }
+  })
+
   it('give the screens their names as aliases of the shared ones', () => {
     const vars = chosen(brain, 'light')
     assert.equal(vars.get('--sans'), 'var(--font-sans)')
@@ -264,7 +341,8 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
   })
 
   for (const mode of MODES) {
-    const floor = mode === 'contrast' ? 7 : 4.5
+    const high = HIGH.includes(mode)
+    const floor = high ? 7 : 4.5
     it(`the words read at ${floor}:1 on their grounds, in ${mode}`, () => {
       const vars = chosen(brain, mode)
       for (const [ink, ground] of [
@@ -290,25 +368,75 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       }
     })
 
-    it(`an edge that is all a control shows reaches ${mode === 'contrast' ? '4.5' : '3'}:1, in ${mode}`, () => {
+    it(`an edge that is all a control shows reaches ${high ? '4.5' : '3'}:1, in ${mode}`, () => {
       const vars = chosen(brain, mode)
       const c = contrast(vars, '--control-strong', '--surface')
-      assert.ok(
-        c >= (mode === 'contrast' ? 4.5 : 3),
-        `--control-strong on --surface in ${mode}: ${c.toFixed(2)}:1`,
-      )
+      assert.ok(c >= (high ? 4.5 : 3), `--control-strong on --surface in ${mode}: ${c.toFixed(2)}:1`)
     })
 
-    it(`the ten community hues stand out from the graph's well and from each other, in ${mode}`, () => {
+    it(`the six community hues stand out from the graph's well and from each other, in ${mode}`, () => {
       const vars = chosen(brain, mode)
       const seen = new Set<string>()
-      for (let k = 0; k < 10; k++) {
+      for (let k = 0; k < COLOURS; k++) {
         const name = `--graph-c${k}`
         assert.ok(contrast(vars, name, '--raised') >= 3, `${name} on --raised in ${mode}`)
+        assert.ok(contrast(vars, name, '--graph-space') >= 3, `${name} on --graph-space in ${mode}`)
         const v = (vars.get(name) as string).toLowerCase()
         assert.ok(!seen.has(v), `${name} repeats a hue`)
         seen.add(v)
       }
+    })
+
+    it(`every two of the six hues, and each and the quiet colour, are told apart by any eyes, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const names = [...Array.from({ length: COLOURS }, (_, k) => `--graph-c${k}`), '--graph-quiet']
+      const close: string[] = []
+      for (const [i, a] of names.entries())
+        for (const b of names.slice(0, i))
+          for (const eyes of ['all', 'no red', 'no green'] as const) {
+            const d = apart(vars.get(a) as string, vars.get(b) as string, eyes)
+            // The quiet colour is told by its greyness too: a little less for those who see every hue.
+            const least = eyes !== 'all' ? 8 : a === '--graph-quiet' ? 10 : 15
+            if (d < least) close.push(`${a} and ${b}, ${eyes}: ${d.toFixed(1)} < ${least}`)
+          }
+      assert.deepEqual(close, [])
+    })
+
+    it(`the quiet colour is quieter than every hue, and no hue is violet or outweighs the rest, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const spread = (v: string) => Math.max(...hex(v)) - Math.min(...hex(v))
+      const hues = Array.from({ length: COLOURS }, (_, k) => vars.get(`--graph-c${k}`) as string)
+      for (const v of hues) {
+        assert.ok(spread(v) > 2 * spread(vars.get('--graph-quiet') as string), v)
+        // The band the look forbids on the page (test/browser/look.ts): 250° to 300°.
+        const [r, g, b] = hex(v)
+        const [max, d] = [Math.max(r, g, b), spread(v)]
+        const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+        const deg = (h * 60 + 360) % 360
+        assert.ok(deg < 250 || deg > 300, `${v} is violet (${Math.round(deg)}°)`)
+      }
+      if (mode === 'light')
+        for (const [k, v] of hues.entries()) {
+          const c = contrast(vars, `--graph-c${k}`, '--graph-space')
+          assert.ok(c <= 7, `${v} is heavier than the rest: ${c.toFixed(2)}:1`)
+        }
+    })
+
+    it(`dark and high contrast hold the same graph, chosen or asked by the system: ${mode}`, () => {
+      if (mode === 'light') return
+      const ask =
+        mode === 'dark' ? 'prefers-color-scheme: dark' : mode === 'contrast' ? 'prefers-contrast: more' : BOTH
+      const [a, b] = [chosen(brain, mode), system(blocks(tokens), ask)]
+      for (const [k, v] of a) if (k.startsWith('--graph-')) assert.equal(b.get(k), v, k)
+    })
+
+    it(`in the cloud, names read at 4.5:1 or more at their palest and the small communities at 3:1, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const [t, g] = [hex(vars.get('--text') as string), hex(vars.get('--graph-space') as string)]
+      const pale = t.map((v, k) => Math.round(v * PALEST + (g[k] as number) * (1 - PALEST)))
+      vars.set('--pale', `#${pale.map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+      assert.ok(contrast(vars, '--pale', '--graph-space') >= 4.5)
+      assert.ok(contrast(vars, '--graph-quiet', '--graph-space') >= 3)
     })
 
     it(`the graph's pages and what is picked stand out from its well, in ${mode}`, () => {
@@ -334,7 +462,7 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
   it('dark: edges, muted words, pills and the quiet graph are raised, chosen or asked by the system', () => {
     const asked = new Map(chosen(sharedBlocks, 'dark'))
     for (const b of blocks(tokens))
-      if (b.media?.includes('prefers-color-scheme: dark') && b.selector === ':root:not([data-theme])')
+      if (b.media === '(prefers-color-scheme: dark)' && b.selector === ':root:not([data-theme])')
         for (const [k, v] of b.vars) asked.set(k, v)
     const picked = chosen(brain, 'dark')
     for (const vars of [picked, asked]) {
@@ -382,8 +510,90 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       assert.equal(high.get(k), v, k)
   })
 
+  for (const mode of HIGH)
+    it(`the node furthest away still reads at 3:1 on the ground, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const rgb = (name: string) => [...hex(vars.get(name) as string)] as Rgb
+      for (const name of [...Array.from({ length: COLOURS }, (_, k) => `--graph-c${k}`), '--graph-quiet']) {
+        const far = mix(rgb('--graph-space'), rgb(name), strength(0, 1, true))
+        const [r, g, b] = (rgba(far).match(/\d+/g) ?? []).map(Number) as [number, number, number]
+        vars.set('--far', `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+        const c = contrast(vars, '--far', '--graph-space')
+        assert.ok(c >= 3, `${name}: ${c.toFixed(2)}:1`)
+      }
+    })
+
   it('the pick in the graph has a thicker ring in high contrast', () => {
     assert.equal(chosen(brain, 'light').get('--graph-ring'), '2.5')
-    assert.equal(chosen(brain, 'contrast').get('--graph-ring'), '4')
+    for (const mode of HIGH) assert.equal(chosen(brain, mode).get('--graph-ring'), '4', mode)
+  })
+})
+
+describe('what the sheets of the web use', () => {
+  const files = readdirSync(STYLES).filter((f) => f.endsWith('.css'))
+  const sheets = files.map((f) => ({
+    f,
+    css: readFileSync(new URL(f, STYLES), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+  }))
+  // The tokens: what any sheet sets for the whole page (charts.css has its own).
+  const all = [...brain, ...sheets.flatMap((x) => (x.f === 'charts.css' ? blocks(x.css) : []))]
+  const seen = [
+    ...MODES.map((m) => [m, chosen(all, m)] as const),
+    ['the system in dark', system(all, 'prefers-color-scheme: dark')] as const,
+    ['the system in contrast', system(all, 'prefers-contrast: more')] as const,
+    ['the system in contrast and dark', system(all, BOTH)] as const,
+  ]
+  it('every var() with no fallback is a token of each mode, or set by the sheet that uses it', () => {
+    let used = 0
+    const missing: string[] = []
+    for (const { f, css } of sheets) {
+      const own = new Set([...css.matchAll(/(?:^|[;{\s])(--[\w-]+)\s*:/g)].map((m) => m[1]))
+      const tokenSheet = f === 'shared.css' || f === 'tokens.css'
+      for (const [, name] of css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+        used += 1
+        for (const [mode, vars] of seen)
+          if (!vars.has(name as string) && (tokenSheet || !own.has(name)))
+            missing.push(`${f}: ${name} in ${mode}`)
+      }
+    }
+    assert.ok(used > 500, `${used} read: the search still finds them`)
+    assert.deepEqual([...new Set(missing)], [])
+  })
+  // The words over a colour of the charts (a tile of the map of a wiki, a name on a bar): C7.
+  for (const mode of HIGH)
+    it(`the words of the charts read at 7:1 on every colour they lie on, in ${mode}`, () => {
+      const vars = chosen(
+        [...brain, ...sheets.filter((x) => /charts|activity/.test(x.f)).flatMap((x) => blocks(x.css))],
+        mode,
+      )
+      for (const k of ['0', '1', '2', '3', '4']) {
+        const c = contrast(vars, '--shade-ink', `--shade-${k}`)
+        assert.ok(c >= 7, `--shade-ink on --shade-${k} in ${mode}: ${c.toFixed(2)}:1`)
+      }
+      for (const k of ['1', '2', '3', '4']) {
+        const c = contrast(vars, `--viz-${k}`, '--surface')
+        assert.ok(c >= 4.5, `--viz-${k} on --surface in ${mode}: ${c.toFixed(2)}:1`)
+      }
+    })
+  it('each tone of a person is a hue of its own, whole on the edge of their mark', () => {
+    const css = sheets.find((x) => x.f === 'people.css')?.css ?? ''
+    const base = /\.avatar \{[^}]*--tone: var\((--[\w-]+)\)/.exec(css)?.[1]
+    const more = [...css.matchAll(/\.avatar\.tone-(\d+) \{\s*--tone: var\((--[\w-]+)\)/g)]
+    assert.deepEqual(
+      more.map((m) => Number(m[1])),
+      Array.from({ length: TONES - 1 }, (_, i) => i + 1),
+    )
+    const hues = [base, ...more.map((m) => m[2])] as string[]
+    assert.match(css, /\.avatar \{[^}]*border: var\(--line\) solid var\(--tone\)/)
+    for (const mode of MODES) {
+      const vars = chosen(brain, mode)
+      assert.equal(new Set(hues.map((h) => vars.get(h))).size, TONES, mode)
+      for (const h of hues)
+        for (const ground of ['--ground', '--surface', '--raised'])
+          assert.ok(
+            contrast(vars, h, ground) >= 3,
+            `${h} on ${ground} in ${mode}: ${contrast(vars, h, ground)}`,
+          )
+    }
   })
 })

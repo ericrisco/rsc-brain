@@ -53,13 +53,13 @@ test('CA10 (web): a copy that fails shows the band of the administration until a
     await expect(page.getByRole('note').filter({ hasText: 'The last copy failed' })).toContainText(
       'rsc-brain cannot write in the folder of the copies',
     )
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     await expect(page.getByRole('alert').filter({ hasText: 'The last copy failed' })).toBeVisible()
   } finally {
     await chmod(dir, 0o700)
   }
   await makeCopy(page, /Copy made:/)
-  await page.goto('/admin/people')
+  await page.goto('/admin/services')
   await expect(page.getByRole('heading', { level: 1, name: 'Administration' })).toBeVisible()
   await expect(page.getByText('The last copy failed')).toHaveCount(0)
 })

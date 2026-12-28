@@ -1000,6 +1000,47 @@ said_web_updates() {
   return 0
 }
 
+# The address people open is kept with the data, and links are made with it: it changes once the service answers at the new
+# one, after these settings. So what is left to do is written down before them, one line for each address left behind (when
+# that began, and which it was), and stays there until rsc-brain has done it: an install cut in between is finished by the
+# next one, or by an update.
+MOVES=address.moves
+leaves_address() {
+  [ -n "$OLD_SITE" ] && [ "$OLD_SITE" != "$SITE" ] || return 0
+  {
+    [ ! -f "$DIR/$STATE/$MOVES" ] || while read -r since from; do
+      [ "$from" = "$OLD_SITE" ] || printf '%s %s\n' "$since" "$from"
+    done <"$DIR/$STATE/$MOVES"
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$OLD_SITE"
+  } >"$DIR/$STATE/$MOVES.new" &&
+    mv -f "$DIR/$STATE/$MOVES.new" "$DIR/$STATE/$MOVES"
+}
+# rsc-brain changes it only while it is one of those, and nobody chose it by hand since; if it is another, it says which.
+# With nothing left to do, it is only asked. Never a failure: the rest is done.
+move_address() {
+  if [ ! -f "$DIR/$STATE/$MOVES" ]; then
+    moved=$(dc exec -T app rsc-brain address --from "$SITE" --to "$SITE" 2>/dev/null </dev/null) && [ -n "$moved" ] && say "$moved"
+    return 0
+  fi
+  last=''
+  while read -r since from; do
+    if ! moved=$(dc exec -T app rsc-brain address --from "$from" --to "$SITE" --since "$since" 2>/dev/null </dev/null); then
+      say "Links and invitations may still use $from: run install again,"
+      say 'or change the address in the web, in Administration > Branding.'
+      return 0
+    fi
+    [ -z "$moved" ] || last=$moved
+  done <"$DIR/$STATE/$MOVES"
+  [ -z "$last" ] || say "$last"
+  rm -f "${DIR:?}/${STATE:?}/${MOVES:?}"
+}
+# A change of address that an install left half done, finished by an update: also by one with nothing newer to go to.
+finish_address() {
+  [ -f "$DIR/$STATE/$MOVES" ] || return 0
+  SITE=$(env_get RSC_BRAIN_SITE)
+  move_address
+}
+
 install() {
   # Where, and what is there already.
   if [ -z "$DIR" ]; then
@@ -1016,6 +1057,7 @@ install() {
     OLD_NAME=$(env_get RSC_BRAIN_NAME)
     OLD_DB=$(env_get RSC_BRAIN_DB)
     OLD_IMAGE=$(env_get RSC_BRAIN_IMAGE)
+    OLD_SITE=$(env_get RSC_BRAIN_SITE)
     [ -n "$NAME" ] && [ "$NAME" != "$OLD_NAME" ] && usage "The installation in \"$DIR\" is called $OLD_NAME; its name cannot change."
     NAME=$OLD_NAME
     [ -n "$DB" ] && [ "$DB" != "$OLD_DB" ] &&
@@ -1356,6 +1398,9 @@ install() {
     fi
     write_companion_compose || failed 4 "Could not write \"$DIR/compose.companion.yaml\"."
   fi
+  if [ "$REINSTALL" = 1 ]; then
+    leaves_address || failed 4 "Cannot write in \"$DIR/$STATE\"."
+  fi
   if [ "$REINSTALL" = 1 ]; then write_env "$DIR/.env" || failed 4 "Could not write \"$DIR/.env\"."; fi
   STARTED=1
   save_state
@@ -1399,6 +1444,7 @@ install() {
   fi
   rm -f "${DIR:?}/${STATE:?}/env.previous" "${DIR:?}/last-failure.log"
   trap - HUP INT TERM
+  [ "$REINSTALL" = 0 ] || move_address
   [ "$WEB_UPDATES" != 1 ] || install_web_updates
 
   if [ "$JSON" = 1 ]; then
@@ -1981,6 +2027,7 @@ update() {
   if [ -n "$IMAGE" ]; then
     if [ "$IMAGE" = "$old_image" ]; then
       out "rsc-brain runs $IMAGE already. Nothing to update."
+      finish_address
       exit 0
     fi
     docker image inspect "$IMAGE" >/dev/null 2>&1 </dev/null ||
@@ -1995,6 +2042,7 @@ update() {
     fi
     if same_version "$VERSION" "$UPDATE_FROM" || { [ -z "$asked" ] && ! newer "$VERSION" "$UPDATE_FROM"; }; then
       out "rsc-brain $UPDATE_FROM is installed and $VERSION is the newest asked for. Nothing to update."
+      finish_address
       exit 0
     fi
     newer "$VERSION" "$UPDATE_FROM" ||
@@ -2138,6 +2186,7 @@ update() {
   SHIELD=0
   trap - HUP INT TERM
   checkpoint update-signals-back
+  finish_address
   updater_refresh
   if [ "$JSON" = 1 ]; then
     printf '{"from":%s,"to":%s,"image":%s,"copy":%s,"dir":%s}\n' "$(json_str "$UPDATE_FROM")" \

@@ -4,8 +4,10 @@
 // processing that moves on each read; the audit, paged, and its download with the same rows; the health of
 // the service; the logo. In the server's own words, and checked against the description like the rest.
 import { createHash } from 'node:crypto'
+import type { AppError } from '../../../src/core/errors.ts'
 import { imageInfo } from '../../../src/core/images.ts'
 import { csvCell } from '../../../src/domain/auditlog.ts'
+import { addressOf } from '../../../src/domain/installation.ts'
 
 export type Answer = {
   status: number
@@ -16,13 +18,24 @@ export type Answer = {
 }
 type Who = { id: string; name: string; email: string; isAdmin: boolean } | null
 export type AdminScen = {
+  invitations: Array<{ id: string; email: string; status: string }>
   name: string
+  publicUrl: string
   factoryUrl: string | null
   mail: boolean
-  accounts: Array<{ id: string; name: string; email: string; password?: string; totp?: boolean }>
+  accounts: Array<{
+    id: string
+    name: string
+    email: string
+    password?: string
+    totp?: boolean
+    mine?: string
+  }>
   // The sessions of the scenario: a restore ends them all.
   sessions: Set<string>
   brains: Array<{ slug: string }>
+  // Nobody decided about search by meaning yet: the installation is new.
+  undecided: boolean
   // The states forced on the scenario's screens.
   states: ReadonlyMap<string, string>
 }
@@ -66,6 +79,8 @@ type Fx = {
     done: number
     total: number
     offReason?: string | null
+    // Somebody decided about it. A new installation, or one made before the setup asked, has nobody who did.
+    decided?: boolean
   }
   openai: { last4: string } | null
   ollama: { url: string } | null
@@ -469,7 +484,7 @@ const settingsView = (s: AdminScen) => {
   const f = fxOf(s)
   return {
     name: s.name,
-    publicUrl: 'http://127.0.0.1',
+    publicUrl: s.publicUrl,
     curatorsInvite: false,
     rateLimit: f.rateLimit,
     rateLimitDefault: 600,
@@ -552,6 +567,7 @@ function meaningView(s: AdminScen) {
   const m = f.meaning
   return {
     enabled: m.enabled,
+    decided: m.enabled || (m.decided ?? !s.undecided),
     provider: m.provider,
     model:
       m.provider === 'openai'
@@ -648,6 +664,20 @@ const admin =
   }
 
 export const ADMIN_OPS: Record<string, Op> = {
+  // Nobody has anything to check here: the browser tests say who does.
+  'GET /v1/admin/accounts/{id}/to-check': {
+    run: admin(({ s, params }) => {
+      const a = s.accounts.find((x) => x.id === params.id)
+      const stays =
+        a?.mine !== undefined && a.mine !== a.email
+          ? s.invitations.find((i) => i.email === a.email && i.status === 'pending')
+          : undefined
+      return {
+        status: 200,
+        body: { staysOpen: stays ? { id: stays.id, email: stays.email } : null, mail: null, services: [] },
+      }
+    }),
+  },
   'GET /v1/admin/authors': {
     screen: 'people',
     run: admin(({ s }) => ({ status: 200, body: { authors: fxOf(s).authors } })),
@@ -675,7 +705,7 @@ export const ADMIN_OPS: Record<string, Op> = {
       (c) => {
         const { s, body: b } = c
         const f = fxOf(s)
-        const fields = ['name', 'curatorsInvite', 'rateLimit', 'factoryUrl']
+        const fields = ['name', 'publicUrl', 'curatorsInvite', 'rateLimit', 'factoryUrl']
         if (baseProblem(b.base, fields))
           return invalid(
             `"base" holds what each field was when you read it: ${fields.join(', ')}.`,
@@ -702,6 +732,16 @@ export const ADMIN_OPS: Record<string, Op> = {
           if (got !== null && typeof got === 'object') return got
           factory = got
         }
+        let address: string | undefined
+        if (b.publicUrl !== undefined) {
+          // As the server takes it, and says why not.
+          try {
+            address = b.publicUrl === s.publicUrl ? s.publicUrl : addressOf(b.publicUrl)
+          } catch (e) {
+            const no = e as AppError
+            return invalid(no.message, no.howToProceed)
+          }
+        }
         const now = settingsView(s) as Record<string, unknown>
         const base = (b.base ?? null) as Record<string, unknown> | null
         if (base) {
@@ -710,11 +750,13 @@ export const ADMIN_OPS: Record<string, Op> = {
         }
         const next: Record<string, unknown> = {}
         if (name !== undefined && name !== s.name) next.name = name
+        if (address !== undefined && address !== s.publicUrl) next.publicUrl = address
         if (lim !== undefined && lim !== f.rateLimit) next.rateLimit = lim
         if (factory !== undefined && factory !== s.factoryUrl) next.factoryUrl = factory
         if (!Object.keys(next).length)
           return { status: 200, body: { ...now, ...(base ? { unchanged: true } : {}) } }
         if (next.name !== undefined) s.name = next.name as string
+        if (next.publicUrl !== undefined) s.publicUrl = next.publicUrl as string
         if (next.rateLimit !== undefined) f.rateLimit = next.rateLimit as number
         if (next.factoryUrl !== undefined) s.factoryUrl = next.factoryUrl as string | null
         audited(c, 'settings.update', JSON.stringify(next))
@@ -883,6 +925,7 @@ export const ADMIN_OPS: Record<string, Op> = {
     run: admin(
       (c) => {
         fxOf(c.s).meaning.enabled = false
+        fxOf(c.s).meaning.decided = true
         fxOf(c.s).meaning.offReason = null
         audited(c, 'meaning.disable', '')
         return { status: 200, body: meaningView(c.s) }

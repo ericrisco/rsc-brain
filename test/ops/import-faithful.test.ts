@@ -48,10 +48,8 @@ const PEOPLE = new Set([
   'actor_id',
 ])
 // A session open in A comes in closed (its key is A's): its state is the one thing that may differ.
-// An import is a person's act: its pages come in reviewed, whatever they were (spec learning-memory A1, plan §3.1).
 const MAY_DIFFER: Record<string, string[]> = {
   sessions: ['status', 'closed_at'],
-  pages: ['reviewed_revision'],
 }
 const SCOPE: Record<string, string> = {
   sessions: 'brain_id = $1',
@@ -110,7 +108,7 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
   let bWeb: string
 
   before(async () => {
-    a = await world({ askFirst: true })
+    a = await world({ allWait: true })
     b = await world({ secret: 'another-installation-secret-of-32-characters-at-least' })
     const person = async (w: World, name: string, email: string, o: Json = {}) => {
       const p = await w.person(name, { email, ...o })
@@ -295,11 +293,6 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
     }
     // The ids are the original ones (no clash in B).
     assert.ok(await b.db.one('SELECT 1 FROM entries WHERE id = $1', [ids.e1]))
-    const unreviewed = await b.db.one(
-      `SELECT count(*)::int AS n FROM pages p JOIN brains b ON b.id = p.brain_id
-        WHERE b.slug = 'copy' AND p.reviewed_revision <> p.revision`,
-    )
-    assert.equal(unreviewed?.n, 0, 'every imported page is reviewed')
   })
 
   it("finds people by email only among the brain's members; everyone else is an author who never signs in", async () => {
@@ -714,6 +707,21 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
     await b.call(P('beric').key, 'POST', '/v1/brains', { slug: 'wrapped', name: 'Wrapped' })
     const report = await imp(b, bWeb, 'wrapped', await zipOf(files))
     assert.equal(report.kind, 'faithful')
+  })
+
+  it('a member who put that email on themselves is not who wrote it: an author, as anybody unknown', async () => {
+    await b.call(P('beric').key, 'POST', '/v1/brains', { slug: 'copy-own', name: 'Copy own' })
+    const was = async (email: string | null) =>
+      b.db.query('UPDATE accounts SET confirmed_email = $2 WHERE id = $1', [P('beric').id, email])
+    await was(null)
+    const report = await imp(b, bWeb, 'copy-own', exported)
+    await was('eric@example.com')
+    assert.equal(report.kind, 'faithful')
+    const mine = await b.db.query(
+      `SELECT 1 FROM entries e JOIN brains x ON x.id = e.brain_id WHERE x.slug = 'copy-own' AND e.author_id = $1`,
+      [P('beric').id],
+    )
+    assert.equal(mine.length, 0)
   })
 })
 

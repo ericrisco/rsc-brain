@@ -4,7 +4,7 @@
 // audit's filters become the same rows on screen and in the download.
 
 import { formatNumber, locale } from '../locale.ts'
-import { localizeMessage } from '../text.ts'
+import { localizeMessage, T } from '../text.ts'
 import { SAFE_URL } from './activity.ts'
 
 export type InstallationRead = {
@@ -17,7 +17,12 @@ export type InstallationRead = {
   rateLimitMax: number
   factoryUrl: string | null
 }
-type InstallationEdit = Partial<{ name: string; rateLimit: number; factoryUrl: string | null }>
+type InstallationEdit = Partial<{
+  name: string
+  publicUrl: string
+  rateLimit: number
+  factoryUrl: string | null
+}>
 export type InstallationBody = Record<string, unknown> & { base: Record<string, unknown> }
 
 // What a save of one part sends (per-field compare-and-set, like a brain's settings): in "base", what each
@@ -28,6 +33,11 @@ export function installationSave(read: InstallationRead, edit: InstallationEdit)
   if (edit.name !== undefined) {
     out.base.name = read.name
     if (edit.name.trim() !== read.name) out.name = edit.name.trim()
+  }
+  if (edit.publicUrl !== undefined) {
+    out.base.publicUrl = read.publicUrl
+    const next = addressKept(edit.publicUrl)
+    if (next !== read.publicUrl) out.publicUrl = next
   }
   if (edit.rateLimit !== undefined) {
     out.base.rateLimit = read.rateLimit
@@ -79,6 +89,38 @@ export function factoryProblem(text: string): string | null {
     return localizeMessage('Only letters, digits and . - _ ~ / : in its host and path.')
   return null
 }
+
+// The address people open, as the server keeps it: one way to write each, whatever was typed.
+export const addressKept = (text: string): string => new URL(text.trim()).toString().replace(/\/+$/, '')
+
+// The same rules as the server (src/domain/installation.ts addressOf); a test keeps them equal.
+export function addressProblem(text: string): string | null {
+  const raw = text.trim()
+  if (!raw) return T.setup.need.publicUrl
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return T.setup.need.publicUrlBad
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return T.setup.need.publicUrlBad
+  if (u.username || u.password) return T.admin.siteSecret
+  if (!SAFE_URL.test(u.origin) || u.origin.length > 300) return T.admin.siteLetters
+  // What people paste is the page they are on.
+  if (u.pathname !== '/' || raw.includes('?') || raw.includes('#')) return T.admin.sitePath(u.origin)
+  return null
+}
+
+// What to know of an address before saving it: it is taken all the same.
+export function addressWarning(address: string): string | null {
+  const u = new URL(address)
+  if (LOCAL.has(u.hostname)) return T.admin.siteLocal
+  return u.protocol === 'https:' ? null : T.admin.siteClear
+}
+
+// Whether this page was opened at another address than the one kept (its path is no matter here).
+export const addressElsewhere = (kept: string | null, here: string): boolean =>
+  kept === null || new URL(kept).origin !== here
 
 export type MailForm = {
   host: string

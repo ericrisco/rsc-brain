@@ -388,6 +388,30 @@ describe('companion mode: reconnecting rsc-factory', { skip: skipPg }, () => {
     assert.equal(denied?.n, 2)
   })
 
+  it('by someone whose rights are taken away while the password is checked: refused', async () => {
+    const vic = await w.person('Vic', { email: 'vic@example.com', isAdmin: true })
+    await w.db.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [
+      vic.id,
+      await hashPassword('vic long password'),
+    ])
+    let coming: ReturnType<typeof reconnect> | undefined
+    await w.db.tx(async (db) => {
+      await db.query('UPDATE accounts SET is_admin = false WHERE id = $1', [vic.id])
+      coming = reconnect({ email: 'vic@example.com', password: 'vic long password' })
+      for (let i = 0; ; i++) {
+        const n = await db.one<{ n: number }>(
+          'SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
+        )
+        if (n?.n) break
+        assert.ok(i < 400, 'it waits for the account')
+        await new Promise((r) => setTimeout(r, 25))
+      }
+    })
+    const r = await coming
+    assert.deepEqual([r?.status, r?.body.error?.code], [403, 'forbidden'])
+    assert.equal((await w.call(first.serviceKey, 'GET', '/v1/me')).status, 200, 'the key there was goes on')
+  })
+
   it('an account an administrator removed: 409 service_removed, nothing made, its keys stay dead', async () => {
     await w.db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [first.serviceId])
     const before = await counts(w)

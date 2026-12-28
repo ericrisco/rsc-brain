@@ -36,8 +36,14 @@ test('changes language in the account menu and keeps the Spanish rail within its
   await expect(page.getByRole('link', { name: 'Descripción general' })).toBeVisible()
   await page.keyboard.press('Escape')
   const rail = page.locator('header.rail')
-  const widths = await rail.evaluate((el) => ({ viewport: el.clientWidth, content: el.scrollWidth }))
-  expect(widths.content).toBeLessThanOrEqual(widths.viewport)
+  // What is seen in it: the box that scrolls the entries reaches past the column, empty, for their tooltips (shell.css).
+  const beyond = await rail.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')]
+      .filter((x) => !x.matches('.rail-nav') && x.getBoundingClientRect().width > 1)
+      .filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().left + el.clientWidth)
+      .map((x) => `${x.tagName} ${x.className} ${x.textContent}`),
+  )
+  expect(beyond).toEqual([])
   await noSideScroll(page)
   await page.reload()
   await expect(page.getByRole('link', { name: 'Descripción general' })).toBeVisible()

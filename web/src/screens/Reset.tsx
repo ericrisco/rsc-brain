@@ -8,11 +8,13 @@ import { useEffect, useState } from 'preact/hooks'
 import type { ApiError } from '../api/client.ts'
 import { api } from '../api/index.ts'
 import { useLinkToken } from '../lib/linkToken.ts'
+import { isNobodys, type Recovery } from '../lib/people.ts'
 import { branding, online } from '../session.ts'
 import { Door } from '../shell/Door.tsx'
 import { LinkProblem } from '../shell/LinkProblem.tsx'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
+import { CopyButton } from '../ui/CopyButton.tsx'
 import { Field } from '../ui/Field.tsx'
 import { focusFieldOf } from '../ui/fieldOf.ts'
 import { StepTitle } from '../ui/Heading.tsx'
@@ -118,6 +120,7 @@ function passwordProblem(p: string): string | null {
 
 function Confirm({ token, spent, askNew }: { token: string; spent: () => void; askNew: () => void }) {
   const [checked, setChecked] = useState(false)
+  const [recovery, setRecovery] = useState<Recovery>(null)
   const [lookError, setLookError] = useState<ApiError | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [password, setPassword] = useState('')
@@ -128,7 +131,9 @@ function Confirm({ token, spent, askNew }: { token: string; spent: () => void; a
   const look = async () => {
     setLookError(null)
     try {
-      await api.call('resetLook', { body: { token } })
+      setRecovery(
+        (await api.call<{ recovery?: Recovery }>('resetLook', { body: { token } })).recovery ?? null,
+      )
       setChecked(true)
     } catch (e) {
       setLookError(e as ApiError)
@@ -159,7 +164,9 @@ function Confirm({ token, spent, askNew }: { token: string; spent: () => void; a
     setPending(true)
     setError(null)
     try {
-      await api.call('resetConfirm', { body: { token, password } })
+      // What it did, which may be another thing than was said, if the email became somebody's meanwhile.
+      const r = await api.call<{ recovery?: Recovery }>('resetConfirm', { body: { token, password } })
+      setRecovery(r.recovery ?? null)
       spent()
       setDone(true)
     } catch (err) {
@@ -194,7 +201,23 @@ function Confirm({ token, spent, askNew }: { token: string; spent: () => void; a
     return (
       <>
         <StepTitle>{T.reset.doneTitle}</StepTitle>
-        <p class="lead">{T.reset.doneLead}</p>
+        {recovery ? (
+          <>
+            <p class="lead breaks">{T.reset.doneEmail(recovery.email)}</p>
+            {isNobodys(recovery.email) ? (
+              <p>
+                {T.reset.doneNobodys} <CopyButton text={recovery.email} label={T.people.copyEmail} />
+              </p>
+            ) : null}
+            <p>{T.reset.doneEnded}</p>
+            {recovery.secondFactorOff ? <p>{T.reset.doneFactor}</p> : null}
+          </>
+        ) : (
+          <>
+            <p class="lead">{T.reset.doneLead}</p>
+            <p>{T.reset.doneKeys}</p>
+          </>
+        )}
         <div class="actions">
           <a class="button primary" href="/sign-in">
             {T.reset.goSignIn}
@@ -209,6 +232,21 @@ function Confirm({ token, spent, askNew }: { token: string; spent: () => void; a
         <h1 class="title">{T.reset.confirmTitle}</h1>
         <p class="lead">{T.reset.confirmLead}</p>
       </div>
+      {recovery ? (
+        <div class="alert warn" data-state="recovers">
+          <p class="breaks">
+            <strong>
+              {(!recovery.emailBack
+                ? T.reset.recoverSame
+                : isNobodys(recovery.email)
+                  ? T.reset.recoverNobodys
+                  : T.reset.recoverBack)(recovery.email)}
+            </strong>
+          </p>
+          <p>{T.reset.recoverEnds}</p>
+          {recovery.secondFactorOff ? <p>{T.reset.recoverFactor}</p> : null}
+        </div>
+      ) : null}
       <form class="form" onSubmit={submit} noValidate>
         <FormAlert error={error} focus={!onField} />
         <PasswordField

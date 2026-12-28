@@ -54,7 +54,7 @@ describe('the MCP contract', { skip: skipPg }, () => {
       .token as { id: string; secret: string }
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     ana = await w.person('Ana')
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'yt', purpose: 'Our channel.' })
@@ -245,6 +245,8 @@ describe('the MCP contract', { skip: skipPg }, () => {
         content: 'A long page exists.',
       })
       const entryId = src.data?.receipt.entryId
+      // No correction points at what the key writes directly.
+      w.allWait = false
       const made = await call(writer.secret, 'brain_write', {
         brain: 'yt',
         title: 'A long page',
@@ -259,6 +261,7 @@ describe('the MCP contract', { skip: skipPg }, () => {
           },
         ],
       })
+      w.allWait = true
       assert.equal(made.isError, false, made.text)
       const changed = [...lines]
       changed[5] = 'Line 5 now says something else.'
@@ -280,11 +283,13 @@ describe('the MCP contract', { skip: skipPg }, () => {
       // The page moves on after the proposal was written: a stale edit.
       const moved = [...lines]
       moved[40] = 'Line 40 changed by someone else.'
+      w.allWait = false
       const second = await call(writer.secret, 'brain_write', {
         brain: 'yt',
         title: 'Other change',
         ops: [{ op: 'edit', address: 'rev/long', baseRevision: 1, body: moved.join('\n'), reason: 'Other.' }],
       })
+      w.allWait = true
       assert.equal(second.isError, false, second.text)
       staleId = proposalId
     })

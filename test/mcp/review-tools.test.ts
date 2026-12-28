@@ -1,19 +1,18 @@
 // Spec learning-memory A1, A2 over MCP and in the description of the API (plan §4.1, §4.2, §8.3 H2, M2): brain_propose
-// says changes apply at once and takes a request key; brain_changes reads «Review later» (curators' keys and keys with
-// the wiki write permission); brain_undo undoes and brain_keep keeps (keys with the permission; spec
-// rsc-brain-agent-review, CA1–CA4 over MCP); brain_decide decides parts that wait. Who may do what, the same by the API and by MCP. OpenAPI documents the
-// receipt and the statuses. CA-A1, A18, A21 (the MCP channel).
+// says changes apply at once and takes a request key; brain_changes reads the changes of the wiki (curators' keys and
+// keys with the wiki write permission); brain_undo undoes (keys with the permission); brain_decide decides parts that
+// wait. Who may do what, the same by the API and by MCP. OpenAPI documents the receipt and the statuses. CA-A1, A18, A21
+// (the MCP channel).
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { INSTRUCTIONS } from '../../src/mcp/instructions.ts'
 import { currentOf, MAX_REPLY_CHARS, MODERN } from '../../src/mcp/server.ts'
-import { TOOLS } from '../../src/mcp/tools.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
 
-describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: skipPg }, () => {
+describe('the changes of a wiki over MCP and in OpenAPI (spec learning-memory)', { skip: skipPg }, () => {
   let w: World
   let cora: { id: string; key: string }
   let cole: { id: string; key: string }
@@ -110,12 +109,12 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
     assert.ok(t)
     assert.match(t.description, /apply at once/)
     assert.match(t.description, /protected pages/)
-    assert.match(t.description, /ask first/)
+    assert.doesNotMatch(t.description, /ask first/)
     assert.match(t.description, /old revision come back/)
     assert.match(change, /^chg_/)
   })
 
-  it('tools by permission: brain_changes for curators’ keys and keys with the permission; brain_undo and brain_keep for the latter', async () => {
+  it('tools by permission: brain_changes for curators’ keys and keys with the permission; brain_undo for the latter', async () => {
     const curator = (await tools(cora.key)).map((x) => x.name)
     const writerTools = (await tools(writer)).map((x) => x.name)
     const plain = (await tools(cole.key)).map((x) => x.name)
@@ -123,11 +122,10 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
     assert.ok(!curator.includes('brain_undo'), 'a curator’s key undoes only with the permission')
     assert.ok(writerTools.includes('brain_changes') && writerTools.includes('brain_undo'))
     assert.ok(!plain.includes('brain_changes') && !plain.includes('brain_undo'))
-    assert.ok(writerTools.includes('brain_keep'))
-    for (const list of [curator, plain]) assert.ok(!list.includes('brain_keep'))
+    for (const list of [curator, writerTools, plain]) assert.ok(!list.includes('brain_keep'))
   })
 
-  describe('brain_keep (spec rsc-brain-agent-review)', () => {
+  describe('brain_changes with an id', () => {
     let hermes: { id: string; key: string }
     before(async () => {
       hermes = await w.service('Hermes')
@@ -135,88 +133,25 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       const k = await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [hermes.id])
       assert.equal((await w.callWeb(coraWeb, 'PUT', `/v1/brains/mc/wiki/writers/${k?.id}`)).status, 200)
     })
-    const proposed = async (address: string, key = cole.key) =>
-      String(
-        (await tool(key, 'brain_propose', { brain: 'mc', title: address, ops: [create(address)] })).result
-          ?.undo,
-      )
-    const read = async (id: string) =>
-      String((await tool(hermes.key, 'brain_changes', { id })).result?.fingerprint)
-
-    it('the tools and the instructions say what to read, what to send and what never to keep', async () => {
+    it('the tools and the instructions say how to take a change back, and that none waits', async () => {
       const listed = await tools(hermes.key)
       const say = (name: string) => String(listed.find((x) => x.name === name)?.description)
-      assert.match(say('brain_keep'), /fingerprint/)
-      assert.match(say('brain_keep'), /own account/)
-      assert.match(say('brain_changes'), /brain_keep/)
+      assert.match(say('brain_changes'), /waits for nobody/)
+      assert.match(say('brain_changes'), /brain_undo/)
       assert.match(say('brain_changes'), /changeChunk/)
-      assert.doesNotMatch(say('brain_changes'), /is a person's, in the web/)
-      assert.match(say('brain_page'), /reviewedByAgent/)
-      assert.match(INSTRUCTIONS, /brain_keep/)
+      assert.match(INSTRUCTIONS, /brain_undo/)
+      assert.doesNotMatch(JSON.stringify(listed) + INSTRUCTIONS, /brain_keep|Review later|unreviewed/)
       assert.ok(INSTRUCTIONS.length < 2000, String(INSTRUCTIONS.length))
-      const schema = TOOLS.find((x) => x.name === 'brain_keep')?.inputSchema as { required: string[] }
-      assert.deepEqual(schema.required, ['id', 'fingerprint', 'reason'])
-    })
-
-    it('CA1: read, then kept: the page says an agent reviewed it, not a person; a retry answers the same', async () => {
-      const id = await proposed('keep/one')
-      const args = { id, fingerprint: await read(id), reason: 'As its source says.', requestKey: 'mk-1' }
-      const k = await tool(hermes.key, 'brain_keep', args)
-      assert.equal(k.error, undefined, k.error)
-      const c = k.result?.change as { state: string; agentReview: { reason: string } }
-      assert.deepEqual([c.state, c.agentReview.reason], ['kept_by_agent', 'As its source says.'])
-      assert.deepEqual((await tool(hermes.key, 'brain_keep', args)).result, k.result)
-      const p = (await tool(cole.key, 'brain_page', { brain: 'mc', address: 'keep/one' })).result as Json
-      const page = p.page as { unreviewed: boolean; reviewedByAgent: boolean }
-      assert.deepEqual([page.unreviewed, page.reviewedByAgent], [true, true])
-      assert.equal((p.agentReview as { owner: { name: string } }).owner.name, 'Hermes')
-      const listed = (await tool(hermes.key, 'brain_changes', { brain: 'mc', state: 'kept_by_agent' })).result
-      assert.deepEqual(
-        ((listed?.items ?? []) as Array<{ id: string }>).map((x) => x.id),
-        [id],
-      )
-      const kept = (await tool(hermes.key, 'brain_changes', { brain: 'mc', state: 'kept' })).result
-      assert.deepEqual(kept?.items, [])
-    })
-
-    it('CA2, CA3: refused without the permission, and for a change of its own account', async () => {
-      const id = await proposed('keep/two')
-      const body = { id, fingerprint: await read(id), reason: 'Mine.' }
-      assert.match(String((await tool(cole.key, 'brain_keep', body)).error), /web_only/)
-      assert.match(String((await tool(cora.key, 'brain_keep', body)).error), /web_only/)
-      assert.match(String((await tool(rita.key, 'brain_keep', body)).error), /web_only|read_only/)
-      assert.match(String((await tool(writer, 'brain_keep', body)).error), /own_change/)
-      const ou = await tool(otto.key, 'brain_keep', body)
-      const iu = await tool(hermes.key, 'brain_keep', { ...body, id: 'chg_000000000000' })
-      assert.equal(ou.error, iu.error)
-    })
-
-    it('CA4: written since it was read: refused, with what is there now to read again', async () => {
-      const id = await proposed('keep/three')
-      const fingerprint = await read(id)
-      await tool(cole.key, 'brain_propose', {
-        brain: 'mc',
-        title: 'Again',
-        ops: [{ op: 'edit', address: 'keep/three', baseRevision: 1, body: 'Again.', reason: 'R.' }],
-      })
-      const r = await tool(hermes.key, 'brain_keep', { id, fingerprint, reason: 'As I read it.' })
-      assert.match(String(r.error), /change_changed/)
-      const now = await read(id)
-      assert.ok(String(r.error).includes(now), 'the new fingerprint comes with it')
-      assert.equal(
-        (await tool(hermes.key, 'brain_keep', { id, fingerprint: now, reason: 'Read again.' })).error,
-        undefined,
-      )
     })
 
     // Lines that JSON escapes twice, so the change passes what one answer holds.
     const long = (last: string) => `${'😀"\\\n'.repeat(19_000)}${last}`
     type Part = { text: string; offset: number; next: number | null; total: number; snapshot: string }
 
-    it('CA4: a change too long for one answer comes in parts; joined, it is what the API reads, and it is kept', async () => {
+    it('CA4: a change too long for one answer comes in parts; joined, it is what the API reads', async () => {
       const made = await w.call(cole.key, 'POST', '/v1/brains/mc/proposals', {
         title: 'Long',
-        ops: [{ ...create('keep/long'), body: long('End.') }],
+        ops: [{ ...create('read/long'), body: long('End.') }],
       })
       const id = String(made.body.undo)
       const parts: Part[] = []
@@ -225,11 +160,6 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
         const more: Json = next === 0 ? {} : { offset: next, snapshot: parts[0]?.snapshot }
         const r = await tool(hermes.key, 'brain_changes', { id, ...more })
         assert.equal(r.error, undefined, r.error)
-        assert.equal(
-          r.result?.fingerprint,
-          undefined,
-          'the fingerprint comes only inside the text, at its end',
-        )
         const part = r.result?.changeChunk as Part
         assert.ok(part, 'a part, never a cut text')
         assert.equal(part.offset, next)
@@ -237,23 +167,14 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
         next = part.next
       }
       assert.ok(parts.length > 1)
-      for (const p of parts.slice(0, -1)) assert.ok(!p.text.includes('"fingerprint"'))
       const whole = JSON.parse(parts.map((p) => p.text).join('')) as Json
-      assert.equal(
-        whole.fingerprint,
-        (await w.call(hermes.key, 'GET', `/v1/wiki/changes/${id}`)).body.fingerprint,
-      )
+      const { body } = await w.call(hermes.key, 'GET', `/v1/wiki/changes/${id}?max=1024`)
+      assert.equal((body.changeChunk as Part).total, parts[0]?.total)
       assert.ok(String((whole.parts as Array<{ diff: string }>)[0]?.diff).includes('\n+End.'))
-      const k = await tool(hermes.key, 'brain_keep', {
-        id,
-        fingerprint: whole.fingerprint as string,
-        reason: 'Read to the end.',
-      })
-      assert.equal((k.result?.change as Json)?.state, 'kept_by_agent', k.error)
     })
 
-    it('CA4: parts of two versions are never joined: a page written in between is change_changed; and so is a conflict too long to bring', async () => {
-      const ops = [{ ...create('keep/parts'), body: 'Some words. '.repeat(200) }]
+    it('CA4: parts of two versions are never joined: undone in between, it is change_changed; and so is a conflict too long to bring', async () => {
+      const ops = [{ ...create('read/parts'), body: 'Some words. '.repeat(200) }]
       const made = await tool(cole.key, 'brain_propose', { brain: 'mc', title: 'Parts', ops })
       const id = String(made.result?.undo)
       const first = (await tool(hermes.key, 'brain_changes', { id, offset: 0, max: 1024 })).result
@@ -262,11 +183,7 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       const rest = { id, offset: part.next as number, snapshot: part.snapshot }
       const oi = await tool(otto.key, 'brain_changes', rest)
       assert.ok(oi.error && !oi.error.includes('changeChunk'), 'each part checks access again')
-      await tool(cole.key, 'brain_propose', {
-        brain: 'mc',
-        title: 'Again',
-        ops: [{ op: 'edit', address: 'keep/parts', baseRevision: 1, body: 'Again.', reason: 'R.' }],
-      })
+      assert.equal((await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${id}/undo`, {})).status, 200)
       assert.match(String((await tool(hermes.key, 'brain_changes', rest)).error), /change_changed/)
       assert.match(
         String((await tool(hermes.key, 'brain_changes', { id, offset: 1 })).error),
@@ -275,14 +192,14 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       const tooLong = {
         change: { id: 'chg_1' },
         parts: [{ diff: 'long '.repeat(MAX_REPLY_CHARS / 5) }],
-        fingerprint: 'f1n6e4',
+        sourceEntries: ['f1n6e4'],
       }
       const failed = JSON.stringify(currentOf(tooLong))
       assert.ok(failed.length < 1000 && !failed.includes('f1n6e4'), 'a conflict brings all of it or none')
     })
   })
 
-  it('brain_changes lists and opens «Review later» like the API', async () => {
+  it('brain_changes lists and opens the changes like the API', async () => {
     const m = await tool(writer, 'brain_changes', { brain: 'mc' })
     const a = await w.call(writer, 'GET', '/v1/brains/mc/wiki/changes')
     assert.equal(m.error, undefined, m.error)
@@ -370,7 +287,7 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
         const invented = await w.call(cora.key, 'GET', '/v1/wiki/changes/chg_000000000000')
         assert.deepEqual([outsider.status, outsider.body.error], [404, invented.body.error])
       }
-      for (const verb of ['undo', 'keep']) {
+      for (const verb of ['undo']) {
         const outsider = await w.call(otto.key, 'POST', `/v1/wiki/changes/${change}/${verb}`, {})
         const invented = await w.call(cora.key, 'POST', `/v1/wiki/changes/chg_000000000000/${verb}`, {})
         assert.deepEqual([outsider.status, outsider.body.error], [404, invented.body.error], verb)
@@ -389,12 +306,11 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       assert.equal(ou.error, iu.error)
     })
 
-    it('a reader: 403 on reading, undoing, keeping and deciding', async () => {
+    it('a reader: 403 on reading, undoing and deciding', async () => {
       for (const [label, r] of [
         ['list', await w.call(rita.key, 'GET', '/v1/brains/mc/wiki/changes')],
         ['detail', await w.call(rita.key, 'GET', `/v1/wiki/changes/${change}`)],
         ['undo', await w.call(rita.key, 'POST', `/v1/wiki/changes/${change}/undo`, {})],
-        ['keep', await w.call(rita.key, 'POST', `/v1/wiki/changes/${change}/keep`)],
       ] as const)
         assert.equal(r.status, 403, `${label}: ${r.text}`)
       for (const [name, args] of [
@@ -407,9 +323,8 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       }
     })
 
-    it('a contributor without the permission: 403 on keep, undo and decide, by the API and by MCP', async () => {
+    it('a contributor without the permission: 403 on undo and decide, by the API and by MCP', async () => {
       const coleWeb = await w.web(cole.id)
-      assert.equal((await w.callWeb(coleWeb, 'POST', `/v1/wiki/changes/${change}/keep`)).status, 403)
       assert.equal((await w.callWeb(coleWeb, 'POST', `/v1/wiki/changes/${change}/undo`, {})).status, 403)
       assert.equal((await w.call(cole.key, 'POST', `/v1/wiki/changes/${change}/undo`, {})).status, 403)
       const p = await w.call(cole.key, 'POST', '/v1/brains/mc/proposals', {

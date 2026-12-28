@@ -17,6 +17,7 @@ import type { Message, Sender } from '../../src/mail/mail.ts'
 import type { Providers } from '../../src/meaning/providers.ts'
 import { type Copies, createCopies } from '../../src/ops/backup/copies.ts'
 import type { ReleaseChecker } from '../../src/ops/releases.ts'
+import { allWaits } from './all-wait.ts'
 import { freshDatabase, type TestDb } from './pg.ts'
 
 export type Call = {
@@ -65,6 +66,8 @@ export type World = TestDb & {
   // Mail never leaves the tests: what would be sent is kept here. `mailFails` makes sending fail.
   mails: Array<Message & { from: Sender }>
   mailFails: boolean
+  // Whether any proposal waits now (the option of the same name).
+  allWait: boolean
   setUpMail(): Promise<void>
   // Waits until a mail to `to` arrives (sends that happen in the background).
   mailTo(to: string, subject?: RegExp): Promise<Message>
@@ -102,9 +105,9 @@ export async function world(
     companion?: CompanionConfig
     // The proxies believed (default: this machine, so tests can say what a proxy saw).
     trustedProxies?: string[]
-    // Every brain made in this world asks first (spec learning-memory A4): proposals wait for a person, as in v0.7.15.
-    // For the suites that test deciding on proposals; the apply-at-once path has its own (test/wiki/auto-apply.test.ts).
-    askFirst?: boolean
+    // Any proposal waits for a person, as if a correction pointed at every page it names (all-wait.ts). For the suites
+    // that test deciding on proposals; what applies at once has its own (test/wiki/auto-apply.test.ts).
+    allWait?: boolean
     // Fills the database before it is migrated: the tests of an update start from what an older version left.
     from?: (db: TestDb['db']) => Promise<void>
     // The connections of the server's pool (4 in the tests; 10 in an installation).
@@ -116,19 +119,16 @@ export async function world(
   const t = await freshDatabase(o.pool ? { max: o.pool } : {})
   await o.from?.(t.db)
   await migrate(t.db)
-  if (o.askFirst)
-    await t.db.query(`
-      CREATE FUNCTION test_ask_first() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-        INSERT INTO wiki_settings (brain_id, write_mode) VALUES (NEW.id, 'ask_first')
-          ON CONFLICT (brain_id) DO UPDATE SET write_mode = 'ask_first';
-        RETURN NEW;
-      END $$;
-      CREATE TRIGGER test_ask_first AFTER INSERT ON brains FOR EACH ROW EXECUTE FUNCTION test_ask_first();`)
   if (!o.fresh)
     await t.db.query(
       "UPDATE installation SET name = 'Test', public_url = 'http://localhost', setup_done_at = now() WHERE id = 1",
     )
-  const w = { now: new Date('2026-10-29T10:00:00.000Z'), mails: [], mailFails: false } as unknown as World
+  const w = {
+    now: new Date('2026-10-29T10:00:00.000Z'),
+    mails: [],
+    mailFails: false,
+    allWait: o.allWait ?? false,
+  } as unknown as World
   w.clock = () => new Date(w.now.getTime())
   w.advance = (ms) => {
     w.now = new Date(w.now.getTime() + ms)
@@ -147,7 +147,7 @@ export async function world(
   w.copies = copies
   const server: Server = createServer(
     createHandler({
-      db: o.serve ? o.serve(t.db, t.url) : t.db,
+      db: allWaits(o.serve ? o.serve(t.db, t.url) : t.db, () => w.allWait),
       clock: w.clock,
       meaning: o.meaning ?? {},
       secret: o.secret ?? TEST_SECRET,

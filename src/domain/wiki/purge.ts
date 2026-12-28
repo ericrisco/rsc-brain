@@ -2,10 +2,12 @@
 // by the administration, in the web, joined to the brain (pack rule 3). The text goes from every copy
 // (the revision, the page and its search index if it was current, the operation that wrote it, the log
 // and activity labels); the mark of who, when and why stays. Backups keep it until they rotate.
+
 import { AppError, conflict, invalid, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
+import { asAdmin } from '../admin-turn.ts'
 import { audit } from '../audit.ts'
 import { allow, type Ctx } from '../context.ts'
 import { emptyNotes, joinAsAdmin, scrubEntry, scrubUse } from '../curation.ts'
@@ -17,9 +19,12 @@ import { taughtBy } from './changes.ts'
 import { KEPT, withoutStarts } from './cuts.ts'
 import { mentionsOf, type Source } from './model.ts'
 import { pageNotFound } from './pages.ts'
+import { pastAddresses, scrubPast } from './purge-past.ts'
 import { webOnly } from './review.ts'
 import { purgeTurn } from './turn.ts'
 
+// What is always left when a word is in an address that stays.
+const LONGER = 'Or name longer words, that are in no address: those are purged from the texts.'
 const BACKUPS = 'Backups taken before this purge still hold the text until they rotate out.'
 
 function reasonOf(raw: string): string {
@@ -112,6 +117,49 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // Why a problem of the health is fine as it is (spec rsc-brain-health-for-agents).
+  {
+    table: 'wiki_health_ok',
+    scope: 'brain_id = $1',
+    key: [],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_health_ended',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_health_undone',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { comment: 5200 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_cleanup',
+    scope: 'brain_id = $1',
+    key: ['brain_id'],
+    text: { note: 1000 },
+    arrays: [],
+    json: [],
+  },
+  // What a Sleep left for a person.
+  { table: 'sleeps', scope: 'brain_id = $1', key: ['id'], text: { left_note: 2600 }, arrays: [], json: [] },
+  {
+    table: 'wiki_debates',
+    scope: 'brain_id = $1',
+    key: ['page_a', 'page_b'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',
@@ -129,6 +177,11 @@ const TARGETS: Target[] = [
     json: [],
   },
   { table: 'trail', scope: 'brain_id = $1', key: ['id'], text: { query: null }, arrays: [], json: [] },
+]
+// The columns that the scrub goes through, as «table.column» (test/privacy/purge-columns.test.ts).
+export const SCRUBBED: readonly string[] = [
+  ...TARGETS.flatMap((t) => [...Object.keys(t.text), ...t.arrays, ...t.json].map((c) => `${t.table}.${c}`)),
+  'evidence.note',
 ]
 const MARK = '[purged]'
 // Inside JSON (operations, revision sources) only these keys hold free text; the rest (op, address,
@@ -204,6 +257,8 @@ async function scrubWiki(
   re: RegExp,
   needles: string[],
   dry: boolean,
+  // The pages whose text, or that of a revision, had something to go: they are added to it.
+  cut: Set<string> = new Set(),
 ): Promise<Hits> {
   const total: Hits = new Map()
   // A vector of meaning is computed from the text: the brain's vectors go and are computed again from
@@ -243,6 +298,8 @@ async function scrubWiki(
           const limit = t.text[c]
           if (typeof out === 'string' && typeof limit === 'number' && out.length > limit)
             out = out.slice(0, limit)
+          // The first column of the key of both is the page.
+          if (c === 'body') cut.add(String(r._key0))
           values.push(t.json.includes(c) ? JSON.stringify(out) : out)
           sets.push(`${c} = $${values.length + 1}`)
         }
@@ -448,6 +505,7 @@ export async function purgePageRevisions(
   // The reason is stored and shown in the history: the text it names cannot ride along in it.
   const why = reasonOf(reason).normalize('NFC').replace(re, MARK)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const brain = await db.one('SELECT id FROM brains WHERE slug = $1', [slug])
     if (!brain) throw notFound('brain')
@@ -494,7 +552,7 @@ export async function purgePageRevisions(
       throw conflict(
         'text_in_address',
         `The text is part of the address "${hit.address}". Nothing was purged.`,
-        'Move that page to another address first, then purge.',
+        `If a text mentions it, take the mention off first. If a page has it, undo what gave it that address: moving the page is not enough, for the old address still leads to it. ${LONGER}`,
       )
     }
     // Nor in the addresses and link targets proposals and revisions name (a pending "create" at it).
@@ -505,10 +563,14 @@ export async function purgePageRevisions(
     )) {
       const where = inStructure(r.v, re)
       if (where) {
+        const proposal = String(r.id).startsWith('prp_')
+        const at = proposal ? null : await db.one('SELECT address FROM pages WHERE id = $1', [r.id])
         throw conflict(
           'text_in_address',
-          `The text is part of the address "${where}" in ${String(r.id).startsWith('prp_') ? `proposal ${r.id}` : 'a page history'}. Nothing was purged.`,
-          'Purge or withdraw that proposal, or move the page, first.',
+          `The text is part of the address "${where}" in ${proposal ? `proposal ${r.id}` : `the history of the page "${at?.address}"`}. Nothing was purged.`,
+          proposal
+            ? `An address that a proposal names stays in it, also once it is withdrawn or purged. ${LONGER}`
+            : `Purge first the revisions of that page that link to it, by other words of them. ${LONGER}`,
         )
       }
     }
@@ -518,9 +580,19 @@ export async function purgePageRevisions(
     const names = await namesOf(db, brainId, page, await proposalsOf(db, brainId, page, wrote, re))
     // Before the whole texts go: where a piece of one stood tells the start of the next.
     await scrubNames(db, names, needles)
-    const found = await scrubWiki(db, brainId, re, needles, false)
+    const cut = new Set<string>()
+    const found = await scrubWiki(db, brainId, re, needles, false, cut)
     // A mark is longer than some words: what no longer fits may have been cut in another place.
     for (let again = 0; again < 5 && (await scrubNames(db, names, needles)) > 0; ) again += 1
+    // The addresses that nothing leads to any more.
+    const past = await scrubPast(db, brainId, re, needles, [...cut])
+    // What only an address of a Sleep holds was found there.
+    for (const n of needles)
+      if (!found.has(n)) {
+        const its = past.ofSleep.filter((a) => new RegExp(pattern([n]).source, 'iu').test(a))
+        if (its.length > 0) found.set(n, its.length)
+      }
+    const address = past.now.get(String(page.address)) ?? String(page.address)
     // A named text found nowhere was mistyped (or written another way): say so instead of a false success.
     // (A text inside a longer one that was found went with it.)
     const low = (x: string) => x.normalize('NFC').toLowerCase()
@@ -603,13 +675,13 @@ export async function purgePageRevisions(
         left?.revision ?? null,
       ])
     }
-    // Mentions follow the body as it now stands.
+    // Mentions follow the body as it now stands: here, that of an earlier revision may be back (the others, in scrubPast).
     const body = String(
       (await db.one('SELECT body, address FROM pages WHERE id = $1', [page.id]))?.body ?? '',
     )
     await db.query("DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions'", [page.id])
     for (const a of mentionsOf(body)) {
-      if (a === page.address) continue
+      if (a === address) continue
       await db.query(
         `INSERT INTO page_links (brain_id, from_page, kind, to_address) VALUES ($1, $2, 'mentions', $3)
          ON CONFLICT (from_page, to_address) WHERE to_address IS NOT NULL DO NOTHING`,
@@ -617,15 +689,32 @@ export async function purgePageRevisions(
       )
     }
     const left = await scrubWiki(db, brainId, re, needles, true)
-    if (left.size > 0 || (await scrubNames(db, names, needles)) > 0) {
+    if (
+      left.size > 0 ||
+      (await scrubNames(db, names, needles)) > 0 ||
+      (await pastAddresses(db, brainId, re, needles)).length > 0
+    ) {
       throw conflict(
         'purge_incomplete',
         'Some copy of the text could not be removed; nothing was purged.',
         'Tell the administration of this installation; this should not happen.',
       )
     }
+    // The mark of two titles keeps a digest of them (migration 0051): of titles that are nowhere any more, it goes.
+    await db.query(
+      `UPDATE wiki_health_ok m SET titles = '' WHERE m.brain_id = $1 AND m.titles <> ''
+          AND NOT EXISTS (SELECT 1 FROM page_revisions a JOIN page_revisions b ON b.page_id = m.other_page
+                           WHERE a.page_id = m.page_id AND brain_title_pair(a.title, b.title) = m.titles)`,
+      [brainId],
+    )
     // Open reviews hear it (B5 events).
-    await emit(db, c, { brainId, kind: 'wiki.changed', targetId: String(page.id), label: 'purge' })
+    await emit(db, c, {
+      brainId,
+      kind: 'wiki.changed',
+      targetId: String(page.id),
+      label: 'purge',
+      at: now,
+    })
     await audit(db, {
       at: now,
       actorId: ctx.who.accountId,
@@ -642,8 +731,8 @@ export async function purgePageRevisions(
         brainId,
         now,
         ctx.who.accountId,
-        `Purged revision ${purged.join(', ')} of ${page.address}`.slice(0, 500),
-        [String(page.address)],
+        `Purged revision ${purged.join(', ')} of ${address}`.slice(0, 500),
+        [address],
         newId('wlg'),
       ],
     )
@@ -658,6 +747,17 @@ export async function purgePageRevisions(
       backupsNote: BACKUPS,
     }
   })
+}
+
+// What a person said with these undos is kept with the problems they brought back too (undone.ts), which do not say which undo
+// it was: it is told by who said it, the words, and when, less than a minute away.
+async function forgetSaid(db: Db, brainId: string, lines: string[]): Promise<void> {
+  await db.query(
+    `UPDATE wiki_health_undone u SET comment = '' FROM wiki_log l
+      WHERE l.id = ANY($2) AND l.kind = 'undo' AND l.reason <> '' AND u.brain_id = $1 AND u.comment = l.reason
+        AND u.undone_by = l.actor_id AND u.undone_at BETWEEN l.at - interval '1 minute' AND l.at + interval '1 minute'`,
+    [brainId, lines],
+  )
 }
 
 // Purging a whole proposal: its words, and everything its changes and their undos said of it. The mark is that of the
@@ -677,10 +777,11 @@ export async function purgeProposal(
   await allow(ctx, 'entry.purge', {})
   const why = reasonOf(reason)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const at = await db.one<{ brain_id: string }>('SELECT brain_id FROM proposals WHERE id = $1', [id])
     if (!at) throw notFound('proposal')
-    // Whoever keeps or undoes one of its changes ends before this reads, or finds it purged.
+    // Whoever undoes one of its changes ends before this reads, or finds it purged.
     const brainId = at.brain_id
     await purgeTurn(db, brainId)
     const row = (await db.one('SELECT purged_at FROM proposals WHERE id = $1 FOR UPDATE', [id])) as Row
@@ -689,7 +790,6 @@ export async function purgeProposal(
     if (!row.purged_at) {
       await db.query(
         `UPDATE proposals SET title = '[purged]', reason = '', comment = NULL, agent = NULL, last_error = NULL,
-                status = CASE WHEN status = 'pending' THEN 'withdrawn' ELSE status END,
                 purged_by = $2, purged_at = $3, purged_reason = $4
           WHERE id = $1`,
         [id, ctx.who.accountId, now, why],
@@ -700,6 +800,17 @@ export async function purgeProposal(
         [id],
       )
     }
+    // Nothing of it waits any more: its words are gone, so nobody can decide on them (spec rsc-brain-trust-valid-keys, A7).
+    // One applied in part ends as applied, as when an undo leaves nothing of it waiting (undo.ts); what applied stays.
+    await db.query(
+      "UPDATE proposal_ops SET status = 'undone' WHERE proposal_id = $1 AND status = 'pending'",
+      [id],
+    )
+    await db.query(
+      `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+        WHERE id = $1 AND status IN ('pending', 'partially_applied')`,
+      [id],
+    )
     const changes = await changesOfProposal(db, id)
     const log = await logOfProposal(db, id, changes)
     // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words, less
@@ -716,6 +827,7 @@ export async function purgeProposal(
             AND l.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute')`,
       [brainId, log],
     )
+    await forgetSaid(db, brainId, log)
     // Every log line tied to it — the «why» of an undo is the curator's comment (spec learning-memory A2; plan §8.3 H4,
     // round 1 of T008).
     await db.query("UPDATE wiki_log SET summary = '[purged proposal]', reason = NULL WHERE id = ANY($1)", [
@@ -730,22 +842,46 @@ export async function purgeProposal(
         WHERE p.id = its.page_id AND p.agent_reviewed_revision = its.revision`,
       [changes, id],
     )
-    // The revisions an undo of it made keep the comment as their reason. They are listed first, and then found by their
-    // number: a page can have many of them, and many changes.
+    // The revisions an undo of it made keep the comment as their reason, and those a key wrote directly keep why each part
+    // was. They are listed first, and then found by their number: a page can have many of them, and many changes.
     await db.query(
       `UPDATE page_revisions r SET reason = NULL FROM (
-           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind = 'undo'
+           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind IN ('undo', 'write')
            UNION SELECT page_id, undo_revision FROM wiki_change_parts WHERE change_id = ANY($2)
            UNION SELECT x.page_id, n FROM wiki_change_parts x
              CROSS JOIN LATERAL generate_series(coalesce(x.revision_before, 0) + 1, x.revision_after) n
             WHERE x.change_id = ANY($2)) its
-        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind = 'undo'`,
+        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind IN ('undo', 'write')`,
       [id, changes],
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.
     // And the notes that quote them, about anything else.
+    // What was said when a whole Sleep was undone is said of each of its changes, and kept with one (undo-sleep.ts).
+    const ofSleep = (
+      await db.query<{ id: string }>(
+        `SELECT DISTINCT e.id FROM wiki_changes x JOIN entries e ON e.id = x.correction_id
+          WHERE x.id = ANY($1) AND x.sleep_id IS NOT NULL AND e.state <> 'purged'`,
+        [changes],
+      )
+    ).map((r) => r.id)
+    if (ofSleep.length > 0) {
+      const said = await db.query<{ id: string; undo_log_id: string | null }>(
+        `UPDATE wiki_changes SET comment = NULL, correction_id = NULL WHERE brain_id = $1 AND correction_id = ANY($2)
+         RETURNING id, undo_log_id`,
+        [brainId, ofSleep],
+      )
+      const lines = said.flatMap((r) => r.undo_log_id ?? [])
+      await forgetSaid(db, brainId, lines)
+      await db.query('UPDATE wiki_log SET reason = NULL WHERE id = ANY($1)', [lines])
+      await db.query(
+        `UPDATE page_revisions r SET reason = NULL FROM wiki_change_parts x
+          WHERE x.change_id = ANY($1) AND r.page_id = x.page_id AND r.revision = x.undo_revision AND r.kind = 'undo'`,
+        [said.map((r) => r.id)],
+      )
+    }
     const words: Text[] = []
-    for (const e of await taughtBy(db, brainId, id, changes)) words.push(...(await scrubEntry(c, e, why)))
+    for (const e of new Set([...(await taughtBy(db, brainId, id, changes)), ...ofSleep]))
+      words.push(...(await scrubEntry(c, e, why)))
     if (words.length > 0) await emptyNotes(db, brainId, words)
     await db.query(
       `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL

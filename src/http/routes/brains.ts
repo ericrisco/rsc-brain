@@ -1,10 +1,12 @@
 import { createBrain, deleteBrain, setArchived } from '../../domain/brains.ts'
 import { brainCharts } from '../../domain/charts.ts'
 import type { Ctx } from '../../domain/context.ts'
+import { homeOf } from '../../domain/home.ts'
 import { brainOverview, getBrainWithStats, listBrainsWithStats } from '../../domain/overview.ts'
+import { brainPulse, pulseAreas } from '../../domain/pulse.ts'
 import { linkRepo, listRepos, resolveRepo, unlinkRepo } from '../../domain/repos.ts'
 import { serviceInvite } from '../../domain/service-invite.ts'
-import { compact, obj, reqStr, str } from '../input.ts'
+import { compact, type Obj, obj, reqStr, str } from '../input.ts'
 import { type Req, type Route, route } from '../router.ts'
 
 export const ctxOf = (r: Req): Ctx => ({
@@ -16,9 +18,19 @@ export const ctxOf = (r: Req): Ctx => ({
   mail: r.mail,
   log: r.log,
 })
+// The same for what may be of a Sleep: with the session the body names. Until v0.24.0 these routes took no notice of it, so
+// what is no session is still no mistake.
+export const ctxIn = (r: Req, b: Obj): Ctx => ({
+  ...ctxOf(r),
+  ...(typeof b.session === 'string' && /^ses_[0-9a-f]{12}$/.test(b.session) ? { session: b.session } : {}),
+})
 
 export const brainRoutes: Route[] = [
   route('GET /v1/brains', async (r) => ({ body: { brains: await listBrainsWithStats(ctxOf(r)) } })),
+  route('GET /v1/home', async (r) => {
+    const tz = r.query.get('tz')
+    return { body: await homeOf(ctxOf(r), tz ? { tz } : {}), compress: true }
+  }),
   route('POST /v1/brains', async (r) => {
     const b = obj(r.body)
     const input = {
@@ -49,6 +61,30 @@ export const brainRoutes: Route[] = [
       compress: true,
     }
   }),
+  route('GET /v1/brains/:slug/pulse', async (r) => ({
+    body: await brainPulse(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        since: r.query.get('since') ?? undefined,
+        until: r.query.get('until') ?? undefined,
+        area: r.query.get('area') ?? undefined,
+      }),
+    ),
+    compress: true,
+  })),
+  route('GET /v1/brains/:slug/pulse/areas', async (r) => ({
+    body: await pulseAreas(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        since: r.query.get('since') ?? undefined,
+        until: r.query.get('until') ?? undefined,
+        q: r.query.get('q') ?? undefined,
+      }),
+    ),
+    compress: true,
+  })),
   route('POST /v1/brains/:slug/archive', async (r) => ({
     body: { brain: await setArchived(ctxOf(r), r.params.slug as string, true) },
   })),

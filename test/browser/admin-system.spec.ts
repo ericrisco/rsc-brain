@@ -40,7 +40,7 @@ test.describe('administration: the rest of it', () => {
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     const nav = page.getByRole('navigation', { name: 'Administration' })
     for (const [label, href, heading] of TABS) {
       await nav.getByRole('link', { name: label, exact: true }).click()

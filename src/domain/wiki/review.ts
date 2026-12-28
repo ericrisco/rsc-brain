@@ -167,7 +167,7 @@ export type Review = {
 
 export type SourceEntry = { id: string; title: string | null; state: 'active' | 'forgotten' | 'purged' }
 
-// The entries among these sources, named as this reader may read them (a proposal's, or a change's of «Review later»).
+// The entries among these sources, named as this reader may read them (a proposal's, or a change's).
 export async function sourceEntriesOf(
   db: Db,
   brainId: string,

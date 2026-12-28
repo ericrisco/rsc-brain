@@ -14,6 +14,7 @@ export type IdPrefix =
   | 'inv'
   | 'app'
   | 'chg'
+  | 'slp'
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomBytes(6).toString('hex')}`

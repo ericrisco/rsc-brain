@@ -21,6 +21,7 @@ import { Field } from '../ui/Field.tsx'
 import { PasswordField } from '../ui/PasswordField.tsx'
 import { writeBlocked } from '../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
+import { SetupMeaning } from './SetupMeaning.tsx'
 
 type FieldName = 'name' | 'publicUrl' | 'adminName' | 'adminEmail' | 'password'
 type Problems = Partial<Record<FieldName, string>>
@@ -97,8 +98,8 @@ export function Setup() {
   const [error, setError] = useState<ApiError | null>(null)
   const [problems, setProblems] = useState<Problems>({})
   const [pending, setPending] = useState(false)
-  // After the setup: the step «Installation key».
-  const [stage, setStage] = useState<'form' | 'key'>('form')
+  // After the setup: the step «Installation key», and then «Search by meaning».
+  const [stage, setStage] = useState<'form' | 'key' | 'meaning'>('form')
   const [keyName, setKeyName] = useState('')
   // A field fixed is no longer marked; the others keep their problem until the next try.
   const fix = (f: FieldName, set: (v: string) => void) => (v: string) => {
@@ -175,10 +176,10 @@ export function Setup() {
     }
   }
 
-  if (stage === 'key')
+  if (stage === 'key') return <KeyStep name={keyName} onDone={() => setStage('meaning')} />
+  if (stage === 'meaning')
     return (
-      <KeyStep
-        name={keyName}
+      <SetupMeaning
         onDone={() => {
           justSetUp.value = true
           route('/', true)

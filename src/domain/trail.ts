@@ -9,7 +9,7 @@ import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
-import { dayIn, ownsSession } from './sessions.ts'
+import { dayIn, ownsSession, sessionNow, sleeperOf } from './sessions.ts'
 import { resolve } from './wiki/pages.ts'
 
 export const TRAIL_DAYS = 90
@@ -17,7 +17,8 @@ export const TRAIL_DAYS = 90
 // How an item was found (spec E): by words, by meaning, by both, by a link, as recent, by priority (corrections, pinned,
 // summaries of a context), or read directly by id or address.
 export type Via = 'words' | 'meaning' | 'words+meaning' | 'link' | 'recent' | 'priority' | 'direct'
-export type Origin = 'entry' | 'page_reviewed' | 'page_unreviewed'
+// ('page_unreviewed' is what some lines say, from before v0.16.)
+export type Origin = 'entry' | 'page_reviewed'
 export type Served = {
   kind: 'entry' | 'page'
   id: string
@@ -27,8 +28,7 @@ export type Served = {
   shown: boolean
 }
 
-export const pageOrigin = (unreviewed: boolean | undefined): Origin =>
-  unreviewed ? 'page_unreviewed' : 'page_reviewed'
+export const originOf = (kind: Served['kind']): Origin => (kind === 'page' ? 'page_reviewed' : 'entry')
 
 // The session a retrieval names: one the caller may write in (the same key, another key of the same person, or the
 // service that opened it for its short key), in this brain. Any other answers as a session that does not exist (P4).
@@ -61,17 +61,14 @@ export async function track(
   if (ctx.who.maintenance) return
   const ref = t.ref ?? (ctx.who.credential.kind === 'short' ? ctx.who.credential.ref : null)
   const named = t.session ? await namedSession(db, ctx, t.brainId, t.session) : null
-  // Else the session is the one the key's writes in that brain go to (as sessionFor picks it, without
-  // opening one): its newest explicit or bound session, else its implicit session of the day.
+  // Else the session is the one the key's writes in that brain go to (as sessionFor picks it, without opening one).
   // The line and what it served are one statement: there is no line without its items, nor when the server is too busy.
   const items = t.items ?? []
   await db.query(
     `WITH line AS (
      INSERT INTO trail (brain_id, at, account_id, credential_id, ref, kind, query, result_ids, session_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-             coalesce($10::text, (SELECT id FROM sessions WHERE credential_id = $4 AND brain_id = $1 AND status = 'open'
-                 AND (day IS NULL OR day = $9::date)
-               ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1)))
+             coalesce($10::text, ${sessionNow({ credential: '$4', brain: '$1', sleeper: '$17', now: '$2', day: '$9' })}))
      RETURNING id, brain_id, account_id, session_id, at)
      INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
          via, origin, shown)
@@ -95,6 +92,7 @@ export async function track(
       items.map((i) => i.via),
       items.map((i) => i.origin),
       items.map((i) => i.shown),
+      sleeperOf(ctx.who.credential),
     ],
   )
   // Searches and reads are also events of the brain, for whoever follows it live (spec B5 CA12).
@@ -131,13 +129,13 @@ export async function trackPageRead(
     })
 }
 
-// A page read by its address: shown, «direct», reviewed or not as it is now.
+// A page read by its address: shown, «direct».
 export const pageServed = (row: Row): Served => ({
   kind: 'page',
   id: String(row.id),
   type: String(row.type),
   via: 'direct',
-  origin: pageOrigin(Number(row.revision) > Number(row.reviewed_revision ?? row.revision)),
+  origin: originOf('page'),
   shown: true,
 })
 

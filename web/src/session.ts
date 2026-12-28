@@ -27,6 +27,8 @@ export type Me = {
     kind: string
     name: string
     email: string | null
+    // False: they put it on themselves, and what is given to it waits as an invitation.
+    emailConfirmed?: boolean | null
     isAdmin: boolean
     // What this session may do (GET /v1/me, G5): the web offers only what the server allows.
     canCreateBrains: boolean
@@ -55,6 +57,9 @@ export const justRestored = signal(false)
 // Set by accepting an invitation, so home can welcome the person with what they joined.
 export type Joined = Array<{ slug: string; name: string; role: string }>
 export const justJoined = signal<Joined | null>(null)
+// What that invitation offered and could no longer give, said there too.
+export type NotGiven = { brains: string[]; isAdmin: boolean; canCreateBrains: boolean; ask: string[] }
+export const justNotGiven = signal<NotGiven | null>(null)
 
 // Set by "Sign out" when it worked, so the sign-in page can confirm it ("Signed out.").
 export const justSignedOut = signal(false)

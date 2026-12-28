@@ -1,28 +1,40 @@
 // Home (spec B6 «Home: mis cerebros», T014). Who: anyone signed in. Job: see my brains at a glance and
 // open one; for whoever may, create one; for anyone, connect an agent. Done when: the brain is open, or
-// the next step is clear. A card per brain says what it is for, my role, its size, what waits for
-// review and when it last moved (G7). Empty, it is never a dead end: whoever may create brains gets the
-// first three steps with real actions; anyone else learns who adds people to brains. An administrator
-// still alone in the installation is offered to invite people until someone joins.
+// the next step is clear. It greets with what waits and how today goes; each brain draws itself from its own
+// data, and its card says what it is for, my role, its size and its use (spec home-brains). Empty, it is never
+// a dead end: whoever may create brains gets the first three steps with real actions; anyone else learns who
+// adds people to brains. An administrator still alone in the installation is offered, at the foot, to invite
+// people until someone joins or they close it.
 import { Fragment } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
-import { ago, homeTotals } from '../lib/brains.ts'
-import { brainTone, waiting as countPending, matches, pins, toggleStar } from '../lib/directory.ts'
+import { browserStore, type HomeData, type Kept, keep, readKept } from '../lib/home.ts'
 import { firstPersonAlone } from '../lib/people.ts'
-import { formatNumber } from '../locale.ts'
-import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
+import {
+  branding,
+  justDeleted,
+  justJoined,
+  justNotGiven,
+  justSetUp,
+  type Me,
+  me,
+  online,
+} from '../session.ts'
 import { connectHref, createOpen } from '../shell/dialogs.ts'
 import { useSignOut } from '../shell/signOut.ts'
 import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { LocalOnly } from '../ui/LocalOnly.tsx'
-import { SectionHead } from '../ui/Section.tsx'
-import { viewState } from '../ui/state.ts'
+import { Newborn } from '../ui/Portrait.tsx'
+import { viewState, writeBlocked } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { Told } from '../ui/Told.tsx'
+import { type Meaning, meaningResource } from './admin/Meaning.tsx'
+import { Brains, Greeting } from './home/Brains.tsx'
 
 export type Stats = {
   pages: number
@@ -30,8 +42,6 @@ export type Stats = {
   uncompiled: number
   conflicts: number
   pendingProposals: number
-  // Changes no person reviewed yet (spec learning-memory A2); older servers do not send it.
-  pendingReview?: number
   lastActivityAt: string | null
 }
 export type BrainRow = {
@@ -46,6 +56,12 @@ export type BrainRow = {
 
 export const brainsResource = () =>
   resource<{ brains: BrainRow[] }>('brains', () => api.call<{ brains: BrainRow[] }>('brains'))
+
+// What each brain draws of itself, and the latest in all of them (spec home-brains): asked beside the list, which shows
+// the names meanwhile.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const homeResource = () =>
+  resource<HomeData>('home', () => api.call<HomeData>('home', { query: { tz: zone } }))
 
 type Account = { id: string; kind: string; status: string }
 // Who else is in the installation (administration only): Home offers to invite until someone joins.
@@ -118,7 +134,7 @@ function GetStarted({ who }: { who: Me }) {
         {who.account.canInvite ? (
           <li>
             <p>{T.home.startInvite(branding().data.value?.canSendMail !== false)}</p>
-            <a class="button" href="/people">
+            <a class="button" href="/people?invite=1">
               {T.home.invite}
             </a>
             {branding().data.value?.localOnly ? <LocalOnly /> : null}
@@ -161,125 +177,93 @@ function NotInAny({ who }: { who: Me }) {
   )
 }
 
-// Shown to an administrator while nobody else is in the installation.
-function InvitePanel() {
+// What had the keyboard went with its panel: it goes to the title, unless the person is already at something else.
+const keepKeyboard = () =>
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('h1')?.focus()
+  })
+
+// Shown to an administrator until somebody decides about search by meaning: the installations made before the setup asked for
+// it, and those that rsc-factory set up (spec learning-memory D4). It never goes on by itself.
+function MeaningPanel() {
+  const r = meaningResource()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ApiError | null>(null)
+  const m = r.data.value
+  if (!m || m.enabled || m.decided !== false) return null
+  const later = async () => {
+    if (pending) return
+    setPending(true)
+    try {
+      // Another administrator may have turned it on since this was loaded: then this is no answer, and must not turn it off.
+      const now = await api.call<Meaning>('meaning')
+      r.data.value = now.decided === false ? await api.call<Meaning>('meaningOff') : now
+      setError(null)
+      keepKeyboard()
+    } catch (e) {
+      // Still not decided: the panel stays, and says why.
+      setError(e as ApiError)
+    }
+    setPending(false)
+  }
+  return (
+    <section class="callout home-offer" aria-label={T.home.meaningTitle}>
+      <div>
+        <h2>{T.home.meaningTitle}</h2>
+        <p class="muted">{T.home.meaningLead}</p>
+        {error ? (
+          <div class="alert" role="alert">
+            <span class="kind">{T.kind.problem}</span>
+            <span>{error.message}</span>
+            <span class="muted">{error.howToProceed}</span>
+            <div class="actions">
+              <Button pending={pending} pendingLabel={T.states.pending} onClick={() => void later()}>
+                {T.states.tryAgain}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <div class="actions">
+        <a class="button" href="/admin/meaning">
+          {T.home.meaningOpen}
+        </a>
+        <Button
+          kind="quiet"
+          pending={pending}
+          pendingLabel={T.states.pending}
+          blocked={writeBlocked({ online: online.value, pending: false })}
+          onClick={() => void later()}
+        >
+          {T.setup.meaning.later}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+// Shown to an administrator while nobody else is in the installation, at the foot, until they close it.
+function InvitePanel({ onClose }: { onClose: () => void }) {
   const r = accountsResource()
   // Someone may have joined since this list was loaded.
   useFresh(r)
   const accounts = r.data.value?.accounts
   if (!accounts || !firstPersonAlone(accounts)) return null
   return (
-    <section class="callout" aria-label={T.home.inviteTitle}>
+    <section class="callout home-offer" aria-label={T.home.inviteTitle}>
       <div>
         <h2>{T.home.inviteTitle}</h2>
         <p class="muted">{T.home.inviteLead(branding().data.value?.canSendMail !== false)}</p>
         {branding().data.value?.localOnly ? <LocalOnly /> : null}
       </div>
-      <a class="button" href="/people">
-        {T.home.invite}
-      </a>
-    </section>
-  )
-}
-
-// A brain's card: its name, its role, what it holds and what waits; the whole card opens the brain.
-function Card({ b }: { b: BrainRow }) {
-  const waiting = b.stats.pendingProposals
-  const changes = b.role === 'curator' ? (b.stats.pendingReview ?? 0) : 0
-  const when = ago(b.stats.lastActivityAt)
-  return (
-    <li class={b.status === 'archived' ? 'card archived' : 'card'}>
-      <div class="card-head">
-        <span aria-hidden="true" class="brain-mark" data-brain-tone={brainTone(b.slug)}>
-          {b.name.slice(0, 2).toUpperCase()}
-        </span>
-        <div class="brain-identity">
-          <a class="name" href={`/b/${encodeURIComponent(b.slug)}`}>
-            {b.name}
-          </a>
-          <p class="purpose">{b.purpose || <span class="muted">{T.brain.noPurpose}</span>}</p>
-        </div>
+      <div class="actions">
+        <a class="button" href="/people?invite=1">
+          {T.home.invite}
+        </a>
+        <Button kind="quiet" onClick={onClose}>
+          {T.home.closeInvite}
+        </Button>
       </div>
-      <div class="directory-role">
-        <span>{T.invite.role[b.role] ?? b.role}</span>
-        {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
-      </div>
-      <p class="meta card-size">{T.home.size(b.stats.pages, b.stats.entries)}</p>
-      {/* «Nothing to review» only when nothing is, in either queue. */}
-      <p class={waiting && b.role === 'curator' ? 'review' : 'meta'} hidden={!waiting && changes > 0}>
-        {!waiting ? (
-          T.home.nothingToReview
-        ) : b.role === 'curator' ? (
-          // To the brain's inbox: what waits is one click away.
-          <a class="review-link" href={`/b/${encodeURIComponent(b.slug)}/proposals`}>
-            {T.home.toReview(waiting)}
-          </a>
-        ) : (
-          T.home.waiting(waiting)
-        )}
-      </p>
-      {changes ? (
-        <p class="review">
-          <a class="review-link" href={`/b/${encodeURIComponent(b.slug)}/review-later`}>
-            {T.home.awaitingReview(changes)}
-          </a>
-        </p>
-      ) : null}
-      <p class="meta last-active">{when ? T.home.lastActivity(when) : T.home.noActivity}</p>
-      <button
-        type="button"
-        class="star-brain"
-        aria-label={`${T.desk.star}: ${b.name}`}
-        aria-pressed={pins.value.stars.includes(b.slug)}
-        onClick={() => toggleStar(b.slug)}
-      >
-        <svg
-          aria-hidden="true"
-          width="19"
-          height="19"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          stroke-width="1.8"
-          fill="none"
-        >
-          <path d="M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" />
-        </svg>
-      </button>
-    </li>
-  )
-}
-
-// The brains in use at a glance, summed: how many, how big, and what waits for me.
-function Totals({ brains }: { brains: BrainRow[] }) {
-  const h = T.home
-  const t = homeTotals(brains)
-  const allWaiting = brains.reduce((n, b) => n + countPending(b), 0)
-  const items: Array<readonly [string, number, (string | undefined)?]> = [
-    [h.totalBrains, t.brains],
-    [h.totalPages, t.pages],
-    [h.totalEntries, t.entries],
-    [h.totalToReview, allWaiting, allWaiting ? '/review' : undefined],
-  ]
-  return (
-    <section aria-label={h.totals} class="home-tiles card pad">
-      <SectionHead title={h.totalsTitle} about={h.totalsAbout} />
-      <ul class="tiles">
-        {items.map(([label, n, href]) => (
-          <li key={label}>
-            {href ? (
-              <a href={href}>
-                <span class="tile-label">{label}</span>
-                <span class="tile-n">{formatNumber(n)}</span>
-              </a>
-            ) : (
-              <>
-                <span class="tile-label">{label}</span>
-                <span class="tile-n">{formatNumber(n)}</span>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
     </section>
   )
 }
@@ -386,11 +370,13 @@ export function Home() {
   const [setUp] = useState(() => justSetUp.value)
   // "Welcome — you joined …" is said once, on the first home after accepting an invitation.
   const [joined] = useState(() => justJoined.value)
+  const [notGiven] = useState(() => justNotGiven.value)
   // "Growth was deleted." is said once, on the home the settings lead to after deleting it.
   const [deleted] = useState(() => justDeleted.value)
   useEffect(() => {
     justSetUp.value = false
     justJoined.value = null
+    justNotGiven.value = null
     justDeleted.value = null
   }, [])
   const state = viewState({
@@ -401,13 +387,34 @@ export function Home() {
     isEmpty: (d) => d.brains.length === 0,
   })
   const canCreate = who?.account.canCreateBrains === true
+  const h = homeResource()
+  useFresh(h)
+  // As fresh as the figures of the cards: asked for again each time those come.
+  const seen = useRef(data)
+  useEffect(() => {
+    if (data === seen.current) return
+    if (seen.current && !h.loading.value) void h.reload()
+    seen.current = data
+  }, [data])
+  const account = who?.account.id ?? ''
+  const [kept, setKept] = useState(() => readKept(browserStore(), account))
+  const save = (k: Kept) => {
+    setKept(k)
+    keep(browserStore(), account, k)
+  }
+  const pin = (slug: string) =>
+    save({
+      ...kept,
+      pins: kept.pins.includes(slug) ? kept.pins.filter((p) => p !== slug) : [...kept.pins, slug],
+    })
   return (
     <>
-      <div class="title-row">
-        <div class="title-group">
-          <h1 class="title">{T.home.title}</h1>
-          {data?.brains.length ? <span class="meta">{T.home.count(data.brains.length)}</span> : null}
-        </div>
+      <div class="title-row home-head">
+        <Greeting
+          name={who?.account.name ?? ''}
+          brains={state === 'ready' ? data?.brains : undefined}
+          homes={h.data.value?.brains}
+        />
         <div class="actions">
           <a class="button secondary" href={connectHref(null)}>
             {T.connect.open}
@@ -437,21 +444,57 @@ export function Home() {
           <span>{T.home.welcome(joined)}</span>
         </p>
       ) : null}
+      {notGiven ? (
+        <p class="alert warn" role="alert">
+          <span class="kind">{T.kind.warning}</span>
+          <span>
+            {T.home.notGiven(
+              [
+                ...(notGiven.isAdmin ? [T.home.givesAdmin] : []),
+                ...(notGiven.canCreateBrains ? [T.home.givesCreate] : []),
+                ...notGiven.brains,
+              ].join(', '),
+            )}{' '}
+            {notGiven.ask.length ? T.home.notGivenAsk(notGiven.ask.join(', ')) : T.home.notGivenAskAny}
+          </span>
+        </p>
+      ) : null}
+      {who ? <Told /> : null}
       {state === 'loading' ? <Skeleton rows={3} /> : null}
       {state === 'error' || state === 'offline' || state === 'forbidden' ? (
         r.error.value ? (
           <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
         ) : null
       ) : null}
-      {state === 'empty' && who ? canCreate ? <GetStarted who={who} /> : <NotInAny who={who} /> : null}
+      {state === 'empty' && who ? (
+        <div class="home-start">
+          <div class="portrait">
+            <div class="sky" aria-hidden="true">
+              <Newborn slug={account} />
+            </div>
+          </div>
+          {canCreate ? <GetStarted who={who} /> : <NotInAny who={who} />}
+        </div>
+      ) : null}
       {state === 'ready' && data ? (
         <>
-          {who?.account.isAdmin ? <InvitePanel /> : null}
-          <details class="directory-totals">
-            <summary>{T.home.totalsTitle}</summary>
-            <Totals brains={data.brains} />
-          </details>
-          <Directory brains={data.brains} />
+          <Brains
+            brains={data.brains}
+            home={h.data.value}
+            failed={h.data.value === undefined && h.error.value !== undefined}
+            onRetry={() => void h.reload()}
+            pins={kept.pins}
+            onPin={pin}
+          />
+          {who?.account.isAdmin && !kept.inviteClosed ? (
+            <InvitePanel
+              onClose={() => {
+                save({ ...kept, inviteClosed: true })
+                keepKeyboard()
+              }}
+            />
+          ) : null}
+          {who?.account.isAdmin ? <MeaningPanel /> : null}
         </>
       ) : null}
     </>

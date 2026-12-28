@@ -3,7 +3,7 @@
 // proposes; search as you type, with a hint when meaning search is off; known debates in Health; the first-time
 // setup (its count, the key kept on screen until saved, no refused question before the setup is known).
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, PASSWORD, scenario, test } from './fixture.ts'
+import { expect, noSideScroll, openSearch, PASSWORD, scenario, test } from './fixture.ts'
 
 const LONG_TITLE = 'AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration'
 
@@ -165,7 +165,7 @@ test('Enter then the typing pause sends once; the same words typed again after c
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = page.getByRole('dialog', { name: 'Search' })
   const asked: string[] = []
   page.on('request', (r) => {
@@ -191,7 +191,7 @@ test('Enter after the typing pause has sent the words does not send them again',
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = page.getByRole('dialog', { name: 'Search' })
   let asked = 0
   page.on('request', (r) => {
@@ -222,7 +222,7 @@ test('the meaning-search hint is hidden when the answer says meaning search is o
   })
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = page.getByRole('dialog', { name: 'Search' })
   await d.getByLabel('Search for').fill('retention')
   await expect(d.getByRole('list', { name: 'Results' }).getByRole('listitem').first()).toBeVisible()
@@ -237,7 +237,7 @@ test('search runs as you type, with the arrows still moving through the results'
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   const d = page.getByRole('dialog', { name: 'Search' })
   const asked: string[] = []
   page.on('request', (r) => {
@@ -266,18 +266,23 @@ test('a curator marks a contradiction as a known debate; it leaves the problems 
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/b/growth/health')
+  await page.goto('/b/growth/health#health-conflicts')
   const conflicts = page.getByRole('region', { name: 'Conflicts' })
   await expect(conflicts.getByRole('listitem')).toHaveCount(2)
-  await expect(page.getByText('13 things to fix')).toBeVisible()
-  await conflicts.getByRole('button', { name: 'Mark as a known debate' }).first().click()
+  await expect(page.getByText('13 things to look at')).toBeVisible()
+  await conflicts.getByRole('button', { name: 'Fine as it is: Writing intros' }).click()
+  await page
+    .getByRole('dialog', { name: 'Fine as it is' })
+    .getByRole('button', { name: 'Mark as fine' })
+    .click()
   await expect(conflicts.getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByText('12 things to fix')).toBeVisible()
-  const debates = page.getByRole('region', { name: 'Known debates' })
-  await expect(debates.getByRole('listitem')).toHaveCount(1)
-  await debates.getByRole('button', { name: 'Treat as a contradiction again' }).click()
-  await expect(conflicts.getByRole('listitem')).toHaveCount(2)
-  await expect(page.getByRole('region', { name: 'Known debates' })).toHaveCount(0)
+  await expect(page.getByText('12 things to look at')).toBeVisible()
+  const fine = page.getByRole('region', { name: 'Fine as they are' })
+  await fine.getByRole('button', { name: 'Fine as they are' }).click()
+  await expect(fine.getByRole('listitem')).toContainText('They disagree on purpose.')
+  await fine.getByRole('button', { name: /^Take the mark off: Writing intros/ }).click()
+  await expect(page.getByText('13 things to look at')).toBeVisible()
+  await expect(fine).toHaveCount(0)
 })
 
 async function fillSetup(page: Page) {
@@ -334,5 +339,6 @@ test('setup: the installation key stays on screen until it is confirmed as saved
   // Once saved, the person goes on.
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+  await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page).toHaveURL(/\/$/)
 })

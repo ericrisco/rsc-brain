@@ -175,19 +175,18 @@ test('the first invitation from the web goes by email; the invitee joins; the pa
   await signedInAdmin(page, baseURL as string)
   // Inside the web, without reloading: People is shown again later from what it loaded now.
   await page.getByRole('banner').getByRole('link', { name: 'People' }).click()
+  await page.getByRole('button', { name: 'Invite people' }).first().click()
   const form = page.getByRole('form', { name: 'Invite people' })
-  await form.getByLabel('Emails').fill('lena@example.test')
+  await form.getByLabel('Emails').fill('lena@example.test,')
+  // With one brain, it is the one they join, as a contributor.
   await form.getByRole('checkbox', { name: 'Lifecycle' }).check()
-  await form.getByLabel('Role in Lifecycle').selectOption('contributor')
-  await form.getByRole('button', { name: 'Send invitations' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Invitation sent' })).toContainText(
-    'lena@example.test',
-  )
-  const lena = page.getByRole('region', { name: 'Invitations' }).getByRole('listitem').filter({
-    hasText: 'lena@example.test',
-  })
-  await expect(lena).toContainText('pending')
-  await expect(lena).toContainText('Lifecycle as contributor')
+  await page.getByRole('button', { name: 'Send the invitation' }).click()
+  const done = page.getByRole('dialog', { name: 'Ready' })
+  await expect(done).toContainText('Invited by email: lena@example.test.')
+  await done.getByRole('button', { name: 'Done' }).click()
+  const lena = page.getByRole('row').filter({ hasText: 'lena@example.test' })
+  await expect(lena).toContainText('Invited')
+  await expect(lena).toContainText('Lifecyclecontributor')
 
   const link = await mailLink(page.request, 'lena@example.test')
   const ctx = await browser.newContext()
@@ -207,20 +206,16 @@ test('the first invitation from the web goes by email; the invitee joins; the pa
   await expect(page.getByRole('link', { name: 'Lifecycle' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Invite people' })).toHaveCount(0)
   await page.getByRole('banner').getByRole('link', { name: 'People' }).click()
-  await expect(lena).toContainText('accepted')
+  await expect(lena).toContainText('Active')
 })
 
 test('the administration makes a reset link for a person, shown once', async ({ page, baseURL }) => {
   await signedInAdmin(page, baseURL as string)
-  await page.goto('/admin/people')
-  const lena = page
-    .getByRole('region', { name: 'People in this installation' })
-    .getByRole('listitem')
-    .filter({
-      hasText: 'lena@example.test',
-    })
-  await lena.getByRole('button', { name: 'Make a reset link' }).click()
-  const shown = lena.getByRole('region', { name: /Reset link for Lena/ })
+  await page.goto('/people')
+  await page.getByRole('row').filter({ hasText: 'lena@example.test' }).click()
+  const lena = page.getByRole('dialog', { name: 'Lena' })
+  await lena.getByRole('button', { name: 'Link for a new password' }).click()
+  const shown = lena.getByRole('region', { name: 'New password for Lena' })
   await expect(shown).toContainText('/reset#token=')
   await shown.getByRole('button', { name: 'Done, I copied it' }).click()
   await expect(page.getByText('/reset#token=')).toHaveCount(0)
