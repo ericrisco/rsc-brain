@@ -36,6 +36,7 @@ import { authRoutes } from './routes/auth.ts'
 import { backupRoutes } from './routes/backups.ts'
 import { brainRoutes } from './routes/brains.ts'
 import { brandingRoutes } from './routes/branding.ts'
+import { cleanupRoutes } from './routes/cleanup.ts'
 import { companionRoutes } from './routes/companion.ts'
 import { connectRoutes } from './routes/connect.ts'
 import { decideRoutes } from './routes/decide.ts'
@@ -155,6 +156,7 @@ export const ROUTES: Route[] = [
   ...journalRoutes,
   ...recallRoutes,
   ...memoryRoutes,
+  ...cleanupRoutes,
   ...sleepRoutes,
   ...decideRoutes,
   ...wikiRoutes,

@@ -53,7 +53,7 @@ export function writesTo(op: Op): string[] {
 }
 
 // The pages a part declares a «contradicts» or «supersedes» link towards (a «status superseded» writes its own page).
-function declaresAgainst(op: Op): string[] {
+export function declaresAgainst(op: Op): string[] {
   if (op.op === 'link' && (op.kind === 'contradicts' || op.kind === 'supersedes')) return [op.to]
   if (op.op === 'create')
     return op.links.filter((l) => l.kind === 'contradicts' || l.kind === 'supersedes').map((l) => l.to)

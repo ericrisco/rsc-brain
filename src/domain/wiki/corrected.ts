@@ -12,16 +12,17 @@ import { linksPutBack, type RestoreOp } from './apply.ts'
 
 // `brain` and `now` are placeholders of the query. One row per address a live correction names, or one with none.
 const said = (brain: string, now: string) => `said AS MATERIALIZED (
-    SELECT e.id, e.created_at, substr(r.ref, 6) AS address
+    SELECT e.id, e.revision, e.created_at, substr(r.ref, 6) AS address
       FROM entries e LEFT JOIN LATERAL (SELECT ref FROM unnest(e.refs) ref WHERE starts_with(ref, 'page:')) r ON true
      WHERE e.brain_id = ${brain} AND e.type = 'correction' AND ${vigentEntry('e', `${now}::timestamptz`)})`
 
 // The pages those corrections are about, in "about". `among`: a condition on the pages looked at, when they are known.
-const about = (brain: string, now: string, among = '') => `${said(brain, now)},
+// `which`: what else of each correction, for who asks which ones they are.
+const about = (brain: string, now: string, among = '', which = '') => `${said(brain, now)},
             about AS MATERIALIZED (
-              SELECT a.page_id FROM said JOIN page_addresses a ON a.brain_id = ${brain} AND a.address = said.address
-              UNION SELECT s.page_id FROM said JOIN page_sources s ON s.entry_id = said.id
-              UNION SELECT r.page_id FROM said JOIN page_revisions r
+              SELECT a.page_id${which} FROM said JOIN page_addresses a ON a.brain_id = ${brain} AND a.address = said.address
+              UNION SELECT s.page_id${which} FROM said JOIN page_sources s ON s.entry_id = said.id
+              UNION SELECT r.page_id${which} FROM said JOIN page_revisions r
                       ON r.address = said.address AND r.created_at <= said.created_at ${among}
                     JOIN pages p ON p.id = r.page_id AND p.brain_id = ${brain}
                      WHERE NOT EXISTS (SELECT 1 FROM page_revisions n
@@ -73,6 +74,42 @@ export async function correctedAddresses(
     [brainId, ctx.clock(), addresses],
   )
   return new Set(rows.map((r) => r.address))
+}
+
+// Which live corrections are about each of these pages, and which name each of these addresses, as «id:revision»: whoever
+// was shown one of them was shown what was said of it then.
+export async function correctionsOf(
+  db: Db,
+  brainId: string,
+  now: Date,
+  ids: string[],
+  addresses: string[] = [],
+): Promise<{ pages: Map<string, string[]>; addresses: Map<string, string[]> }> {
+  const gather = (rows: { at: string; which: string }[]) => {
+    const out = new Map<string, string[]>()
+    for (const r of rows) out.set(r.at, [...(out.get(r.at) ?? []), r.which])
+    return out
+  }
+  return {
+    pages: gather(
+      ids.length
+        ? await db.query(
+            `WITH ${about('$1', '$2', 'AND r.page_id = ANY($3)', ", said.id || ':' || said.revision AS which")}
+             SELECT page_id AS at, which FROM about WHERE page_id = ANY($3) ORDER BY 1, 2`,
+            [brainId, now, ids],
+          )
+        : [],
+    ),
+    addresses: gather(
+      addresses.length
+        ? await db.query(
+            `WITH ${said('$1', '$2')} SELECT DISTINCT address AS at, id || ':' || revision AS which FROM said
+              WHERE address = ANY($3) ORDER BY 1, 2`,
+            [brainId, now, addresses],
+          )
+        : [],
+    ),
+  }
 }
 
 // A part of a change, as its row keeps it, and the pages of other parts of it.

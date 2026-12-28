@@ -51,13 +51,13 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
     )
     const permit = `prm_${b.slug}`
     await w.db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, how, scope, words, seen_in)
-       VALUES ($1, $2, $3, $4, 'crd_x', $5, 'told', 'all', $6, $7)`,
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, seen_in)
+       VALUES ($1, $2, $3, $4, 'crd_x', $5, 0, 'told', 'all', $6, $7)`,
       [permit, b.id, `slp_${b.slug}`, kit.cora.id, w.clock(), words, one],
     )
     await w.db.query(
       `INSERT INTO cleanup_permit_items (permit_id, kind, target_id, version, pages, outcome)
-       VALUES ($1, 'proposal', 'prp_x', 'v', '{"pg_x": 3}', 'approved'), ($1, 'page', 'pg_x', NULL, '{"pg_x": 3}', NULL)`,
+       VALUES ($1, 'proposal', 'prp_x', 'v', '{"pg_x": {"r": 3}}', 'approved'), ($1, 'page', 'pg_x', NULL, '{"pg_x": {"r": 3}}', NULL)`,
       [permit],
     )
     return { b, permit, one }

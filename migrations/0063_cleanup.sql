@@ -14,7 +14,7 @@ CREATE TABLE cleanup_lists (
   made_at     timestamptz NOT NULL,
   -- How many purges the wiki had: any since, and all of it is shown again.
   purges      integer NOT NULL,
-  -- [{kind, id, version, pages}]: `pages`, each page that it would write by its id, with the revision it was shown at.
+  -- [{kind, id, version, pages}], as in cleanup_permit_items.
   items       jsonb NOT NULL,
   -- The question that the program of the agent shows the person, if it can: its answer comes back with a secret, used once.
   state_hash  text,
@@ -35,6 +35,8 @@ CREATE TABLE cleanup_permits (
   account_id text NOT NULL REFERENCES accounts(id),
   key_id     text NOT NULL,
   at         timestamptz NOT NULL,
+  -- How many purges the wiki had when they were shown it: any since, and it covers nothing.
+  purges     integer NOT NULL,
   -- told: the agent says that the person did. asked: they answered the question that rsc-brain put to them.
   how        text NOT NULL CHECK (how IN ('asked', 'told')),
   -- all: all that was on the list.
@@ -54,8 +56,9 @@ CREATE TABLE cleanup_permit_items (
   target_id text NOT NULL,
   -- Of a proposal, a digest of what it says and of how its parts were.
   version   text,
-  -- The revision of each page that it may write, by its id. Of what the cleanup itself writes, the new one.
-  pages     jsonb NOT NULL DEFAULT '{}',
+  -- How each page that it may write was, by its id: its revision, and digests of what blocks it (wiki/blocked.ts). As the
+  -- cleanup itself writes one, how it leaves it.
+  pages     jsonb NOT NULL,
   outcome   text CHECK (outcome IN ('approved', 'returned', 'changed')),
   PRIMARY KEY (permit_id, kind, target_id),
   CHECK ((kind = 'proposal') = (version IS NOT NULL))
