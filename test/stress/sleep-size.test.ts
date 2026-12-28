@@ -223,4 +223,128 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
       // Thirteen for each page written, thirty for each change, and a few for all.
       assert.ok(asked < 16 * writes + 40 * CLEANUP.changes, `${asked} queries`)
     })
+
+  // The same size, with the permission of a person: half of it approves proposals that waited, and half changes protected
+  // pages, and takes off what a person said of them; and ten proposals are returned.
+  it('and with covered pages changed, proposals approved and returned, and marks taken off, no more queries', async (t) => {
+    const at = (i: number) => `l${60_040 + Math.floor(i / 25) * 40}/art-${(i % 25) + 8}`
+    const all = Array.from({ length: CLEANUP.pages }, (_, i) => at(i))
+    const [mine, theirs] = [all.slice(0, 40), all.slice(40)]
+    const each = CLEANUP.writes / CLEANUP.changes
+    await w.db.query(
+      'UPDATE pages SET protected = true, protected_by = $3, protected_at = $4 WHERE brain_id = $1 AND address = ANY($2)',
+      [b.id, all, cora.id, w.clock()],
+    )
+    for (let i = 0; i < mine.length; i += 2) {
+      const [from, to] = [mine[i], mine[i + 1]] as [string, string]
+      await w.db.query(
+        `INSERT INTO page_links (brain_id, from_page, kind, to_page)
+         SELECT $1, p.id, 'contradicts', q.id FROM pages p, pages q WHERE p.brain_id = $1 AND q.brain_id = $1 AND p.address = $2 AND q.address = $3`,
+        [b.id, from, to],
+      )
+      ok(
+        await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/wiki/debates`, {
+          a: from,
+          b: to,
+          known: true,
+        }),
+      )
+    }
+    const marks = () =>
+      w.db.query('SELECT to_jsonb(d) AS d FROM wiki_debates d WHERE brain_id = $1 ORDER BY page_a, page_b', [
+        b.id,
+      ])
+    const was = await marks()
+    // The titles of this wiki are so alike that the answer to a proposal is cut: what became of it is read apart.
+    const sent = async (key: string, ops: Json[], status: string, o: Json = {}) => {
+      w.advance(1)
+      const title = `Change ${++titles}`
+      ok(await kit.propose(b, key, ops, { title, ...o }))
+      const p = await w.db.one('SELECT id, status FROM proposals WHERE brain_id = $1 AND title = $2', [
+        b.id,
+        title,
+      ])
+      assert.equal(p?.status, status)
+      return { id: String(p?.id) }
+    }
+    let titles = 0
+    const waiting: string[] = []
+    for (let n = 0; n < 60; n++) {
+      const ops = Array.from({ length: each }, (_, k) =>
+        kit.edit(at(40 + ((n * each + k) % 60)), 1, `Theirs ${n}.`),
+      )
+      waiting.push((await sent(cole.key, ops, 'pending')).id)
+    }
+    const path = `/v1/brains/${b.slug}/cleanup`
+    let sleep = {} as Sleep
+    for (const pages of [mine.slice(0, 20), mine.slice(20)]) {
+      const l = ok(await w.call(cora.key, 'GET', `${path}?pages=${pages.join(',')}`)) as {
+        list: { id: string }
+        proposals: { id: string }[]
+        pages: { id: string; address: string }[]
+      }
+      const items = [
+        ...l.pages.filter((p) => pages.includes(p.address)).map((p) => p.id),
+        ...l.proposals.map((p) => p.id),
+      ]
+      assert.equal(items.length, 20 + waiting.length)
+      sleep = ok(await w.call(cora.key, 'POST', path, { list: l.list.id, items, words: 'Clean it all.' }))
+        .sleep as unknown as Sleep
+    }
+    const { session } = sleep
+    for (const [n, id] of waiting.entries()) {
+      const { fingerprint } = ok(await w.call(cora.key, 'GET', `/v1/proposals/${id}/review?view=compact`))
+      ok(
+        n < 50
+          ? await w.call(cora.key, 'POST', `/v1/proposals/${id}/approve`, {
+              fingerprint,
+              session,
+              baseReviewed: Array.from({ length: each }, (_, k) => k),
+            })
+          : await w.call(cora.key, 'POST', `/v1/proposals/${id}/return`, {
+              fingerprint,
+              session,
+              comment: 'No.',
+            }),
+      )
+    }
+    const revision = new Map(mine.map((a) => [a, 1]))
+    let next = 0
+    for (let n = 0; n < 50; n++) {
+      const edits = Array.from({ length: n < 20 ? each - 1 : each }, () => {
+        const a = mine[next++ % mine.length] as string
+        const r = revision.get(a) as number
+        revision.set(a, r + 1)
+        return kit.edit(a, r, `Mine ${n}.`)
+      })
+      const unlink = {
+        op: 'unlink',
+        address: mine[2 * n],
+        kind: 'contradicts',
+        to: mine[2 * n + 1],
+        reason: 'No.',
+      }
+      await sent(cora.key, n < 20 ? [...edits, unlink] : edits, 'applied', { session })
+      if (n < 20) revision.set(mine[2 * n] as string, Number(await kit.revision(b, mine[2 * n] as string)))
+    }
+    assert.equal((await marks()).length, was.length - 20)
+    await kit.done(sleep.id, cora.key)
+    asked = 0
+    const from = performance.now()
+    const out = ok(await kit.undoSleep(sleep.id)) as Json & { undone: Json[]; waitingAgain: string[] }
+    const ms = Math.round(performance.now() - from)
+    const wrote = await w.db.one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id WHERE c.sleep_id = $1`,
+      [sleep.id],
+    )
+    t.diagnostic(
+      `undoing 50 approved, 10 returned and 50 covered changes, 20 marks, ${wrote?.n} pages written: ${ms} ms, ${asked} queries`,
+    )
+    assert.deepEqual(
+      [out.undone.length, out.notUndone, out.waitingAgain],
+      [CLEANUP.pages, [], waiting.slice(50)],
+    )
+    assert.deepEqual(await marks(), was)
+    assert.ok(asked < 16 * CLEANUP.writes + 40 * CLEANUP.changes, `${asked} queries`)
+  })
 })
