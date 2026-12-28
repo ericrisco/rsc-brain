@@ -15,8 +15,11 @@ import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
-import { type Held, type HoldReason, holdDetail } from './parts.ts'
+import type { Held } from './parts.ts'
+import { followed } from './permit.ts'
 import {
+  heldAgain,
+  heldKept,
   keepPackage,
   knownAddresses,
   type ProposalInput,
@@ -42,7 +45,7 @@ type Stored = {
   undo: string | null
   // What waits for a person, and the proposal that keeps it.
   proposalId: string | null
-  held: { op: number; address: string; reason: HoldReason }[]
+  held: Omit<Held, 'detail'>[]
 }
 export type WriteReceipt = Omit<Stored, 'held'> & Checked & { held: Held[]; message: string | null }
 
@@ -56,7 +59,7 @@ function waitingMessage(r: Stored): string | null {
 
 const receiptOf = (r: Stored, checked: Checked, held?: Held[]): WriteReceipt => ({
   ...r,
-  held: held ?? r.held.map((h) => ({ ...h, detail: holdDetail(h.reason, h.address) })),
+  held: held ?? r.held.map(heldAgain),
   message: waitingMessage(r),
   coherence: checked.coherence,
   neighbours: checked.neighbours,
@@ -183,7 +186,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
     }
     const name = await keyName(db, c)
     // Against a person's correction, or taking off what a person marked, it waits, whoever gave the key its permission (A1).
-    const parts = await partsOf(c, brain.id, ops)
+    const parts = await partsOf(c, brain, ops)
     if (parts.held.length > 0) {
       const kept = await keepPackage(c, brain.id, { ...pkg, ops }, parts, {
         maintenance: Boolean(input.maintenance),
@@ -196,7 +199,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
         revised: revisedOf(kept.revised),
         undo: kept.undo,
         proposalId: kept.id,
-        held: parts.held.map((h) => ({ op: h.op, address: h.address, reason: h.reason })),
+        held: heldKept(parts.held),
       }
       await keep(stored)
       return {
@@ -210,6 +213,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       meta: {
         ...writtenBy(name, { ...pkg, ops }),
         maintenance: Boolean(input.maintenance),
+        ...(parts.allowed ? { granted: parts.allowed.pages } : {}),
       },
     })
     if (!applied) throw invalid('Nothing to write.', 'Send at least one operation.')
@@ -220,6 +224,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       before: applied.before,
       revised,
     })
+    if (parts.allowed) await followed(c, brain.id, parts.allowed, { changed: revised })
     // The entries it cites, and those collected without changes, are compiled, as with an approved proposal.
     const cited = new Set<string>(pkg.collected)
     for (const o of ops) {
@@ -258,7 +263,7 @@ export async function checkWiki(
     if (problems.length > 0) return { problems, held: [], coherence: [], neighbours: [] }
     // Which parts of it would wait for a person if it were proposed, in the turn of the wiki as proposing is.
     await wikiTurn(db, brain.id)
-    const { held } = await partsOf(c, brain.id, pkg.ops as Op[])
+    const { held } = await partsOf(c, brain, pkg.ops as Op[])
     return { problems, held, ...(await checkChange(c, db, brain.id, pkg.ops as Op[], { keep: false })) }
   })
 }

@@ -14,7 +14,16 @@ import { redact } from '../../privacy/redact.ts'
 import { type Brain, type Ctx, ok } from '../context.ts'
 import { sleeperOf } from '../sessions.ts'
 import { groupFor, type Sleep } from '../sleep.ts'
-import { pagesNow, proposalsNow, type State, sameThing, type Thing } from './blocked.ts'
+import type { Revised } from './apply.ts'
+import {
+  type PageNow,
+  pagesNow,
+  proposalsNow,
+  type State,
+  sameState,
+  sameThing,
+  type Thing,
+} from './blocked.ts'
 import { cleanupOn, LIST, mayClean } from './cleanup-list.ts'
 import { allPurges, inTurn } from './turn.ts'
 
@@ -244,7 +253,11 @@ export type Permit = {
 // was given one, still open and in time, by the key that opened it, of a person who curates the brain now, with the setting on.
 // A Sleep that is out of time still takes in what names it (sleep.ts, sleepOf): the permission does not outlive its hours.
 // `lock`: held until what is done with it is saved.
-export async function permitFor(ctx: Ctx, brain: Brain, lock = false): Promise<Permit | null> {
+export async function permitFor(
+  ctx: Ctx,
+  brain: Pick<Brain, 'id' | 'status'>,
+  lock = false,
+): Promise<Permit | null> {
   const { db, who } = ctx
   if (ctx.session === undefined || who.kind !== 'person' || who.credential.kind === 'web') return null
   const sleep = await db.one<{ id: string }>(
@@ -279,10 +292,138 @@ export async function permitFor(ctx: Ctx, brain: Brain, lock = false): Promise<P
 }
 
 // As mayClean (cleanup-list.ts), for whoever may do something else without it: it says no, and refuses nothing.
-async function mayNow(ctx: Ctx, brain: Brain, lock: boolean): Promise<boolean> {
+async function mayNow(ctx: Ctx, brain: Pick<Brain, 'id' | 'status'>, lock: boolean): Promise<boolean> {
   const role = await roleIn(ctx.db, ctx.who, brain.id)
   return (
     can(actorOf(ctx.who), 'wiki.decide', { role, brainStatus: brain.status }).ok &&
     (await cleanupOn(ctx.db, brain.id, lock))
   )
+}
+
+// What the caller may do now with the permission, in the turn and until what they do is saved: this is the one place that says
+// so, for whoever changes pages (partsOf, in proposals.ts) and for whoever decides what waits (decide.ts).
+export type Allowed = {
+  permit: Permit
+  // The pages it may change, by their ids: covered, and as they were shown or as the cleanup left them.
+  pages: ReadonlySet<string>
+  // Those that were covered, and changed since.
+  changed: ReadonlySet<string>
+  // Every page that the permission names, as it is before this call.
+  was: Map<string, PageNow>
+}
+
+export async function allowedNow(ctx: Ctx, brain: Pick<Brain, 'id' | 'status'>): Promise<Allowed | null> {
+  const permit = await permitFor(ctx, brain, true)
+  if (!permit) return null
+  const named = new Set([
+    ...permit.pages.keys(),
+    ...[...permit.proposals.values()].flatMap((p) => pageIds(p.thing)),
+  ])
+  const { pages: was } = await pagesNow(ctx, brain.id, [...named])
+  const pages = new Set<string>()
+  const changed = new Set(permit.lapsed)
+  for (const [id, { state }] of permit.pages) (sameState(state, was.get(id)?.state) ? pages : changed).add(id)
+  return { permit, pages, changed, was }
+}
+// Not the addresses (atAddress).
+const pageIds = (t: Thing) => Object.keys(t.pages).filter((k) => !k.startsWith('@'))
+
+// Whether it covers this proposal, whole and as it was shown.
+export async function coversProposal(
+  ctx: Ctx,
+  brainId: string,
+  { permit }: Allowed,
+  id: string,
+): Promise<'yes' | 'changed' | 'no'> {
+  const p = permit.proposals.get(id)
+  if (!p) return permit.lapsed.has(id) ? 'changed' : 'no'
+  const now = (await proposalsNow(ctx, brainId, [id], await allPurges(ctx.db, brainId))).get(id)
+  return now && sameThing(p.thing, now.thing) ? 'yes' : 'changed'
+}
+
+// What the cleanup did does not block what it does next: each page it names that this call changed, or took a mark off, is from
+// now on as the call leaves it, in each thing where it was as it was before the call. Never what protects a page nor what
+// corrects it (`c`): this does not change them, so if they are others, somebody else did. And it is written down what became of
+// each thing.
+export async function followed(
+  ctx: Ctx,
+  brainId: string,
+  { permit, was, pages }: Allowed,
+  did: { changed: Revised[]; proposal?: { id: string; outcome: 'approved' | 'returned' } },
+): Promise<void> {
+  const { db } = ctx
+  const its = 'permit_id IN (SELECT id FROM cleanup_permits WHERE sleep_id = $1)'
+  const { pages: now } = await pagesNow(ctx, brainId, [...was.keys()])
+  const moved = [...was].filter(([id, w]) => {
+    const n = now.get(id)
+    return n !== undefined && (n.state.r !== w.state.r || n.state.m !== w.state.m)
+  })
+  if (moved.length > 0) {
+    const items = await db.query<Row>(
+      `SELECT permit_id, kind, target_id, pages FROM cleanup_permit_items WHERE ${its} AND pages ?| $2::text[]`,
+      [permit.sleep, moved.map(([id]) => id)],
+    )
+    const next = items.flatMap((i) => {
+      const at = i.pages as Record<string, State>
+      const to = moved.flatMap(([id, w]) => {
+        const { r, m } = (now.get(id) as PageNow).state
+        return sameState(at[id], w.state) ? [[id, { r, c: w.state.c, m }] as const] : []
+      })
+      return to.length === 0
+        ? []
+        : [
+            {
+              permit: i.permit_id,
+              kind: i.kind,
+              id: i.target_id,
+              pages: { ...at, ...Object.fromEntries(to) },
+            },
+          ]
+    })
+    if (next.length > 0)
+      await db.query(
+        `UPDATE cleanup_permit_items i SET pages = x.pages
+           FROM jsonb_to_recordset($1::jsonb) x(permit text, kind text, id text, pages jsonb)
+          WHERE i.permit_id = x.permit AND i.kind = x.kind AND i.target_id = x.id`,
+        [JSON.stringify(next)],
+      )
+  }
+  const changed = [...new Set(did.changed.map((r) => r.pageId))].filter((id) => pages.has(id))
+  if (changed.length > 0 && !did.proposal)
+    await db.query(
+      `UPDATE cleanup_permit_items SET outcome = 'changed' WHERE ${its} AND kind = 'page' AND target_id = ANY($2)`,
+      [permit.sleep, changed],
+    )
+  if (did.proposal)
+    await db.query(
+      `UPDATE cleanup_permit_items SET outcome = $3 WHERE ${its} AND kind = 'proposal' AND target_id = $2`,
+      [permit.sleep, did.proposal.id, did.proposal.outcome],
+    )
+}
+
+// Whether the caller may read the review of a proposal, to show it to the person or to decide it: it is on the last list their
+// key was given, or the permission of the cleanup it is doing covers it. It only reads, so no session is asked.
+export async function mayReview(
+  ctx: Ctx,
+  brain: Brain,
+  id: string,
+): Promise<{ may: boolean; decide: boolean }> {
+  const { db, who } = ctx
+  if (who.kind !== 'person' || who.credential.kind === 'web' || !(await mayNow(ctx, brain, false)))
+    return { may: false, decide: false }
+  const args = [brain.id, sleeperOf(who.credential), who.accountId, id, ctx.clock()]
+  const decide = Boolean(
+    await db.one(
+      `SELECT 1 FROM cleanup_permits p JOIN sleeps s ON s.id = p.sleep_id JOIN cleanup_permit_items i ON i.permit_id = p.id
+        WHERE p.brain_id = $1 AND p.key_id = $2 AND p.account_id = $3 AND i.kind = 'proposal' AND i.target_id = $4
+          AND s.state = 'open' AND s.ends_at > $5 LIMIT 1`,
+      args,
+    ),
+  )
+  const listed = await db.one(
+    `SELECT 1 FROM cleanup_lists WHERE brain_id = $1 AND key_id = $2 AND account_id = $3 AND made_at > $5::timestamptz - $6 * interval '1 ms'
+        AND items @> jsonb_build_array(jsonb_build_object('kind', 'proposal', 'id', $4::text))`,
+    [...args, LIST.ms],
+  )
+  return { may: decide || Boolean(listed), decide }
 }

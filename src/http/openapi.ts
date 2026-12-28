@@ -762,15 +762,21 @@ const OP_STATUS = s(
   'pending (waits for a person: see holdReason), approved or returned (decided), applied (at once), stale (came back: written on an old revision), undone (a person or key undid it).',
   { enum: ['pending', 'approved', 'returned', 'applied', 'stale', 'undone'] },
 )
+const CHANGED_SINCE =
+  'The permission of the cleanup covered it, and it changed since the person was shown it: list what is blocked again and ask.'
 const HELD = list(
-  obj({
-    op: n('The operation.'),
-    address: s('The page that makes it wait.'),
-    reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
-      enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
-    }),
-    detail: s('Why, in words.'),
-  }),
+  obj(
+    {
+      op: n('The operation.'),
+      address: s('The page that makes it wait.'),
+      reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
+        enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
+      }),
+      detail: s('Why, in words.'),
+      changed: b(CHANGED_SINCE),
+    },
+    ['changed'],
+  ),
   'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
 )
 const PROPOSAL_OP = obj(
@@ -2922,6 +2928,10 @@ const HAND: Record<string, Op> = {
               'Parts of its proposals that waited and needed what was undone: discarded.',
             ),
             waiting: list(s('Proposal.'), 'Its proposals that still wait for a person.'),
+            waitingAgain: list(
+              s('Proposal.'),
+              'Of a cleanup, the proposals that it had returned: they wait again. Those it approved stay decided.',
+            ),
             correction: s('The correction left for whoever did it.'),
             overwritten: list(
               obj({
@@ -2938,7 +2948,7 @@ const HAND: Record<string, Op> = {
               'With "overwrite".',
             ),
           },
-          ['correction', 'overwritten'],
+          ['waitingAgain', 'correction', 'overwritten'],
         ),
         obj({ alreadyUndone: b('There was nothing left to undo.') }),
       ],
@@ -3596,7 +3606,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/proposals/{id}/review': {
     summary:
-      'A proposal as a person reviews it in the web: each operation with the page before and after, what it depends on, and an old base in three versions. Any member reads it in the web; only a curator decides. A key reads it, and decides, only with the permission to write to the wiki (403 web_only otherwise).',
+      'A proposal as a person reviews it in the web: each operation with the page before and after, what it depends on, and an old base in three versions. Any member reads it in the web; only a curator decides. A key reads it, and decides, only with the permission to write to the wiki (403 web_only otherwise); or the agent of a curator, of what is on the last list of what is blocked that its key was given (GET /v1/brains/{slug}/cleanup).',
     query: {
       ...chunkQuery('review'),
       view: 'full (the default: whole pages before and after) or compact (a unified diff of each body and only the fields that change).',
@@ -3605,7 +3615,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/proposals/{id}/approve': {
     summary:
-      'Approve a proposal in the web (curators), or with a key a curator gave the permission to write to the wiki (403 web_only otherwise; the log names the key and its owner): all of it, or the operations in "approve" with a "comment" for the rest. "corrections" replaces an operation first; "baseReviewed" accepts an old base. A retry with the same requestKey returns the same decision.',
+      'Approve a proposal in the web (curators), or with a key a curator gave the permission to write to the wiki (403 web_only otherwise; the log names the key and its owner), or, naming its "session", in a cleanup whose permission covers it (403 not_covered, 409 changed_since_shown): all of it, or the operations in "approve" with a "comment" for the rest. "corrections" replaces an operation first; "baseReviewed" accepts an old base. In a cleanup, a key without the standing permission approves it whole and as it was sent (400 whole_only). A retry with the same requestKey returns the same decision.',
     body: obj(
       {
         fingerprint: s('The fingerprint of the review you saw.'),
@@ -3626,7 +3636,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/proposals/{id}/return': {
     summary:
-      'Return a whole proposal in the web (curators), or with a key a curator gave the permission to write to the wiki, with a comment the agent learns from. A retry with the same requestKey returns the same decision.',
+      'Return a whole proposal in the web (curators), or with a key a curator gave the permission to write to the wiki, with a comment the agent learns from; or, naming its "session", in a cleanup whose permission covers it (403 not_covered, 409 changed_since_shown), and then the comment stays in the proposal and is no correction. A retry with the same requestKey returns the same decision.',
     body: obj(
       {
         fingerprint: s('The fingerprint of the review you saw.'),
@@ -3706,8 +3716,9 @@ const HAND: Record<string, Op> = {
         reason: s('Why.'),
         ops: list({ type: 'object' }, 'The operations, as in a proposal.'),
         collected: list(s('Entry id.')),
+        session: IN_SLEEP,
       },
-      ['reason', 'collected'],
+      ['reason', 'collected', 'session'],
     ),
     reply: obj({
       problems: list(
@@ -3767,15 +3778,19 @@ const HAND: Record<string, Op> = {
       logId: nul(s('Its line in the log of the wiki; null when nothing was written.')),
       undo: nul(s('The change that undoes it (chg_…); null when nothing was written.')),
       held: list(
-        obj({
-          op: n('The operation.'),
-          address: s('The page that makes it wait.'),
-          reason: s(
-            "correction (a person's correction points at the page), marked (it would take off what a person marked as fine) or depends (it needs an operation that waits).",
-            { enum: ['correction', 'marked', 'depends'] },
-          ),
-          detail: s('Why, in words.'),
-        }),
+        obj(
+          {
+            op: n('The operation.'),
+            address: s('The page that makes it wait.'),
+            reason: s(
+              "correction (a person's correction points at the page), marked (it would take off what a person marked as fine) or depends (it needs an operation that waits).",
+              { enum: ['correction', 'marked', 'depends'] },
+            ),
+            detail: s('Why, in words.'),
+            changed: b(CHANGED_SINCE),
+          },
+          ['changed'],
+        ),
         'The operations that were not written and wait for a person; empty when everything was written.',
       ),
       proposalId: nul(s('The proposal that keeps what waits (prp_…); null when nothing waits.')),

@@ -119,6 +119,38 @@ export function cleanupKit() {
     const { list: l } = await list(b)
     return ok(await tryClean(b, { list: l.id, items, ...o })) as unknown as Opened
   }
+  // What the agent does in the cleanup: every call names its session.
+  const inIt = (b: B, session: string, ops: Json[], o: Json = {}, key = cora.key) =>
+    kit.propose(b, key, ops, { session, ...o })
+  const review = (id: string, key = cora.key) => w.call(key, 'GET', `/v1/proposals/${id}/review`)
+  // Reads the proposal and decides it.
+  const decide = async (
+    id: string,
+    how: 'approve' | 'return',
+    session: string | undefined,
+    o: Json = {},
+    key = cora.key,
+  ) => {
+    const { fingerprint } = ok(await w.callWeb(cora.web, 'GET', `/v1/proposals/${id}/review`)) as Json
+    return w.call(key, 'POST', `/v1/proposals/${id}/${how}`, {
+      fingerprint,
+      ...(session === undefined ? {} : { session }),
+      ...(how === 'return' ? { comment: 'It says nothing new.' } : {}),
+      ...o,
+    })
+  }
+  const correctionsOf = (b: B) =>
+    w.db.query("SELECT title FROM entries WHERE brain_id = $1 AND type = 'correction' ORDER BY id", [b.id])
+  const outcomes = async (b: B): Promise<Json> =>
+    Object.fromEntries(
+      (
+        await w.db.query(
+          `SELECT coalesce(g.address, i.target_id) AS what, i.outcome FROM cleanup_permit_items i JOIN cleanup_permits p ON p.id = i.permit_id
+             LEFT JOIN pages g ON g.id = i.target_id WHERE p.brain_id = $1 ORDER BY 1`,
+          [b.id],
+        )
+      ).map((r) => [String(r.what), r.outcome]),
+    )
   const idOf = async (b: B, address: string) =>
     String((await w.db.one('SELECT id FROM pages WHERE brain_id = $1 AND address = $2', [b.id, address]))?.id)
   // The permission as a call with this key and this session would have it.
@@ -149,6 +181,11 @@ export function cleanupKit() {
     list,
     tryClean,
     clean,
+    inIt,
+    review,
+    decide,
+    correctionsOf,
+    outcomes,
     idOf,
     permit,
     rows,

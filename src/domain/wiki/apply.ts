@@ -81,6 +81,9 @@ export type ApplyMeta = {
   // Only to see what it would do: it is undone right after. `taken`: the operations that take off what a person marked.
   check?: true
   taken?: Set<number | undefined>
+  // The pages, by their ids, that the permission of a person covers in a cleanup (wiki/permit.ts): what somebody marked of them
+  // may go, when all the pages of the mark are of these.
+  granted?: ReadonlySet<string>
 }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
@@ -194,7 +197,9 @@ export const settledWords = (m: Settled): string =>
 // The pairs: a contradiction that is fine, while the two are linked; and two titles almost the same, while the two pages
 // are two (a merge makes one of them). With other titles the mark lapses for the list of the health; whoever said that the
 // two are different goes on having said it, until a person merges them or takes the mark off.
-type Pair = Settled & { key: string }
+type Pair = Settled & { key: string; pages: string[] }
+const covered = (granted: ReadonlySet<string> | undefined, m: { pages: string[] }) =>
+  granted !== undefined && m.pages.every((p) => granted.has(p))
 async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
   const nowAt = (p: string) =>
     `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
@@ -214,13 +219,14 @@ async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
     a: String(r.a),
     b: String(r.b),
     key: `${r.kind} ${r.x} ${r.y}`,
+    pages: [String(r.x), String(r.y)],
   }))
 }
 // What a change made lapse, as the database writes it down (migration 0051).
-async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string })[]> {
+async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string; pages: string[] })[]> {
   return (
     await db.query(
-      `SELECT t.id, t.kind, p.address AS a, q.address AS b
+      `SELECT t.id, t.kind, p.address AS a, q.address AS b, array_remove(ARRAY[p.id, q.id], NULL) AS pages
          FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
         WHERE t.brain_id = $1 AND t.why = 'changed' AND t.key_name IS NULL`,
       [brainId],
@@ -230,6 +236,7 @@ async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: stri
     kind: r.kind as HealthKind,
     a: String(r.a),
     b: r.b == null ? null : String(r.b),
+    pages: r.pages as string[],
   }))
 }
 const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
@@ -251,12 +258,19 @@ export async function marksTakenBy(
   db: Db,
   brainId: string,
   items: { op: Op; index: number }[],
+  granted?: ReadonlySet<string>,
 ): Promise<number[]> {
   if (!(await anyOfPeople(db, brainId))) return []
   const taken = new Set<number | undefined>()
   await db.query('SAVEPOINT brain_marks')
   try {
-    await applyOps(ctx, db, brainId, items, { kind: 'proposal', summary: 'check', check: true, taken })
+    await applyOps(ctx, db, brainId, items, {
+      kind: 'proposal',
+      summary: 'check',
+      check: true,
+      taken,
+      ...(granted === undefined ? {} : { granted }),
+    })
   } catch (e) {
     // What cannot be applied says so when it is. A lock not had, or a deadlock, is the database's.
     if (!(e instanceof ApplyError)) throw e
@@ -279,7 +293,12 @@ export async function applyOps(
   brainId: string,
   items: ApplyItem[],
   meta: ApplyMeta,
-): Promise<{ revised: Revised[]; pages: string[]; logId: string; before: PageBefore[] }> {
+): Promise<{
+  revised: Revised[]
+  pages: string[]
+  logId: string
+  before: PageBefore[]
+}> {
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
   const now = ctx.clock()
@@ -291,7 +310,7 @@ export async function applyOps(
   )
   // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
   const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
-  const settled = watches ? await settledPairs(db, brainId) : []
+  const settled = watches ? (await settledPairs(db, brainId)).filter((m) => !covered(meta.granted, m)) : []
   let left = settled
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
@@ -961,7 +980,9 @@ export async function applyOps(
         left = left.filter((x) => now.has(x.key))
       }
       if (went) {
-        const more = (await lapsedNow(db, brainId)).filter((x) => !went.has(x.id))
+        const more = (await lapsedNow(db, brainId)).filter(
+          (x) => !went.has(x.id) && !covered(meta.granted, x),
+        )
         if (more.length) meta.taken?.add(it.index)
         lapsed.push(...more)
       }

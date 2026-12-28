@@ -7,6 +7,8 @@
 //     been taken away (spec rsc-brain-trust-valid-keys, A1).
 //   - A part that would take off what a person marked as fine, whatever operation it is, waits, with the
 //     permission too (spec rsc-brain-health-for-agents).
+//   - In a cleanup with the permission of a person, none of the three stops a part whose pages, all of those that would, are
+//     covered by it as they are now (wiki/permit.ts). Never an address that a correction names, which is no page.
 //   - An edit written on a revision that is no longer the page's comes back with the current one (CA-A20), before any
 //     reason to wait: on a protected or corrected page too (review R3).
 //   - A merge writes every page with a typed link into the page it takes in (review R4).
@@ -29,11 +31,15 @@ export type Facts = {
   linksInto?: Map<string, { pageId: string; address: string }[]>
   // The parts seen to take off what a person marked as fine (proposals.ts partsOf tries them).
   unmarks?: Set<number>
+  // With the permission of a person for this cleanup: the pages it covers, and those it did cover and that changed since.
+  granted?: ReadonlySet<string>
+  changed?: ReadonlySet<string>
 }
 
 // 'ask_first': only parts sent before v0.16, to a brain that made every change wait. They still wait.
 export type HoldReason = 'protected' | 'correction' | 'marked' | 'ask_first' | 'depends'
-export type Held = { op: number; address: string; reason: HoldReason; detail: string }
+// `changed`: the permission of the cleanup covered it, and it changed since the person was shown it.
+export type Held = { op: number; address: string; reason: HoldReason; detail: string; changed?: true }
 export type Returned = {
   op: number
   address: string
@@ -65,7 +71,7 @@ export const givesAddress = (op: Op): string | null =>
   op.op === 'create' ? op.address : op.op === 'move' ? op.to : null
 
 type Own =
-  | { kind: 'held'; address: string; reason: HoldReason; detail: string }
+  | { kind: 'held'; address: string; reason: HoldReason; detail: string; changed?: true }
   | { kind: 'returned'; held: Returned }
 
 function ownFate(op: Op, i: number, f: Facts): Own | null {
@@ -87,38 +93,47 @@ function ownFate(op: Op, i: number, f: Facts): Own | null {
     if (id !== undefined) written.push({ pageId: id, address: a })
   }
   if (op.op === 'merge') written.push(...(f.linksInto?.get(op.from) ?? []))
+  const free = (w: { pageId: string }) => f.granted?.has(w.pageId) ?? false
+  const held = (reason: HoldReason, address: string, changed: boolean): Own => ({
+    kind: 'held',
+    address,
+    reason,
+    detail: holdDetail(reason, address, [], changed),
+    ...(changed ? { changed: true } : {}),
+  })
+  const moved = (w: { pageId: string } | undefined) => w !== undefined && (f.changed?.has(w.pageId) ?? false)
   if (!f.canWrite) {
-    const p = written.find((w) => f.protectedPages.has(w.pageId))
-    if (p !== undefined)
-      return {
-        kind: 'held',
-        address: p.address,
-        reason: 'protected',
-        detail: holdDetail('protected', p.address),
-      }
+    const p = written.find((w) => f.protectedPages.has(w.pageId) && !free(w))
+    if (p !== undefined) return held('protected', p.address, moved(p))
   }
   const declared = declaresAgainst(op).flatMap((a) => {
     const id = f.current.get(a)?.pageId
     return id === undefined ? [] : [{ pageId: id, address: a }]
   })
   const given = givesAddress(op)
-  const c =
-    [...written, ...declared].find((w) => f.correctedPages.has(w.pageId))?.address ??
-    (given !== null && f.correctedAddresses?.has(given) ? given : undefined)
-  if (c !== undefined)
-    return { kind: 'held', address: c, reason: 'correction', detail: holdDetail('correction', c) }
-  if (f.unmarks?.has(i))
-    return {
-      kind: 'held',
-      address: op.address,
-      reason: 'marked',
-      detail: holdDetail('marked', op.address),
-    }
+  const c = [...written, ...declared].find((w) => f.correctedPages.has(w.pageId) && !free(w))
+  if (c !== undefined) return held('correction', c.address, moved(c))
+  if (given !== null && f.correctedAddresses?.has(given)) return held('correction', given, false)
+  if (f.unmarks?.has(i)) {
+    const other = op.op === 'unlink' ? f.current.get(op.to) : undefined
+    return held('marked', op.address, [...written, other].some(moved))
+  }
   return null
 }
 
 // Why a part waits, in words for the agent and the curator (also rebuilt for a retry's receipt, which keeps codes only).
-export function holdDetail(reason: HoldReason, address: string, waiting: number[] = []): string {
+export function holdDetail(
+  reason: HoldReason,
+  address: string,
+  waiting: number[] = [],
+  changed = false,
+): string {
+  const why = whyHeld(reason, address, waiting)
+  return changed
+    ? `${why} The permission of this cleanup covered it, and it changed since the person was shown it: list what is blocked again, show it to them and ask.`
+    : why
+}
+function whyHeld(reason: HoldReason, address: string, waiting: number[]): string {
   switch (reason) {
     case 'protected':
       return `The page "${address}" is protected: only a person or a key with the wiki write permission writes there. A curator decides this part.`
@@ -169,7 +184,8 @@ export function classify(ops: Op[], f: Facts): Classified {
       return
     }
     if (mine?.kind === 'held') {
-      out.held.push({ op: i, address: mine.address, reason: mine.reason, detail: mine.detail })
+      const { kind: _, ...why } = mine
+      out.held.push({ op: i, ...why })
       return
     }
     const waiting = needed.filter((j) => own[j]?.kind === 'held')

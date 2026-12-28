@@ -899,7 +899,7 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/check`,
-      body: pick(a, ['title', 'reason', 'ops', 'collected']),
+      body: pick(a, ['title', 'reason', 'ops', 'collected', 'session']),
     }),
   },
   {
