@@ -229,7 +229,7 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
   it('and with covered pages changed, proposals approved and returned, and marks taken off, no more queries', async (t) => {
     const at = (i: number) => `l${60_040 + Math.floor(i / 25) * 40}/art-${(i % 25) + 8}`
     const all = Array.from({ length: CLEANUP.pages }, (_, i) => at(i))
-    const [mine, theirs] = [all.slice(0, 40), all.slice(40)]
+    const mine = all.slice(0, 40)
     const each = CLEANUP.writes / CLEANUP.changes
     await w.db.query(
       'UPDATE pages SET protected = true, protected_by = $3, protected_at = $4 WHERE brain_id = $1 AND address = ANY($2)',

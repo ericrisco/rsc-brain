@@ -24,7 +24,7 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     kit.ok(await w.callWeb(kit.cora.web, 'PUT', `/v1/brains/${used.slug}/wiki/settings`, { staleDays: 30 }))
     kit.ok(await w.call(kit.cora.key, 'POST', `/v1/brains/${untouched.slug}/archive`))
     // As the version before left it, and the update.
-    await w.db.query('DROP TABLE cleanup_permit_items, cleanup_permits, cleanup_lists')
+    await w.db.query('DROP TABLE cleanup_marks, cleanup_permit_items, cleanup_permits, cleanup_lists')
     await w.db.query('ALTER TABLE wiki_settings DROP COLUMN cleanup_enabled')
     for (const t of ['wiki_changes', 'proposals', 'relations'])
       await w.db.query(`ALTER TABLE ${t} DROP COLUMN sleep_id`)

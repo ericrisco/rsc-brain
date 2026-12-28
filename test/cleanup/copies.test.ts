@@ -19,7 +19,13 @@ import { type B, sleepKit } from '../sleep/kit.ts'
 
 const kit = sleepKit()
 const { brain, entry, session } = kit
-const TABLES = ['cleanup_lists', 'cleanup_permits', 'cleanup_permit_items', 'sleeps'] as const
+const TABLES = [
+  'cleanup_lists',
+  'cleanup_permits',
+  'cleanup_permit_items',
+  'cleanup_marks',
+  'sleeps',
+] as const
 
 describe('a cleanup with permission in copies, exports, purges and deletions', { skip: skipPg }, () => {
   let w: World
@@ -60,6 +66,14 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
        VALUES ($1, 'proposal', 'prp_x', 'v', '{"pg_x": {"r": 3}}', 'approved'), ($1, 'page', 'pg_x', NULL, '{"pg_x": {"r": 3}}', NULL)`,
       [permit],
     )
+    // Two pages and a change of them, with what it took off.
+    for (const a of ['m/a', 'm/b']) await kit.byHand(b, kit.create(a, { title: `The mark ${a}` }))
+    const { undo } = kit.ok(await kit.propose(b, kit.cole.key, [kit.edit('m/a', 1)])) as { undo: string }
+    await w.db.query(
+      `INSERT INTO cleanup_marks (brain_id, change_id, gone, page_a, page_b, acknowledged_by, acknowledged_at, reason)
+       SELECT $1, $2, true, min(id), max(id), $3, $4, 'On purpose.' FROM pages WHERE brain_id = $1 AND address LIKE 'm/%'`,
+      [b.id, undo, kit.cora.id, w.clock()],
+    )
     return { b, permit, one }
   }
   const wordsOf = async (permit: string) =>
@@ -78,7 +92,10 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
 
   it('a copy restores what was allowed and its cleanup, and no list', async () => {
     const { b } = await cleaned('clean what is blocked too')
-    await w.db.query('INSERT INTO wiki_settings (brain_id, cleanup_enabled) VALUES ($1, false)', [b.id])
+    await w.db.query(
+      'INSERT INTO wiki_settings (brain_id, cleanup_enabled) VALUES ($1, false) ON CONFLICT (brain_id) DO UPDATE SET cleanup_enabled = false',
+      [b.id],
+    )
     const dir = await mkdtemp(join(tmpdir(), 'brain-cleanup-'))
     const target = await freshDatabase()
     try {
@@ -92,7 +109,7 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
       })
       const rows = (db: Db, table: string) =>
         db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
-      for (const table of ['sleeps', 'cleanup_permits', 'cleanup_permit_items']) {
+      for (const table of ['sleeps', 'cleanup_permits', 'cleanup_permit_items', 'cleanup_marks']) {
         assert.ok((await rows(w.db, table)).length)
         assert.deepEqual(await rows(target.db, table), await rows(w.db, table))
       }
@@ -107,7 +124,10 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
 
   it('an export takes the setting and none of its history, and an import has it', async () => {
     const { b } = await cleaned('clean what is blocked too')
-    await w.db.query('INSERT INTO wiki_settings (brain_id, cleanup_enabled) VALUES ($1, false)', [b.id])
+    await w.db.query(
+      'INSERT INTO wiki_settings (brain_id, cleanup_enabled) VALUES ($1, false) ON CONFLICT (brain_id) DO UPDATE SET cleanup_enabled = false',
+      [b.id],
+    )
     const into = await brain()
     const d = await download(w, { session: kit.cora.web }, `/v1/brains/${b.slug}/export?format=faithful`)
     await importTree(await kit.ctxOfWeb(), into.slug, treeFromZip(d.bytes), { from: 'out.zip' })

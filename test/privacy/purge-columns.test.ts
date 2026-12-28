@@ -157,6 +157,7 @@ const NONE: Record<string, string> = {
   ...of('wiki_cleanup', 'key_name', KEY),
   ...of('wiki_cleanup', 'left_keys', 'problems, as digests'),
   ...of('wiki_debates', 'key_name', KEY),
+  ...of('cleanup_marks', 'key_name', KEY),
   ...of('wiki_health_ended', 'kind', OURS),
   ...of('wiki_health_ended', 'key_name ended_key', KEY),
   ...of('wiki_health_ok', 'key_name', KEY),
@@ -288,6 +289,11 @@ describe('every column with words is reached by a purge, or says why not', { ski
     await w.db.query(
       'INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at) VALUES ($1, $2, $5, $3, $4)',
       [...at, other],
+    )
+    await w.db.query(
+      `INSERT INTO cleanup_marks (brain_id, change_id, gone, page_a, page_b, acknowledged_by, acknowledged_at, reason)
+       VALUES ($1, $6, true, $2, $5, $3, $4, 'x')`,
+      [...at, other, gone.undo],
     )
     await w.db.query(
       `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, note) VALUES ($1, $3, $2, 'x')
