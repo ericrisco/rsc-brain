@@ -21,6 +21,7 @@ const kit = sleepKit()
 const { brain, entry, session } = kit
 const TABLES = [
   'cleanup_lists',
+  'cleanup_refusals',
   'cleanup_permits',
   'cleanup_permit_items',
   'cleanup_marks',
@@ -56,6 +57,11 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
        VALUES ($1, $2, 'crd_x', $3, $4, 0, '[]', 'x')`,
       [`lst_${b.slug}`, b.id, kit.cora.id, w.clock()],
     )
+    await w.db.query('INSERT INTO cleanup_refusals (brain_id, account_id, at) VALUES ($1, $2, $3)', [
+      b.id,
+      kit.cora.id,
+      w.clock(),
+    ])
     const permit = `prm_${b.slug}`
     await w.db.query(
       `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, list_id, request, at, purges, how, scope, words, seen_in)
@@ -117,6 +123,7 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
         db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
       for (const table of [
         'sleeps',
+        'cleanup_refusals',
         'cleanup_permits',
         'cleanup_permit_items',
         'cleanup_marks',

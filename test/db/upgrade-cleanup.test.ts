@@ -29,7 +29,7 @@ describe('the update to 0063: the cleanup with permission', { skip: skipPg }, ()
     )
     // As the version before left it, and the update.
     await w.db.query(
-      'DROP TABLE cleanup_protection, cleanup_marks, cleanup_permit_items, cleanup_permits, cleanup_lists',
+      'DROP TABLE cleanup_refusals, cleanup_protection, cleanup_marks, cleanup_permit_items, cleanup_permits, cleanup_lists',
     )
     await w.db.query('ALTER TABLE wiki_settings DROP COLUMN cleanup_enabled')
     await w.db.query('ALTER TABLE sleeps DROP COLUMN kind')

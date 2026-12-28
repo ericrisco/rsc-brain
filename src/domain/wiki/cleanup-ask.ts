@@ -3,12 +3,13 @@
 // knows and of nothing the agent says. Its answer comes back with a secret of one use, kept as a digest beside the list that it is
 // about: for that key, that list and those things, for 10 minutes.
 //
-// Once a key was asked in a brain and there was no yes (a no, no answer, or nothing came back), what its agent says of the
-// person does not count there for 24 hours, by any way in: else it would go round their no. Only a yes to the question opens.
+// Once a person said no in a brain, what any agent of theirs says of them does not count there for 24 hours, with whatever key
+// and by any way in: else it would go round their no. Only their yes to the question opens, with any of their keys, and ends it.
+// When there was no answer (it was closed, or nothing came back), the same for that key alone.
 
 import { hashSecret, newSecret } from '../../auth/secrets.ts'
 import { AppError, conflict } from '../../core/errors.ts'
-import type { Row } from '../../db/db.ts'
+import type { Db, Row } from '../../db/db.ts'
 import { type Brain, type Ctx, inBrain } from '../context.ts'
 import { sleeperOf } from '../sessions.ts'
 import type { Sleep } from '../sleep.ts'
@@ -41,17 +42,33 @@ export const questionOver = () =>
     'If the person still wants the cleanup, list what is blocked again and open it: they are asked again.',
   )
 
+// What a person says of the question, and what is opened on the word of an agent of theirs, one after the other: nothing is being
+// opened with another key when they are told that their no counts. Taken before the row of the list.
+const oneByOne = (db: Db, brainId: string, accountId: string) =>
+  db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`cleanup-no:${brainId}:${accountId}`])
+
 // What the agent says of the person counts, unless they were asked and there was no yes.
 export async function wordCounts(c: Ctx, brainId: string): Promise<void> {
-  const r = await c.db.one<{ asked_at: Date | null; answer: Answer | null; answered_at: Date | null }>(
-    'SELECT asked_at, answer, answered_at FROM cleanup_lists WHERE brain_id = $1 AND key_id = $2',
-    [brainId, sleeperOf(c.who.credential)],
+  await oneByOne(c.db, brainId, c.who.accountId)
+  const since = new Date(c.clock().getTime() - ASK.wordless)
+  const no = await c.db.one(
+    'SELECT 1 FROM cleanup_refusals WHERE brain_id = $1 AND account_id = $2 AND at > $3',
+    [brainId, c.who.accountId, since],
   )
-  if (!r?.asked_at || r.answer === 'accept') return
-  if (c.clock().getTime() - (r.answered_at ?? r.asked_at).getTime() >= ASK.wordless) return
-  throw refused(
-    `rsc-brain asked the person in the last 24 hours, and ${r.answer === 'decline' ? 'they said no' : 'they did not answer'}: until then only their yes to that question opens a cleanup, and not what you say of them.`,
+  if (no)
+    throw refused(
+      `The person said no to the question of rsc-brain, asked with this or any of their keys, in the last 24 hours: until then only their yes to that question opens a cleanup, with whatever key, and not what you say of them.`,
+    )
+  // No answer. A no is above.
+  const silent = await c.db.one(
+    `SELECT 1 FROM cleanup_lists WHERE brain_id = $1 AND key_id = $2 AND coalesce(answered_at, asked_at) > $3
+        AND (answer IS NULL OR answer = 'cancel')`,
+    [brainId, sleeperOf(c.who.credential), since],
   )
+  if (silent)
+    throw refused(
+      'rsc-brain asked the person in the last 24 hours, and they did not answer: until then only their yes to that question opens a cleanup with this key, and not what you say of them.',
+    )
 }
 
 // Keeps the question and gives what is shown. It takes the place of the one before of the same key, answered or not.
@@ -81,6 +98,7 @@ export async function answered(
   const { brain } = await inBrain(ctx, { slug })
   const good = await ctx.db.tx(async (db) => {
     const now = ctx.clock()
+    await oneByOne(db, brain.id, ctx.who.accountId)
     const rows = await db.query<Row>(
       `UPDATE cleanup_lists SET answer = $3, answered_at = $4, state_hash = NULL
         WHERE brain_id = $1 AND key_id = $2 AND account_id = $5 AND id = $6 AND state_hash = $7 AND asked_for = to_jsonb($8::text)
@@ -97,12 +115,24 @@ export async function answered(
         ASK.ms,
       ],
     )
-    return rows.length > 0
+    const taken = rows.length > 0
+    if (answer === 'accept' && taken)
+      await db.query('DELETE FROM cleanup_refusals WHERE brain_id = $1 AND account_id = $2', [
+        brain.id,
+        ctx.who.accountId,
+      ])
+    if (answer === 'decline')
+      await db.query(
+        `INSERT INTO cleanup_refusals (brain_id, account_id, at) VALUES ($1, $2, $3)
+         ON CONFLICT (brain_id, account_id) DO UPDATE SET at = excluded.at`,
+        [brain.id, ctx.who.accountId, now],
+      )
+    return taken
   })
   if (answer === 'accept') return good
   throw refused(
     answer === 'decline'
-      ? 'The person said no to the question.'
+      ? 'The person said no to the question. For 24 hours that counts for any key of this person in this brain.'
       : 'The person did not answer the question: it was closed, or nobody saw it.',
   )
 }

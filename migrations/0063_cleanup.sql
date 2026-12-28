@@ -29,6 +29,15 @@ CREATE TABLE cleanup_lists (
   CHECK ((answer IS NULL) = (answered_at IS NULL))
 );
 
+-- That a person said no to the question, in a brain, with whatever key: for 24 hours only a yes of theirs to it opens a cleanup
+-- there (wiki/cleanup-ask.ts). It outlives the key; a yes takes it away.
+CREATE TABLE cleanup_refusals (
+  brain_id   text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  account_id text NOT NULL REFERENCES accounts(id),
+  at         timestamptz NOT NULL,
+  PRIMARY KEY (brain_id, account_id)
+);
+
 -- Each yes of a person, in the cleanup or the Sleep it was given for. It is over with it.
 CREATE TABLE cleanup_permits (
   id         text PRIMARY KEY,

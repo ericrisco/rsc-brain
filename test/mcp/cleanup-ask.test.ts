@@ -3,10 +3,11 @@
 // can be asked, only their yes opens it; and after a question with no yes, what the agent says of them does not count.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { wordCounts } from '../../src/domain/wiki/cleanup-ask.ts'
 import { MODERN } from '../../src/mcp/server.ts'
 import { TOOLS } from '../../src/mcp/tools.ts'
 import { cleanupKit, type Opened, WORDS } from '../cleanup/kit.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import { type B, HOUR, type Json } from '../sleep/kit.ts'
 
@@ -205,14 +206,112 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
     )
   })
 
-  it('the question goes with the key and the brain: another key of the same person, and another brain, are as before', async () => {
+  // What the agent says of the person with this key, over HTTP: the list, and opening it.
+  const byWord = async (b: B, key: string) =>
+    tryClean(b, { list: (await list(b, [], key)).list.id, items: 'all' }, key)
+
+  it('a no is of the person: it counts for all their keys in that brain, for 24 hours, and for nobody else', async () => {
     const { b, args } = await blocked()
-    const q = await ask(args)
-    no(await call(cora.key, 'brain_cleanup', args, FORM, answer(q, 'decline')), 'permission_refused')
     const other = await blocked()
-    ok(await tryClean(other.b, other.args))
-    const key = await w.token(cora.id)
-    ok(await tryClean(b, { list: (await list(b, [], key)).list.id, items: 'all' }, key))
+    const args2 = { ...other.args, list: (await list(other.b)).list.id }
+    const mine = { ...args, list: (await list(b)).list.id }
+    const said = no(
+      await call(cora.key, 'brain_cleanup', mine, FORM, answer(await ask(mine), 'decline')),
+      'permission_refused',
+    )
+    assert.match(said, /any key of this person/)
+    const second = await w.token(cora.id)
+    const e = refused(await byWord(b, second), 403, 'permission_refused')
+    assert.match(e.message, /said no.*any of their keys.*24 hours/)
+    const l = data(await call(second, 'brain_cleanup_list', { brain: b.slug }))
+    const its = { ...args, list: (l.list as { id: string }).id }
+    no(await call(second, 'brain_cleanup', its), 'permission_refused')
+    no(await old(second, { name: 'brain_cleanup', arguments: its }), 'permission_refused')
+    // Another brain, and another person who curates this one, are as before.
+    ok(await tryClean(other.b, args2))
+    const dana = await w.person('Dana')
+    await w.member(b.slug, dana.id, 'curator')
+    const { sleep } = ok(await byWord(b, dana.key)) as { sleep: { id: string } }
+    await kit.done(sleep.id, dana.key)
+    // Revoking the key that got the no takes nothing away, nor does a new one.
+    await w.db.query("UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'token'", [
+      cora.id,
+      w.clock(),
+    ])
+    const fresh = await w.token(cora.id, { days: 30 })
+    refused(await byWord(b, fresh), 403, 'permission_refused')
+    w.advance(24 * HOUR - 1000)
+    refused(await byWord(b, fresh), 403, 'permission_refused')
+    w.advance(1000)
+    assert.equal((ok(await byWord(b, fresh)) as unknown as Opened).permit.how, 'told')
+  })
+
+  it('and a yes with any of their keys ends it; asking again does not', async () => {
+    const { b, args } = await blocked()
+    no(
+      await call(cora.key, 'brain_cleanup', args, FORM, answer(await ask(args), 'decline')),
+      'permission_refused',
+    )
+    const [second, third] = [await w.token(cora.id), await w.token(cora.id)]
+    // The first asks again, and nobody answers: what they said holds for the others.
+    await ask(args)
+    refused(await byWord(b, third), 403, 'permission_refused')
+    // One that is late opens nothing and ends nothing.
+    const mine = { ...args, list: (await list(b, [], second)).list.id }
+    const late = await ask(mine, second)
+    w.advance(11 * MINUTE)
+    no(await call(second, 'brain_cleanup', mine, FORM, answer(late, 'accept')), 'question_over')
+    refused(await byWord(b, third), 403, 'permission_refused')
+    const o = data(await call(second, 'brain_cleanup', mine, FORM, answer(await ask(mine, second), 'accept')))
+    await kit.done((o.sleep as { id: string }).id, second)
+    ok(await byWord(b, third))
+  })
+
+  it('no answer is of the key that asked, and no more', async () => {
+    const { b, args } = await blocked()
+    const second = await w.token(cora.id)
+    no(
+      await call(cora.key, 'brain_cleanup', args, FORM, answer(await ask(args), 'cancel')),
+      'permission_refused',
+    )
+    refused(await byWord(b, cora.key), 403, 'permission_refused')
+    ok(await byWord(b, second))
+  })
+
+  it('two keys at once: a no waits for what is being opened on the word of another, and then counts for it', async () => {
+    const { b, args } = await blocked()
+    const second = await w.token(cora.id)
+    const q = await ask(args)
+    const c = await kit.ctxOf(second)
+    const { going } = await w.db.tx(async (db) => {
+      await wordCounts({ ...c, db }, b.id)
+      const going = outside(() => call(cora.key, 'brain_cleanup', args, FORM, answer(q, 'decline')))
+      assert.ok(await waitsFor(db, going), 'it did not wait')
+      return { going }
+    })
+    no(await going, 'permission_refused')
+    refused(await byWord(b, second), 403, 'permission_refused')
+    // And a yes to one with a no to the other: the last one holds, for both.
+    for (let i = 0; i < 4; i++) {
+      const d = await blocked()
+      const two = await w.token(cora.id)
+      const its = { ...d.args, list: (await list(d.b, [], two)).list.id }
+      const [p, r] = [await ask(d.args), await ask(its, two)]
+      const [y, n] = (await Promise.all([
+        call(cora.key, 'brain_cleanup', d.args, FORM, answer(p, 'accept')),
+        call(two, 'brain_cleanup', its, FORM, answer(r, 'decline')),
+      ])) as [Result, Result]
+      data(y)
+      no(n, 'permission_refused')
+      await w.db.query("UPDATE sleeps SET state = 'closed', ended_at = $2 WHERE brain_id = $1", [
+        d.b.id,
+        w.clock(),
+      ])
+      const words = [await byWord(d.b, await w.token(cora.id)), await byWord(d.b, await w.token(cora.id))]
+      const kept = await w.db.query('SELECT 1 FROM cleanup_refusals WHERE brain_id = $1', [d.b.id])
+      if (kept.length) for (const x of words) refused(x, 403, 'permission_refused')
+      else ok(words[0] as (typeof words)[0])
+    }
   })
 
   it('after a yes, the word of the agent counts again', async () => {
