@@ -521,8 +521,70 @@ const SLEEP_TOLD = obj(
     separated: n('Those of them that are apart again.'),
     waiting: list(s('Proposal id.'), 'Its proposals that still wait for a person.'),
     undoable: b('You can undo something of it now (POST /v1/sleeps/{id}/undo).'),
+    permits: list(
+      obj(
+        {
+          id: s('Id.'),
+          at: DATE,
+          by: obj({ id: s('Account id.'), name: s('Name.') }),
+          how: s(
+            'asked: the person answered the question of rsc-brain. told: the agent says that they said so.',
+            {
+              enum: ['asked', 'told'],
+            },
+          ),
+          scope: s('all: all that they were shown.', { enum: ['all', 'some'] }),
+          words: s('With which words; "" when they were purged.'),
+          proposals: list(
+            obj({
+              id: s('Proposal id.'),
+              title: nul(s('Its title; null when it was purged.')),
+              outcome: nul(
+                s(
+                  'What the cleanup did with it. waits: it was returned, and waits again since that was undone. null: nothing.',
+                  {
+                    enum: ['approved', 'returned', 'waits'],
+                  },
+                ),
+              ),
+            }),
+            'The proposals it covered.',
+          ),
+          pages: list(
+            obj({
+              address: s('Its address now.'),
+              title: nul(s('Its title now; null when it was purged.')),
+              outcome: nul(s('changed: the cleanup changed it. null: it did not.', { enum: ['changed'] })),
+            }),
+            'The pages it covered.',
+          ),
+          seenIn: obj(
+            {
+              kind: s('What it is.', { enum: ['entry', 'page'] }),
+              id: s('Its id.'),
+              title: s('Its title; absent when you do not see it, or it was purged.'),
+              address: s('The address of a page, with its title.'),
+            },
+            ['title', 'address'],
+          ),
+        },
+        ['seenIn'],
+      ),
+      'The permissions of a person that it was given to change what is blocked, the oldest first; absent with none. "seenIn": the agent had read a text that says the same words, so they may not be of the person.',
+    ),
+    protectedPages: list(
+      obj({
+        address: s('Its address now.'),
+        title: nul(s('Its title now; null when it was purged.')),
+        by: {
+          ...nul(obj({ id: s('Account id.'), name: s('Name.') })),
+          description: 'Who had protected the page it took in.',
+        },
+      }),
+      'The pages it left protected, for it merged a protected one into them; absent with none.',
+    ),
   },
-  ['kind'],
+  ['kind', 'permits', 'protectedPages'],
 )
 const SLEEP_KEEPER = obj({
   by: obj({ id: s('Account id.'), name: s('Name.') }),

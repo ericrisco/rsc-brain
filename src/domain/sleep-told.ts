@@ -5,6 +5,7 @@ import type { Role } from '../auth/can.ts'
 import type { Brain, Ctx } from './context.ts'
 import { runningIn, type Sleep, viewOf } from './sleep.ts'
 import { mayWithChanges } from './wiki/changes.ts'
+import { type PermitTold, type ProtectedTold, permitsTold, protectedTold } from './wiki/cleanup-told.ts'
 import { type Pages, pagesNow } from './wiki/standing.ts'
 
 // `state`: one that nobody can go on with, for its time is over or its key may not any more, is told as left half done.
@@ -21,6 +22,9 @@ export type SleepTold = Sleep & {
   waiting: string[]
   // Something of it can be undone, by whoever asks.
   undoable: boolean
+  // The permissions of a person it was given, the oldest first, and the pages that it protected with one: absent with none.
+  permits?: PermitTold[]
+  protectedPages?: ProtectedTold[]
 }
 
 type Part = {
@@ -108,6 +112,17 @@ export async function tellSleeps(
       )
     ).map((r) => r.sleep),
   )
+  const curator = role === 'curator'
+  const permits = curator ? await permitsTold(ctx, ids) : new Map<string, PermitTold[]>()
+  const stands = (change: string, page: string) => {
+    const part = parts.find((p) => p.change === change && p.page === page)
+    return part !== undefined && standing(partsIn(part.sleep, page), now).includes(part)
+  }
+  const partsIn = (sleep: string, page: string) => parts.filter((p) => p.sleep === sleep && p.page === page)
+  const protect =
+    permits.size > 0
+      ? await protectedTold(ctx, [...permits.keys()], stands)
+      : new Map<string, ProtectedTold[]>()
   const { undo } = await mayWithChanges(ctx, brain, role)
   const running = rows.some((r) => r.state === 'open') ? await runningIn(ctx, brain.id) : null
   return new Map(
@@ -123,6 +138,7 @@ export async function tellSleeps(
         }),
       )
       const joined = pairs.filter((p) => p.sleep === id)
+      const [given, kept] = [permits.get(id), protect.get(id)]
       return [
         id,
         {
@@ -142,6 +158,8 @@ export async function tellSleeps(
             (returned.has(id) ||
               [...there.values()].some((x) => x.goes) ||
               joined.some((p) => p.status === 'active' && !p.person)),
+          ...(given ? { permits: given } : {}),
+          ...(kept ? { protectedPages: kept } : {}),
         },
       ]
     }),

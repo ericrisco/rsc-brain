@@ -656,6 +656,27 @@ async function titlesAt(db: Db, brainId: string, addresses: string[]) {
   return new Map(rows.map((r) => [String(r.asked), { address: String(r.address), title: String(r.title) }]))
 }
 
+// The cleanups that no line of the log names, for they changed no page, as one that only returned proposals: by when they ended,
+// or were opened while they go on, among the lines of a page of the log. Each is in one page and in no other: from its cursor
+// (`from`, null in the first) to its last line (`to`, null in the last), in the order of the lines.
+async function cleanupsWithNoLine(
+  db: Db,
+  brainId: string,
+  from: { at: string | Date; id: string } | null,
+  to: { at: Date; id: string } | null,
+): Promise<string[]> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT s.id FROM sleeps s
+      WHERE s.brain_id = $1 AND s.kind = 'cleanup'
+        AND ($2::timestamptz IS NULL OR (coalesce(s.ended_at, s.opened_at), s.id) < ($2, $3))
+        AND ($4::timestamptz IS NULL OR (coalesce(s.ended_at, s.opened_at), s.id) >= ($4, $5))
+        AND NOT EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_log l ON l.change_id = c.id WHERE c.sleep_id = s.id)
+      ORDER BY coalesce(s.ended_at, s.opened_at) DESC, s.id DESC`,
+    [brainId, from?.at ?? null, from?.id ?? '', to?.at ?? null, to?.id ?? ''],
+  )
+  return rows.map((r) => r.id)
+}
+
 // The log, newest first; by kind of change and by a page it touched, when asked.
 export async function wikiLog(
   ctx: Ctx,
@@ -689,10 +710,14 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const next = rows.length > limit && last ? { at: last.at as Date, id: String(last.id) } : null
   const told =
     role === 'curator'
       ? await tellSleeps(ctx, brain, role, [
           ...new Set(page.flatMap((r) => (r.sleep_id == null ? [] : [String(r.sleep_id)]))),
+          ...(o.kind === undefined && o.page === undefined
+            ? await cleanupsWithNoLine(ctx.db, brain.id, c, next)
+            : []),
         ])
       : new Map<string, SleepTold>()
   const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
@@ -723,7 +748,7 @@ export async function wikiLog(
     })),
     sleeps: Object.fromEntries(told),
     total: total?.n ?? 0,
-    next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
+    next: next && encode(next.at, next.id),
   }
 }
 

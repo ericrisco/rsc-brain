@@ -16,7 +16,8 @@ import { type B, type Json, sleepKit } from '../sleep/kit.ts'
 
 const FILE = new URL('./as-before.json', import.meta.url)
 // What the cleanup adds to the answers of whoever does one.
-const ITS_FIELDS = /(^|\.)(older|dropsCorrection|changed|permit|waitingAgain|toCleaner|question)(\.|$)/
+const ITS_FIELDS =
+  /(^|\.)(older|dropsCorrection|changed|permit|waitingAgain|toCleaner|question|permits|protectedPages)(\.|$)/
 type Told = { did: string; status: number; code?: string; fields: string[] }
 type Scene = { calls: Told[]; wiki: unknown; tools?: unknown }
 
