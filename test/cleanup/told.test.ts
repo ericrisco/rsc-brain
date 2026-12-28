@@ -136,6 +136,15 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
     const { last } = ok(await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/sleep`)) as { last: Told }
     assert.equal(last.permits?.length, 1)
     assert.deepEqual((await logOf(b)).sleeps, {}, 'only a cleanup is in the log with no line')
+    // Its last Sleep is in Memory use too, which is of the curators.
+    for (const [who, has] of [
+      [cora.key, true],
+      [cole.key, false],
+      [rita.key, false],
+    ] as const) {
+      const r = await w.call(who, 'GET', `/v1/brains/${b.slug}/memory/health`)
+      assert.deepEqual([r.status, r.text.includes('permits')], [has ? 200 : 403, has])
+    }
     const d = await brain()
     await kit.pages(d, 1)
     const other = await kit.open(d, cole.key)
@@ -396,12 +405,13 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
     })
 
     it('not a few short words that anybody says, nor others, nor pieces of words', async () => {
-      const content = `${NOTE} Yes. Ok, do it. Yes, all. Sí, hazlo. It is blocked toolbox.`
+      const content = `${NOTE} Yes. Ok, do it. Yes, all. Yes, you can do it. Sí, hazlo. It is blocked toolbox.`
       for (const words of [
         'yes',
         'ok',
         'Ok, do it',
         'yes, all',
+        'yes, you can do it',
         'sí, hazlo',
         'clean what is blocked tool',
         'it is blocked tool',
