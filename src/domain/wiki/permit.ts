@@ -29,6 +29,7 @@ import {
 import { type Ask, answered, askFor, type Question, questionOver, wordCounts } from './cleanup-ask.ts'
 import { cleanupOn, LIST, mayClean } from './cleanup-list.ts'
 import type { Guard } from './cleanup-protection.ts'
+import { wordsSeen } from './seen-in.ts'
 import { allPurges, inTurn } from './turn.ts'
 
 export const WORDS_MAX = 500
@@ -78,6 +79,9 @@ export async function openCleanup(
     throw invalid('"items" is empty.', 'Send "all", or the ids of what the person agreed to.')
   // Taken before anything else, and kept whatever comes of it: a yes that opens nothing is used too.
   const yes = ask?.state === undefined ? null : await answered(ctx, slug, input, ask)
+  // It takes a while, so before the turn, which the others wait for; and not for who may open none.
+  if (ask === undefined) await mayClean(ctx, slug)
+  const seen = ask === undefined ? await wordsSeen(ctx, words) : null
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, purged } = await inTurn(c, (lock) => mayClean(c, slug, lock), { notes: true })
@@ -113,9 +117,9 @@ export async function openCleanup(
     const id = newId('prm')
     // After the one before, also in the same moment: of two that cover the same thing, the last counts (permitFor).
     await db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request, seen_in)
        VALUES ($1, $2, $3, $4, $5,
-               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, $12, $8, $9, $10, $11)`,
+               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, $12, $8, $9, $10, $11, $13)`,
       [
         id,
         brain.id,
@@ -129,6 +133,7 @@ export async function openCleanup(
         input.list,
         request,
         how,
+        seen,
       ],
     )
     await db.query(
