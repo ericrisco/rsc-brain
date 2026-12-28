@@ -215,6 +215,23 @@ describe('undoing a cleanup with permission', { skip: skipPg }, () => {
     assert.deepEqual(await kit.notAsWas(b, all), [])
   })
 
+  it('L14: a Sleep with no permission keeps nothing of the marks of agents that go, and undoes as before', async () => {
+    const b = await brain()
+    await byHand(b, create('x'))
+    await byHand(b, create('y', { links: [{ kind: 'contradicts', to: 'x' }] }))
+    await debate(b, 'x', 'y')
+    await w.db.query("UPDATE wiki_debates SET key_name = 'k' WHERE brain_id = $1", [b.id])
+    const { sleep } = await kit.open(b, cole.key)
+    ok(
+      await kit.propose(b, cole.key, [
+        { op: 'unlink', address: 'y', kind: 'contradicts', to: 'x', reason: 'No.' },
+      ]),
+    )
+    assert.deepEqual(await w.db.query('SELECT 1 FROM cleanup_marks WHERE brain_id = $1', [b.id]), [])
+    ok(await undoSleep(sleep.id))
+    assert.deepEqual([(await marks(b)).length, (await ended(b)).length], [0, 1])
+  })
+
   it('what a person marked since holds over what comes back', async () => {
     const b = await brain()
     await byHand(b, create('x'))

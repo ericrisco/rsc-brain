@@ -132,6 +132,18 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
       await clean(b)
       ok(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }))
     }
+    // Its page was edited, and then shown and allowed alone: that the agent goes on with it says nothing of the proposal.
+    {
+      const b = await law()
+      const id = await waits(b, [edit('law', 1)])
+      const o = await clean(b)
+      await byHand(b, edit('law', 1, 'By hand.'))
+      w.advance(1000)
+      const { list: l } = await list(b, ['law'])
+      ok(await kit.tryClean(b, { list: l.id, items: [await kit.idOf(b, 'law')] }))
+      assert.equal(ok(await inIt(b, o.sleep.session, [edit('law', 2, 'Mine.')])).status, 'applied')
+      refused(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }), 409, 'changed_since_shown')
+    }
     // Replaced by its author: the new one was not shown.
     const b = await law()
     const id = await waits(b, [edit('law', 1)])
@@ -168,6 +180,7 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
     >
     const [one, two, three] = ids as [string, string, string]
     ok(await decide(one, 'approve', o.sleep.session))
+    assert.equal((await outcomes(b)).law, null, 'what a proposal did is said of the proposal')
     refused(await decide(two, 'approve', o.sleep.session), 409, 'stale_base')
     ok(await decide(two, 'approve', o.sleep.session, { baseReviewed: [0] }))
     assert.equal(ok(await inIt(b, o.sleep.session, [edit('law', 3, 'Four.')])).status, 'applied')

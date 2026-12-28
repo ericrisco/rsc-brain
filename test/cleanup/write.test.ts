@@ -186,7 +186,7 @@ describe('changing what is blocked, in a cleanup with permission', { skip: skipP
     assert.equal(ok(await inIt(b, session, [merge])).status, 'applied')
     assert.deepEqual(await outcomes(b), { law: 'changed', one: null, two: null })
     // Those linked again are as the cleanup left them: it goes on with them.
-    assert.equal(ok(await inIt(b, session, [edit('one', 1), edit('two', 1)])).status, 'applied')
+    assert.deepEqual(ok(await inIt(b, session, [edit('one', 1), edit('two', 1)])).held, [])
   })
 
   it('a link against a page that a person corrected, and an address that they corrected', async () => {
@@ -218,14 +218,15 @@ describe('changing what is blocked, in a cleanup with permission', { skip: skipP
     const b = await made('x')
     await byHand(b, create('y', { links: [{ kind: 'contradicts', to: 'x' }] }))
     await debate(b, 'x', 'y')
+    await protect(b, 'x')
     const unlink = { op: 'unlink', address: 'y', kind: 'contradicts', to: 'x', reason: 'They agree.' }
     const { session } = await covering(b, 'y')
     assert.deepEqual(heldOf(ok(await inIt(b, session, [unlink]))), [[0, 'y', 'marked']])
     await covering(b, 'x')
     assert.equal(ok(await inIt(b, session, [unlink])).status, 'applied')
     assert.equal((await w.db.query('SELECT 1 FROM wiki_debates WHERE brain_id = $1', [b.id])).length, 0)
-    // Both are as it left them, with no mark by now.
-    assert.equal(ok(await inIt(b, session, [edit('x', 1), edit('y', 2)])).status, 'applied')
+    // Both are as it left them, with no mark by now, also the one that only lost its mark.
+    assert.deepEqual(ok(await inIt(b, session, [edit('x', 1), edit('y', 2)])).held, [])
 
     // Two titles that are of two things, and a merge of both.
     const c = await brain()
@@ -236,6 +237,40 @@ describe('changing what is blocked, in a cleanup with permission', { skip: skipP
     assert.deepEqual(heldOf(ok(await inIt(c, one.session, [merge]))), [[0, 'p', 'marked']])
     await covering(c, 'q')
     assert.equal(ok(await inIt(c, one.session, [merge])).status, 'applied')
+
+    // Going back to a title of before, which is not what they judged.
+    const d = await brain()
+    await byHand(d, create('p', { title: 'Another' }))
+    await byHand(d, { op: 'edit', address: 'p', baseRevision: 1, title: 'The same title', reason: 'So.' })
+    await byHand(d, create('q', { title: 'The same title' }))
+    await different(d, 'p', 'q')
+    const back = { op: 'revert', address: 'p', toRevision: 1, reason: 'So.' }
+    const two = await covering(d, 'p')
+    assert.deepEqual(heldOf(ok(await inIt(d, two.session, [back]))), [[0, 'p', 'marked']])
+    await covering(d, 'q')
+    assert.equal(ok(await inIt(d, two.session, [back])).status, 'applied')
+  })
+
+  it('of a mark, it also says when it is the other page that changed since', async () => {
+    const b = await made('x')
+    await byHand(b, create('y', { links: [{ kind: 'contradicts', to: 'x' }] }))
+    await debate(b, 'x', 'y')
+    const { session } = await covering(b, 'x', 'y')
+    await byHand(b, edit('x', 1, 'By hand.'))
+    const unlink = { op: 'unlink', address: 'y', kind: 'contradicts', to: 'x', reason: 'They agree.' }
+    const [held] = ok(await inIt(b, session, [unlink])).held as Held[]
+    assert.deepEqual([held?.reason, held?.changed], ['marked', true])
+  })
+
+  it('a page that takes in one that was corrected is corrected too: it has to be shown again', async () => {
+    const b = await made('law', 'old')
+    await protect(b, 'law')
+    await correct(b, 'old')
+    const { session } = await covering(b, 'law', 'old')
+    const merge = { op: 'merge', address: 'law', from: 'old', body: 'Both.', reason: 'The same.' }
+    assert.equal(ok(await inIt(b, session, [merge])).status, 'applied')
+    const [held] = ok(await inIt(b, session, [edit('law', 2)])).held as Held[]
+    assert.deepEqual([held?.address, held?.changed], ['law', true])
   })
 
   it('what somebody else writes in a covered page meanwhile is not taken for its own', async () => {
@@ -287,6 +322,9 @@ describe('changing what is blocked, in a cleanup with permission', { skip: skipP
     const r = ok(await write({ session: o.session }))
     assert.deepEqual([r.applied, heldOf(r)], [true, [[1, 'gate', 'correction']]])
     assert.deepEqual([await revision(b, 'port'), await revision(b, 'gate')], [2, 1])
+    // With nothing that waits, one after the other.
+    for (const n of [2, 3])
+      assert.deepEqual(ok(await kit.write(b, key, [edit('port', n)], { session: o.session })).held, [])
     // Whoever has not the standing one proposes, as before.
     refused(
       await kit.write(b, cora.key, [edit('port', 2)], { session: o.session }),

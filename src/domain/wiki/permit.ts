@@ -343,7 +343,7 @@ export async function coversProposal(
 
 // What the cleanup did does not block what it does next: each page it names that this call changed, or took a mark off, is from
 // now on as the call leaves it, in each thing where it was as it was before the call. Never what protects a page nor what
-// corrects it (`c`): this does not change them, so if they are others, somebody else did. And it is written down what became of
+// corrects it (`c`): one that has another correction by now, also because a merge brought it, has to be shown again. And it is written down what became of
 // each thing.
 export async function followed(
   ctx: Ctx,
