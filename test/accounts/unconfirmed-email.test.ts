@@ -741,7 +741,9 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
         const read = await w.call(key, 'GET', `/v1/brains/${slug}`)
         assert.equal(read.status, 401, read.text)
       }
-      // Confirmed, a new password leaves the keys as they are, as always.
+      // Joining does not confirm it. Once an administrator does, a new password leaves the keys as they are, as always.
+      assert.equal(await confirmed(m), false)
+      assert.equal((await confirm(m, m.email)).status, 200)
       const key = await w.token(m.id)
       const again = await newReset(w.db, m.id, null, w.clock())
       await w.raw('POST', '/v1/auth/reset/confirm', {
@@ -1125,7 +1127,9 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
         [200, 200],
         out.map((r) => r.text).join('\n'),
       )
-      assert.deepEqual([await confirmed(a), await confirmed(b)], [true, true])
+      // Each had one confirmed before, which the other signs in with now: neither replaces it.
+      assert.deepEqual([await confirmed(a), await confirmed(b)], [false, false])
+      assert.deepEqual([await emailOf(a.id), await emailOf(b.id)], [lb, ka])
     })
   })
 
