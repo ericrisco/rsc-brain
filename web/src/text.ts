@@ -3932,9 +3932,11 @@ const english = {
   cleanup: {
     card: 'Cleanup with permission',
     underWay: 'Cleanup under way',
+    // In Spanish it agrees with «limpieza», so these are not those of a Sleep.
+    undoneTag: (all: boolean) => (all ? 'Undone' : 'Partly undone'),
     running: (who: string, key: string, since: string) =>
       `${who} is doing a cleanup with permission, with the key “${key}”, since ${since}.`,
-    runningUntil: (until: string) => `Its permission ends ${until}, or before if the agent finishes.`,
+    runningUntil: (until: string) => `Its permission ends on ${until}, or before if the agent finishes.`,
     noSleep: 'No Sleep can start until the cleanup ends.',
     doing: (who: string, key: string, since: string) =>
       `${who} is doing the cleanup now, with the key “${key}”, since ${since}.`,
@@ -3979,6 +3981,7 @@ const english = {
     doneStays: (n: number) =>
       n === 1 ? '1 page stays as the cleanup left it.' : `${fmt(n)} pages stay as the cleanup left them.`,
 
+    askCurator: 'Ask a curator of this brain to undo it, in the log of the wiki.',
     // What the answer of undoing it says, besides its pages.
     doneAll: 'The cleanup is undone.',
     doneAgain: (n: number) =>

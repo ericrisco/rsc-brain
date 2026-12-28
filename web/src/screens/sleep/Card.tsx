@@ -28,7 +28,7 @@ export function SleepCard({
 }) {
   const z = textOf(sleep)
   return (
-    <li class="log-sleep" data-sleep={sleep.id}>
+    <li class={`log-sleep${sleep.kind === 'cleanup' ? ' log-cleanup' : ''}`} data-sleep={sleep.id}>
       <time class="log-time" dateTime={time}>
         {T.time(time)}
       </time>

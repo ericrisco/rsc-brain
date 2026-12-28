@@ -58,7 +58,7 @@ function Dialogue({
   const [comment, setComment] = useState('')
   const [stays, setStays] = useState<NotUndone[]>([])
   const [over, setOver] = useState<string[]>([])
-  const [error, setError] = useState<ApiError | null>(null)
+  const [error, setError] = useState<{ message: string; howToProceed?: string } | null>(null)
   const [pending, setPending] = useState<'send' | 'leave' | null>(null)
   const warned = useRef<HTMLDivElement>(null)
   const { ask, stay } = inTheWay(stays)
@@ -120,7 +120,10 @@ function Dialogue({
       if (found.length > 0) {
         setStays(found)
         setTimeout(() => warned.current?.focus())
-      } else setError(x)
+      } else if (sleep.kind === 'cleanup' && x.status === 403)
+        // What the server says to do is for an agent.
+        setError({ message: x.message, howToProceed: T.cleanup.askCurator })
+      else setError(x)
     } finally {
       setPending(null)
       onPending(false)

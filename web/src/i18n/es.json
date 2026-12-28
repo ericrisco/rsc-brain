@@ -2596,7 +2596,8 @@
     "Look at the cleanup as it is now and undo it again, with the comment written anew.": "Mira la limpieza como está ahora y vuelve a deshacerla, con el comentario escrito de nuevo.",
     "Look at the Sleep as it is now and undo it again, with the comment written anew.": "Mira el Sleep como está ahora y vuelve a deshacerlo, con el comentario escrito de nuevo.",
     "Text was purged from this brain while your undo waited; nothing was undone.": "Se eliminó texto de este cerebro mientras tu orden de deshacer esperaba. No se deshizo nada.",
-    "The proposals it returned wait again.": "Las propuestas que devolvió esperan otra vez."
+    "The proposals it returned wait again.": "Las propuestas que devolvió esperan otra vez.",
+    "Ask a curator of this brain to undo it, in the log of the wiki.": "Pide a un curador de este cerebro que la deshaga, en el registro de la wiki."
   },
   "functions": {
     "people.toConfirmLead": {
@@ -10751,7 +10752,7 @@
       "args": ["until"],
       "entries": [
         {
-          "from": "Its permission ends ⟦a0⟧, or before if the agent finishes.",
+          "from": "Its permission ends on ⟦a0⟧, or before if the agent finishes.",
           "to": "Su permiso acaba el ⟦a0⟧, o antes si el agente termina."
         }
       ]
@@ -11048,6 +11049,19 @@
         {
           "from": "Open the page “⟦a0⟧”",
           "to": "Abrir la página «⟦a0⟧»"
+        }
+      ]
+    },
+    "cleanup.undoneTag": {
+      "args": ["all"],
+      "entries": [
+        {
+          "from": "Undone",
+          "to": "Deshecha"
+        },
+        {
+          "from": "Partly undone",
+          "to": "Deshecha en parte"
         }
       ]
     }

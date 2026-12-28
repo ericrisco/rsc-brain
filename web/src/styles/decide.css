@@ -978,6 +978,7 @@ section + section:has(> .section-title) {
 
 .permit p {
   margin: 0;
+  text-wrap: pretty;
   max-width: 72ch;
   overflow-wrap: anywhere;
 }
@@ -996,8 +997,27 @@ section + section:has(> .section-title) {
   overflow-wrap: anywhere;
 }
 
+/* Its button is long: at 390 px it takes two lines, and does not push the card out. */
+.log-cleanup > div {
+  min-width: 0;
+}
+
+.log-cleanup .actions .button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.sleep-undo > p + .alert {
+  margin-top: var(--space-4);
+}
+
 /* What to say to an agent, over what waits. */
+.ask-agent:lang(es) q {
+  quotes: "«" "»";
+}
+
 .ask-agent {
+  margin-top: var(--space-4);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);

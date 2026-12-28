@@ -19,7 +19,13 @@ export function SleepTags({ sleep }: { sleep: SleepTold }) {
         <span class="tag warn">{z.half}</span>
       ) : null}
       {how === 'none' ? null : (
-        <span class="tag">{how === 'all' ? T.review.states.undone : T.review.states.partly_undone}</span>
+        <span class="tag">
+          {sleep.kind === 'cleanup'
+            ? T.cleanup.undoneTag(how === 'all')
+            : how === 'all'
+              ? T.review.states.undone
+              : T.review.states.partly_undone}
+        </span>
       )}
     </>
   )
