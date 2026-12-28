@@ -10,8 +10,8 @@
 import { createHash } from 'node:crypto'
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
-import { correctionsOf } from './corrected.ts'
-import type { Op } from './model.ts'
+import { citedCorrections, correctionsOf } from './corrected.ts'
+import type { Op, Source } from './model.ts'
 import { declaresAgainst, givesAddress, writesTo } from './parts.ts'
 import { knownAddresses, type ProposalOp, proposalOpOf } from './proposals.ts'
 import { fingerprint } from './review.ts'
@@ -138,6 +138,8 @@ export type ProposalNow = {
   thing: Thing
   // What blocks each of the parts that wait, by its index. None: nothing does by now.
   blocked: Map<number, Blocked[]>
+  // Those that would take the correction of a person out of the sources of a page.
+  drops: Set<number>
 }
 
 // These proposals that wait, as they are now, by their id; one that waits no more is not here.
@@ -197,6 +199,7 @@ export async function proposalsNow(
       { pages: other, for: ['marked'] },
     ]
   }
+  const dropsOne = await dropsCorrection(ctx, brainId, all, at)
   const gives = (o: Op) => givesAddress(o) ?? []
   const now = await pagesNow(
     ctx,
@@ -209,7 +212,9 @@ export async function proposalsNow(
       const [id, its] = [String(row.id), ops.get(String(row.id)) ?? []]
       const pages: Record<string, State> = {}
       const blocked = new Map<number, Blocked[]>()
+      const drops = new Set<number>()
       for (const { index, op } of waits(id)) {
+        if (dropsOne(op)) drops.add(index)
         const why = new Map<string, Set<Why>>()
         for (const t of touches(op))
           for (const p of t.pages) {
@@ -234,10 +239,45 @@ export async function proposalsNow(
           ops: its,
           thing: { kind: 'proposal', id, version: fingerprint(row, its, purges), pages },
           blocked,
+          drops,
         },
       ]
     }),
   )
+}
+
+// Whether a part would take a live correction out of the sources of a page, each by itself. What decides is what they do when they
+// are applied (apply.ts): this is to say so before.
+async function dropsCorrection(
+  { db, clock }: Pick<Ctx, 'db' | 'clock'>,
+  brainId: string,
+  ops: Op[],
+  at: (address: string) => string | never[],
+): Promise<(o: Op) => boolean> {
+  const cites = await citedCorrections(db, brainId, clock())
+  if (cites.size === 0) return () => false
+  const of = (address: string) => cites.get([at(address)].flat()[0] ?? '') ?? new Set<string>()
+  const back = ops.flatMap((o) => (o.op === 'revert' && of(o.address).size > 0 ? [o] : []))
+  const then = new Map(
+    (
+      await db.query<{ page_id: string; revision: number; sources: Source[] }>(
+        `SELECT r.page_id, r.revision, r.sources FROM unnest($1::text[], $2::int[]) x(page, revision)
+           JOIN page_revisions r ON r.page_id = x.page AND r.revision = x.revision`,
+        [back.map((o) => at(o.address)), back.map((o) => o.toRevision)],
+      )
+    ).map((r) => [`${r.page_id} ${r.revision}`, r.sources]),
+  )
+  const without = (address: string, sources: Source[]) => {
+    const left = new Set(sources.flatMap((s) => ('entryId' in s ? [s.entryId] : [])))
+    return [...of(address)].some((c) => !left.has(c))
+  }
+  return (o) => {
+    if (o.op === 'edit') return o.sources !== undefined && without(o.address, o.sources)
+    if (o.op === 'revert') return without(o.address, then.get(`${at(o.address)} ${o.toRevision}`) ?? [])
+    if (o.op !== 'merge') return false
+    const [mine, theirs] = [of(o.address), of(o.from)]
+    return o.dropSources.some((s) => 'entryId' in s && theirs.has(s.entryId) && !mine.has(s.entryId))
+  }
 }
 
 // The other page of each mark that a person made of two of them, for each of these.

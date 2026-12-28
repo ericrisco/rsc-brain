@@ -9,6 +9,7 @@
 //     permission too (spec rsc-brain-health-for-agents).
 //   - In a cleanup with the permission of a person, none of the three stops a part whose pages, all of those that would, are
 //     covered by it as they are now (wiki/permit.ts). Never an address that a correction names, which is no page.
+//     And never one that would take the correction of a person out of the sources of a page: it would be about that page no more.
 //   - An edit written on a revision that is no longer the page's comes back with the current one (CA-A20), before any
 //     reason to wait: on a protected or corrected page too (review R3).
 //   - A merge writes every page with a typed link into the page it takes in (review R4).
@@ -31,6 +32,8 @@ export type Facts = {
   linksInto?: Map<string, { pageId: string; address: string }[]>
   // The parts seen to take off what a person marked as fine (proposals.ts partsOf tries them).
   unmarks?: Set<number>
+  // And those that would take a correction out of the sources of a page, with the permission of a cleanup.
+  drops?: Set<number>
   // With the permission of a person for this cleanup: the pages it covers, and those it did cover and that changed since.
   granted?: ReadonlySet<string>
   changed?: ReadonlySet<string>
@@ -39,7 +42,15 @@ export type Facts = {
 // 'ask_first': only parts sent before v0.16, to a brain that made every change wait. They still wait.
 export type HoldReason = 'protected' | 'correction' | 'marked' | 'ask_first' | 'depends'
 // `changed`: the permission of the cleanup covered it, and it changed since the person was shown it.
-export type Held = { op: number; address: string; reason: HoldReason; detail: string; changed?: true }
+export type Held = {
+  op: number
+  address: string
+  reason: HoldReason
+  detail: string
+  changed?: true
+  // It would take a correction out of the sources of the page.
+  dropsCorrection?: true
+}
 export type Returned = {
   op: number
   address: string
@@ -71,7 +82,14 @@ export const givesAddress = (op: Op): string | null =>
   op.op === 'create' ? op.address : op.op === 'move' ? op.to : null
 
 type Own =
-  | { kind: 'held'; address: string; reason: HoldReason; detail: string; changed?: true }
+  | {
+      kind: 'held'
+      address: string
+      reason: HoldReason
+      detail: string
+      changed?: true
+      dropsCorrection?: true
+    }
   | { kind: 'returned'; held: Returned }
 
 function ownFate(op: Op, i: number, f: Facts): Own | null {
@@ -114,12 +132,25 @@ function ownFate(op: Op, i: number, f: Facts): Own | null {
   const c = [...written, ...declared].find((w) => f.correctedPages.has(w.pageId) && !free(w))
   if (c !== undefined) return held('correction', c.address, moved(c))
   if (given !== null && f.correctedAddresses?.has(given)) return held('correction', given, false)
+  if (f.drops?.has(i)) {
+    const address = op.op === 'merge' ? op.from : op.address
+    return {
+      kind: 'held',
+      address,
+      reason: 'correction',
+      detail: droppedDetail(address),
+      dropsCorrection: true,
+    }
+  }
   if (f.unmarks?.has(i)) {
     const other = op.op === 'unlink' ? f.current.get(op.to) : undefined
     return held('marked', op.address, [...written, other].some(moved))
   }
   return null
 }
+
+export const droppedDetail = (address: string) =>
+  `A person's correction is a source of "${address}", and this would take it out: a person decides this part, also in a cleanup.`
 
 // Why a part waits, in words for the agent and the curator (also rebuilt for a retry's receipt, which keeps codes only).
 export function holdDetail(

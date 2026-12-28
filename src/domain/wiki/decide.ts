@@ -498,7 +498,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         // An approved maintenance proposal is a cleanup (spec v0.6 «Limpieza diaria»).
         maintenance: Boolean(row.maintenance),
         entries: row.collected as string[],
-        ...(allowed ? { granted: grantedBy(allowed, String(row.id)) } : {}),
+        ...(allowed ? { granted: grantedBy(allowed, String(row.id)), mayDrop: !only } : {}),
       })
       applied = done.revised
       written = done

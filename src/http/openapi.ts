@@ -774,8 +774,11 @@ const HELD = list(
       }),
       detail: s('Why, in words.'),
       changed: b(CHANGED_SINCE),
+      dropsCorrection: b(
+        "In a cleanup: it would take a person's correction out of the sources of the page, and that waits also when the page is covered.",
+      ),
     },
-    ['changed'],
+    ['changed', 'dropsCorrection'],
   ),
   'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
 )
@@ -2659,8 +2662,10 @@ const HAND: Record<string, Op> = {
                   kind: s('Of a link, its kind.'),
                   status: s('Of a status, which.'),
                   why: list(
-                    s('A reason.', { enum: ['protected', 'corrected', 'marked', 'ask_first', 'depends'] }),
-                    'All that blocks it now; empty when nothing does by now, and it waits since it was sent. depends: it needs another part that waits. ask_first: it was sent when every change waited.',
+                    s('A reason.', {
+                      enum: ['protected', 'corrected', 'marked', 'ask_first', 'depends', 'drops_correction'],
+                    }),
+                    "All that blocks it now; empty when nothing does by now, and it waits since it was sent. depends: it needs another part that waits. ask_first: it was sent when every change waited. drops_correction: it would take a person's correction out of the sources of a page: in a cleanup it can only be returned.",
                   ),
                   blocked: list(
                     obj({

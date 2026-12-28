@@ -91,8 +91,8 @@ export type BlockedPart = {
   kind?: string
   status?: string
   // All that blocks it, and of which page. `depends`: it needs another part that waits. `ask_first`: it was sent when every
-  // change waited.
-  why: (Blocked['why'][number] | 'depends' | 'ask_first')[]
+  // change waited. `drops_correction`: it would take a person's correction out of the sources of a page: no cleanup does.
+  why: (Blocked['why'][number] | 'depends' | 'ask_first' | 'drops_correction')[]
   blocked: Blocked[]
 }
 export type BlockedPageShown = Pick<
@@ -254,6 +254,7 @@ function proposalShown(p: ProposalNow): BlockedProposal {
         const blocked = p.blocked.get(index) ?? []
         const why = new Set<BlockedPart['why'][number]>(blocked.flatMap((b) => b.why))
         if (holdReason === 'depends' || holdReason === 'ask_first') why.add(holdReason)
+        if (p.drops.has(index)) why.add('drops_correction')
         return { index, op: op.op, address: op.address, ...detailOf(op), why: [...why], blocked }
       }),
   }

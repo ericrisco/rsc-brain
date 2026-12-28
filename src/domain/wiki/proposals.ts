@@ -14,7 +14,7 @@ import { installation } from '../installation.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { sleepOf } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
-import { marksTakenBy } from './apply.ts'
+import { takenBy } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { correctedAddresses, guardedAmong } from './corrected.ts'
@@ -24,6 +24,7 @@ import { getPage, type WikiPage } from './pages.ts'
 import {
   type Classified,
   classify,
+  droppedDetail,
   type Facts,
   givesAddress,
   type Held,
@@ -524,18 +525,21 @@ export async function partsOf(ctx: Ctx, brain: Pick<Brain, 'id' | 'status'>, ops
     ...(allowed ? { granted: allowed.pages, changed: allowed.changed } : {}),
   }
   const unmarks = new Set<number>()
+  const drops = new Set<number>()
+  const tries = (o: Op) => DROPS_LINKS.has(o.op) || (allowed && o.op === 'edit' && o.sources !== undefined)
   for (;;) {
-    const parts = classify(ops, { ...facts, unmarks })
-    if (!parts.apply.some((i) => DROPS_LINKS.has((ops[i] as Op).op))) return { ...parts, allowed }
-    const taken = await marksTakenBy(
+    const parts = classify(ops, { ...facts, unmarks, drops })
+    if (!parts.apply.some((i) => tries(ops[i] as Op))) return { ...parts, allowed }
+    const { marks, corrections } = await takenBy(
       ctx,
       ctx.db,
       brainId,
       parts.apply.map((i) => ({ op: ops[i] as Op, index: i })),
       allowed?.pages,
     )
-    if (taken.length === 0) return { ...parts, allowed }
-    for (const i of taken) unmarks.add(i)
+    if (marks.length + corrections.length === 0) return { ...parts, allowed }
+    for (const i of marks) unmarks.add(i)
+    for (const i of corrections) drops.add(i)
   }
 }
 
@@ -558,7 +562,7 @@ type Stored = {
   status: Receipt['status']
   pages: (ReceiptPage & { pageId: string })[]
   undo: string | null
-  held: { op: number; address: string; reason: HoldReason; changed?: true }[]
+  held: { op: number; address: string; reason: HoldReason; changed?: true; dropsCorrection?: true }[]
   returned: Returned[]
 }
 
@@ -566,7 +570,7 @@ type Stored = {
 export const heldKept = (held: Held[]) => held.map(({ detail: _, ...h }) => h)
 export const heldAgain = (h: Omit<Held, 'detail'>): Held => ({
   ...h,
-  detail: holdDetail(h.reason, h.address, [], h.changed),
+  detail: h.dropsCorrection ? droppedDetail(h.address) : holdDetail(h.reason, h.address, [], h.changed),
 })
 
 const sha = (x: string) => createHash('sha256').update(x).digest('hex')

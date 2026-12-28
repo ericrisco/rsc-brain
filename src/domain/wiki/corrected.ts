@@ -112,6 +112,21 @@ export async function correctionsOf(
   }
 }
 
+// The live corrections that each page cites among its sources, for the pages of the brain that cite one.
+export async function citedCorrections(
+  db: Db,
+  brainId: string,
+  now: Date,
+): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>()
+  for (const r of await db.query<{ page_id: string; id: string }>(
+    `WITH ${said('$1', '$2')} SELECT DISTINCT s.page_id, said.id FROM said JOIN page_sources s ON s.entry_id = said.id`,
+    [brainId, now],
+  ))
+    out.set(r.page_id, (out.get(r.page_id) ?? new Set()).add(r.id))
+  return out
+}
+
 // A part of a change, as its row keeps it, and the pages of other parts of it.
 export type PartOfChange = { pageId: string; row: Row; changePages: ReadonlySet<string> }
 

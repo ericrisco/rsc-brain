@@ -12,6 +12,7 @@ import { noteWikiWrite } from '../sessions.ts'
 import { type Before, lift, marksByHand } from '../undone-sources.ts'
 import { type Mark, marksNow } from './cleanup-marks.ts'
 import { type Guard, passProtection } from './cleanup-protection.ts'
+import { citedCorrections } from './corrected.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -86,6 +87,10 @@ export type ApplyMeta = {
   // The pages, by their ids, that the permission of a person covers in a cleanup (wiki/permit.ts): what somebody marked of them
   // may go, when all the pages of the mark are of these.
   granted?: ReadonlySet<string>
+  // With it, no page stops citing the correction of a person that it cites: it would be about that page no more, and nobody was
+  // asked that. `dropped`: only to see, the operations that would do it. `mayDrop`: whoever approves may, without the permission.
+  dropped?: Set<number | undefined>
+  mayDrop?: boolean
 }
 export type Merged = { from: string; into: string }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
@@ -255,16 +260,19 @@ const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
 // These bring back what was, and write nothing new: what a person marked does not lapse with them (D2 is of what is written).
 const GOES_BACK = new Set<string>(['revert', 'restore'])
 
-// Which of these operations would take off what a person marked, as far as they can be applied: tried, and undone.
-export async function marksTakenBy(
+// Which of these operations would take off what a person marked, and, with the permission of a person (`granted`), a correction
+// from the sources of a page, as far as they can be applied: tried, and undone.
+export async function takenBy(
   ctx: Ctx,
   db: Db,
   brainId: string,
   items: { op: Op; index: number }[],
   granted?: ReadonlySet<string>,
-): Promise<number[]> {
-  if (!(await anyOfPeople(db, brainId))) return []
+): Promise<{ marks: number[]; corrections: number[] }> {
+  const cites = granted !== undefined && (await citedCorrections(db, brainId, ctx.clock())).size > 0
+  if (!cites && !(await anyOfPeople(db, brainId))) return { marks: [], corrections: [] }
   const taken = new Set<number | undefined>()
+  const dropped = new Set<number | undefined>()
   await db.query('SAVEPOINT brain_marks')
   try {
     await applyOps(ctx, db, brainId, items, {
@@ -272,7 +280,7 @@ export async function marksTakenBy(
       summary: 'check',
       check: true,
       taken,
-      ...(granted === undefined ? {} : { granted }),
+      ...(granted === undefined ? {} : { granted, dropped }),
     })
   } catch (e) {
     // What cannot be applied says so when it is. A lock not had, or a deadlock, is the database's.
@@ -281,7 +289,8 @@ export async function marksTakenBy(
     await db.query('ROLLBACK TO SAVEPOINT brain_marks')
     await db.query('RELEASE SAVEPOINT brain_marks')
   }
-  return [...taken].filter((i): i is number => i !== undefined)
+  const some = (x: Set<number | undefined>) => [...x].filter((i): i is number => i !== undefined)
+  return { marks: some(taken), corrections: some(dropped) }
 }
 
 export const inForceBefore = (before: PageBefore[]): Before =>
@@ -322,6 +331,12 @@ export async function applyOps(
   const marks = byKey && !meta.check ? await marksNow(db, brainId) : null
   const settled = watches ? (await settledPairs(db, brainId)).filter((m) => !covered(meta.granted, m)) : []
   let left = settled
+  // The corrections that each page cites, for a change with the permission of a person: «page entry».
+  const citesNow = async () =>
+    new Set(
+      [...(await citedCorrections(db, brainId, now))].flatMap(([p, ids]) => [...ids].map((c) => `${p} ${c}`)),
+    )
+  let cites = meta.granted && !meta.mayDrop ? await citesNow() : new Set<string>()
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
   const guards: Guard[] = []
@@ -994,6 +1009,22 @@ export async function applyOps(
         const now = new Set((await settledPairs(db, brainId)).map((x) => x.key))
         if (left.some((x) => !now.has(x.key))) meta.taken.add(it.index)
         left = left.filter((x) => now.has(x.key))
+      }
+      if (cites.size > 0) {
+        // The page that takes another in cites what that one did.
+        const m = o.op === 'merge' ? merged.at(-1) : undefined
+        const due = [...cites].map((x) => (m && x.startsWith(`${m.from} `) ? x.replace(m.from, m.into) : x))
+        const now = await citesNow()
+        const lost = due.find((x) => !now.has(x))
+        if (lost !== undefined && !meta.dropped)
+          throw new AppError(
+            403,
+            'waits_for_person',
+            `A person's correction is a source of "${o.op === 'merge' ? o.from : o.address}", and this would take it out. Nothing was changed.`,
+            'Return it, or leave it: a curator decides it in To review, in the web.',
+          )
+        if (lost !== undefined) meta.dropped?.add(it.index)
+        cites = new Set(due.filter((x) => now.has(x)))
       }
       if (went) {
         const more = (await lapsedNow(db, brainId)).filter(
