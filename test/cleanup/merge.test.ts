@@ -110,6 +110,79 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
     })
   })
 
+  describe('C2: both pages of a known debate, in one change', () => {
+    const marks = (b: B) =>
+      w.db.query(
+        `SELECT p.address AS a, q.address AS b, d.reason, d.acknowledged_at AS at, d.key_name AS key FROM wiki_debates d
+           JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b WHERE d.brain_id = $1 ORDER BY 1, 2`,
+        [b.id],
+      )
+    const ended = (b: B) =>
+      w.db.query('SELECT page_id, other_page, why FROM wiki_health_ended WHERE brain_id = $1 ORDER BY 1, 2', [
+        b.id,
+      ])
+    // a and b contradict each other, and a person marked it. Then a goes into c, and b into d.
+    const cleaning = async (already: boolean) => {
+      const b = await brain()
+      await pages(b, 'a', 'b', 'c', 'd')
+      const against = (x: string, y: string) =>
+        byHand(b, { op: 'link', address: x, kind: 'contradicts', to: y, reason: 'R.' })
+      await against('a', 'b')
+      if (already) await against('c', 'd')
+      await kit.debate(b, 'a', 'b')
+      const was = [await marks(b), await ended(b)]
+      w.advance(1000)
+      const s = await covering(b, ['a', 'b'])
+      const r = ok(await inIt(b, s.session, [merge('c', 'a'), merge('d', 'b')]))
+      assert.deepEqual(r.held, [])
+      const [m] = await marks(b)
+      assert.deepEqual([m?.a, m?.b].sort(), ['c', 'd'])
+      assert.deepEqual(m?.reason, was[0]?.[0]?.reason)
+      return { b, s, was, change: String(r.undo) }
+    }
+    for (const already of [false, true]) {
+      const and = already ? ', which contradicted each other already' : ''
+      it(`the mark goes to the two that stay${and}; undoing the cleanup leaves it where it was, and nothing else`, async () => {
+        const { b, s, was } = await cleaning(already)
+        ok(await kit.undoSleep(s.id))
+        assert.deepEqual([await marks(b), await ended(b)], was)
+      })
+      it(`and undone by the agent, and that undone${and}: each time it is where it was`, async () => {
+        const { b, s, was, change } = await cleaning(already)
+        // The marks are of a person, and a key takes none off: here all is an agent's.
+        await w.db.query("UPDATE wiki_debates SET key_name = 'k' WHERE brain_id = $1", [b.id])
+        await w.db.query("UPDATE cleanup_marks SET key_name = 'k' WHERE brain_id = $1", [b.id])
+        await kit.letWrite(b, cora.key)
+        ok(await kit.undoChange(change, cora.key, { session: s.session }))
+        const places = async () => (await marks(b)).map((m) => [m.a, m.b].sort().join())
+        assert.deepEqual([await places(), (await ended(b)).length], [['a,b'], was[1]?.length])
+        const [undo] = await w.db.query(
+          `SELECT c.id FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id WHERE c.brain_id = $1 AND l.kind = 'undo'`,
+          [b.id],
+        )
+        ok(await kit.undoChange(undo?.id, cora.key, { session: s.session }))
+        assert.deepEqual(await places(), ['c,d'])
+        ok(await kit.undoSleep(s.id))
+        assert.deepEqual([await places(), (await ended(b)).length], [['a,b'], was[1]?.length])
+      })
+    }
+    it('two marks that become one: both are there again', async () => {
+      const b = await brain()
+      await pages(b, 'a', 'b', 'c', 'd')
+      for (const x of ['a', 'b']) {
+        await byHand(b, { op: 'link', address: x, kind: 'contradicts', to: 'c', reason: 'R.' })
+        await kit.debate(b, x, 'c')
+      }
+      const was = [await marks(b), await ended(b)]
+      w.advance(1000)
+      const s = await covering(b, ['a', 'b', 'c'])
+      ok(await inIt(b, s.session, [merge('d', 'a'), merge('d', 'b')]))
+      assert.equal((await marks(b)).length, 1)
+      ok(await kit.undoSleep(s.id))
+      assert.deepEqual([await marks(b), await ended(b)], was)
+    })
+  })
+
   describe('S1: a protected page into one that is not', () => {
     const ways: [string, (b: B, session: string) => Promise<string>][] = [
       ['by writing', async (b, session) => String(ok(await inIt(b, session, [merge('open', 'law')])).undo)],

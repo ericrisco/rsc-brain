@@ -71,8 +71,8 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
     for (const a of ['m/a', 'm/b']) await kit.byHand(b, kit.create(a, { title: `The mark ${a}` }))
     const { undo } = kit.ok(await kit.propose(b, kit.cole.key, [kit.edit('m/a', 1)])) as { undo: string }
     await w.db.query(
-      `INSERT INTO cleanup_marks (brain_id, change_id, gone, page_a, page_b, acknowledged_by, acknowledged_at, reason)
-       SELECT $1, $2, true, min(id), max(id), $3, $4, 'On purpose.' FROM pages WHERE brain_id = $1 AND address LIKE 'm/%'`,
+      `INSERT INTO cleanup_marks (brain_id, change_id, gone, goes, page_a, page_b, acknowledged_by, acknowledged_at, reason)
+       SELECT $1, $2, true, 0, min(id), max(id), $3, $4, 'On purpose.' FROM pages WHERE brain_id = $1 AND address LIKE 'm/%'`,
       [b.id, undo, kit.cora.id, w.clock()],
     )
     await w.db.query(

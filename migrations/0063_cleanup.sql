@@ -71,11 +71,12 @@ CREATE TABLE cleanup_permit_items (
 );
 
 -- The known debates that each change of a cleanup took off (`gone`), and those it put in their place: undoing it gives them
--- back (wiki/cleanup-marks.ts).
+-- back (wiki/cleanup-marks.ts). `goes`: what was put in the place of what, a number for each lot of a change.
 CREATE TABLE cleanup_marks (
   brain_id        text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
   change_id       text NOT NULL REFERENCES wiki_changes(id) ON DELETE CASCADE,
   gone            boolean NOT NULL,
+  goes            integer NOT NULL,
   page_a          text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
   page_b          text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
   acknowledged_by text NOT NULL REFERENCES accounts(id),

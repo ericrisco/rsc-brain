@@ -740,6 +740,7 @@ export async function undoParts(
       revised: applied.revised,
       marks: applied.marks,
       guards,
+      merged: applied.merged,
       undo: row,
     })
   else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])

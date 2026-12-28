@@ -291,8 +291,8 @@ describe('every column with words is reached by a purge, or says why not', { ski
       [...at, other],
     )
     await w.db.query(
-      `INSERT INTO cleanup_marks (brain_id, change_id, gone, page_a, page_b, acknowledged_by, acknowledged_at, reason)
-       VALUES ($1, $6, true, $2, $5, $3, $4, 'x')`,
+      `INSERT INTO cleanup_marks (brain_id, change_id, gone, goes, page_a, page_b, acknowledged_by, acknowledged_at, reason)
+       VALUES ($1, $6, true, 0, $2, $5, $3, $4, 'x')`,
       [...at, other, gone.undo],
     )
     await w.db.query(
