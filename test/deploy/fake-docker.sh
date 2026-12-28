@@ -183,17 +183,17 @@ case "$args" in
   exit "${FAKE_MAINTENANCE_EXIT:-0}"
   ;;
 *" rsc-brain maintenance off"*)
-  # FAKE_MAINT_OFF_HANG: a call that does not end by itself (20 s at most). It says its process id; it is this process.
+  # FAKE_MAINT_OFF_HANG: a call that does not end by itself before its test does (2 minutes, for none to be left behind). It says its process id; it is this process.
   # FAKE_MAINT_OFF_FORK: as docker compose with its plugin: a child that holds the standard streams, and the hang.
   if [ -n "${FAKE_MAINT_OFF_FORK:-}" ]; then
-    sleep 20 &
+    sleep 120 &
     echo $! >"$state/maintenance-off.child.pid"
     echo $$ >"$state/maintenance-off.pid"
-    exec sleep 20
+    exec sleep 120
   fi
   if [ -n "${FAKE_MAINT_OFF_HANG:-}" ]; then
     echo $$ >"$state/maintenance-off.pid"
-    exec sleep 20
+    exec sleep 120
   fi
   # FAKE_MAINT_OFF_SLEEP: a slow maintenance off (it says when it started, and when it finished).
   if [ -n "${FAKE_MAINT_OFF_SLEEP:-}" ]; then
@@ -205,7 +205,7 @@ case "$args" in
 *" rsc-brain update record "*)
   if [ -n "${FAKE_RECORD_HANG:-}" ]; then
     echo $$ >"$state/record.pid"
-    exec sleep 20
+    exec sleep 120
   fi
   take_stdin update record
   exit 0

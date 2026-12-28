@@ -158,9 +158,15 @@ const launch = (c: Case, args: string[], o: { env?: Record<string, string>; answ
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 30_000,
+    // At the end of an update it ignores TERM.
+    killSignal: 'SIGKILL',
     env: environment(c, tty, o.env),
   })
-  assert.notEqual(r.signal, 'SIGTERM', `the launcher hung: ${r.stderr}`)
+  assert.notEqual(
+    (r.error as NodeJS.ErrnoException | undefined)?.code,
+    'ETIMEDOUT',
+    `the launcher hung: ${r.stderr}`,
+  )
   return {
     code: r.status,
     stdout: r.stdout,
@@ -794,8 +800,11 @@ echo "$said"
     p.stdout.resume()
     const ended = new Promise<void>((r) => p.stderr.on('end', () => r()))
     const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)))
+    // Else what is still there is waited for: the call ends by itself, later than this.
+    const late = setTimeout(() => p.kill('SIGKILL'), 30_000)
     const code = await exited
-    assert.equal(code, 0, stderr)
+    clearTimeout(late)
+    assert.equal(code, 0, `it hung: ${stderr}`)
     assert.match(stderr, /Maintenance could not be turned off/)
     const pid = Number(readFileSync(join(c.state, 'maintenance-off.pid'), 'utf8').trim())
     const child = Number(readFileSync(join(c.state, 'maintenance-off.child.pid'), 'utf8').trim())
