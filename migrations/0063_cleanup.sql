@@ -16,6 +16,8 @@ CREATE TABLE cleanup_lists (
   purges      integer NOT NULL,
   -- [{kind, id, version, pages, older}], as in cleanup_permit_items.
   items       jsonb NOT NULL,
+  -- By their ids, what the lists before it had shown, when the caller went on after one of them: this one has none of those.
+  shown       text[] NOT NULL DEFAULT '{}',
   -- The question that the program of the agent shows the person, if it can: its answer comes back with a secret, used once.
   state_hash  text,
   asked_at    timestamptz,

@@ -23,7 +23,7 @@ export type Listed = {
       blocked: { address: string; why: string[] }[]
     }[]
   }[]
-  tooLong?: { id: string; title: string }[]
+  tooLong?: { id: string; title: string; why: string }[]
   pages: {
     id: string
     address: string

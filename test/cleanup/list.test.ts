@@ -168,7 +168,8 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     const both = await list(b)
     assert.deepEqual(
       [both.proposals.length, both.pages.length, both.list.total, both.list.remaining],
-      [60, 40, 175, 75],
+      [100, 0, 175, 75],
+      'the proposals go first',
     )
     await w.db.query("DELETE FROM proposals WHERE id LIKE 'prp_x%'")
     const pages = await list(b)
@@ -338,13 +339,208 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
       const l = await list(b)
       assert.deepEqual(
         [l.proposals.map((p) => p.id), l.tooLong, l.list.total, l.list.remaining],
-        [[small], [{ id: big, title: 'Big' }], 2, 0],
+        [[small], [{ id: big, title: 'Big', why: 'list' }], 2, 0],
       )
       assert.match(l.guide, /tooLong.*To review/)
     } finally {
       LIST.chars = was
     }
     assert.equal('tooLong' in (await list(b)), false)
+  })
+
+  // C3. What one list does not have, the next one has.
+  const seenIn = async (b: B, first = '') => {
+    const all: { ids: string[]; l: Listed }[] = []
+    for (let after = first; all.length < 20; ) {
+      const l = ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup${after}`)) as unknown as Listed
+      all.push({ ids: [...l.proposals, ...l.pages].map((x) => x.id), l })
+      if (l.list.remaining === 0) break
+      after = `?after=${l.list.id}`
+    }
+    return all
+  }
+
+  it('C3: going on after a list shows what was not shown yet, once each, until there is no more', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const id = await waits(b, [edit('law', 1)])
+    for (const [table, key] of [
+      ['proposals', 'id'],
+      ['proposal_ops', 'proposal_id'],
+    ])
+      await w.db.query(
+        `INSERT INTO ${table} SELECT (jsonb_populate_record(x, jsonb_build_object('${key}', 'prp_x' || i))).* FROM ${table} x, generate_series(1, 129) i WHERE x.${key} = $1`,
+        [id],
+      )
+    for (let i = 0; i < 3; i++) {
+      await byHand(b, create(`sick/${i}`, { body: 'See [[nowhere]].' }))
+      await protect(b, `sick/${i}`)
+    }
+    const lists = await seenIn(b)
+    assert.deepEqual(
+      lists.map(({ l }) => [l.proposals.length, l.pages.length, l.list.total, l.list.remaining]),
+      [
+        [100, 0, 133, 33],
+        [30, 3, 133, 0],
+      ],
+    )
+    assert.equal(new Set(lists.flatMap((x) => x.ids)).size, 133)
+    assert.match(lists[0]?.l.guide ?? '', /33 more.*"after"/)
+    assert.doesNotMatch(lists[1]?.l.guide ?? '', /"after"/)
+    // What is allowed is what the last one showed, and nothing of the one before.
+    const [first, last] = lists as [(typeof lists)[0], (typeof lists)[0]]
+    refused(await tryClean(b, { list: first.l.list.id, items: 'all' }), 409, 'list_over')
+    refused(
+      await tryClean(b, { list: last.l.list.id, items: [first.ids[0] as string] }),
+      400,
+      'invalid_request',
+    )
+    const o = ok(await tryClean(b, { list: last.l.list.id, items: 'all' })) as unknown as Opened
+    assert.equal(o.permit.proposals.length, 30)
+    // Going on after it, in the same cleanup, there is nothing; from the start, all of it again.
+    const more = ok(
+      await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${last.l.list.id}`),
+    ) as unknown as Listed
+    assert.deepEqual([more.proposals.length + more.pages.length, more.list.remaining], [0, 0])
+    assert.match(more.guide, /all of what is blocked was shown/)
+    assert.equal((await list(b)).proposals.length, 100)
+  })
+
+  it('C3: only after the last list of the key, and in its 2 hours', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    await waits(b, [edit('law', 1)])
+    const one = await list(b)
+    const two = await list(b)
+    const after = (id: string, key = cora.key) =>
+      w.call(key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${id}`)
+    refused(await after(one.list.id), 409, 'list_over')
+    refused(await after('lst_nothing'), 409, 'list_over')
+    refused(await after(two.list.id, await w.token(cora.id)), 409, 'list_over')
+    assert.equal((await stored(b)).id, two.list.id, 'a refusal changes nothing')
+    w.advance(LIST.ms)
+    refused(await after(two.list.id), 409, 'list_over')
+  })
+
+  it('C3: proposals named by their ids go first, also one shown before; and which wait no more', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const ids: string[] = []
+    for (let i = 0; i < 4; i++) {
+      ids.push(await waits(b, [edit('law', 1)]))
+      w.advance(1000)
+    }
+    const [one, two, three, four] = ids as [string, string, string, string]
+    const get = async (q: string) =>
+      ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?${q}`)) as unknown as Listed
+    const l = await get(`proposals=${three},prp_none,${two}&pages=law`)
+    assert.deepEqual(
+      [l.proposals.map((p) => p.id), addresses(l), l.unknown],
+      [[three, two, one, four], ['law'], ['prp_none']],
+    )
+    const again = await get(`after=${l.list.id}&proposals=${four}`)
+    assert.deepEqual([again.proposals.map((p) => p.id), again.pages, again.list.remaining], [[four], [], 0])
+    // One of another brain is not said to be there.
+    const c = await brain()
+    await byHand(c, create('law'))
+    await protect(c, 'law')
+    const other = await waits(c, [edit('law', 1)])
+    assert.deepEqual((await get(`proposals=${other}`)).unknown, [other])
+    refused(
+      await w.call(
+        cora.key,
+        'GET',
+        `/v1/brains/${b.slug}/cleanup?proposals=${Array.from({ length: 21 }, (_, i) => `prp_${i}`).join()}`,
+      ),
+      400,
+      'invalid_request',
+    )
+  })
+
+  it('C6: one that fits only by itself is shown, before the blocked pages and after others', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    for (let i = 0; i < 6; i++) {
+      await byHand(b, create(`sick/${i}`, { body: 'See [[nowhere]].' }))
+      await protect(b, `sick/${i}`)
+    }
+    const small = await waits(b, [edit('law', 1)])
+    w.advance(1000)
+    const big = await waits(b, [edit('law', 1)], { title: 'Big' })
+    await w.db.query(
+      `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason)
+       SELECT $1, i, op, status, hold_reason FROM proposal_ops, generate_series(1, 9) i WHERE proposal_id = $1 AND idx = 0`,
+      [big],
+    )
+    const was = LIST.chars
+    try {
+      LIST.chars = JSON.stringify((await list(b)).proposals[1]).length + 10
+      const lists = await seenIn(b)
+      assert.ok(
+        lists[0]?.ids.includes(small) && !lists[0].ids.includes(big),
+        'it does not fit beside the first',
+      )
+      assert.equal(lists[1]?.ids[0], big)
+      assert.equal(new Set(lists.flatMap((x) => x.ids)).size, 8)
+      assert.ok(lists.every((x) => x.l.tooLong === undefined))
+      // And by its name, at once.
+      const l = ok(
+        await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?proposals=${big}`),
+      ) as unknown as Listed
+      assert.equal(l.proposals[0]?.id, big)
+    } finally {
+      LIST.chars = was
+    }
+  })
+
+  it('C4: one that writes more than a cleanup may is said apart, with which limit', async () => {
+    const b = await brain()
+    for (let i = 0; i < 20; i++) await byHand(b, create(`law/${i}`))
+    await w.db.query('UPDATE pages SET protected = true WHERE brain_id = $1', [b.id])
+    const replacing = (name: string, many: number, each: number) =>
+      Array.from({ length: many }, (_, i) =>
+        create(`${name}/${i}`, {
+          links: Array.from({ length: each }, (_, k) => ({ kind: 'supersedes', to: `law/${(i + k) % 20}` })),
+        }),
+      )
+    // 50 new pages, each in place of others: with those, 70 pages; and 50 × 16 + 50 writes.
+    const writes = await waits(b, replacing('w', 50, 16), { title: 'Many times' })
+    w.advance(1000)
+    const fits = await waits(b, replacing('f', 50, 15), { title: 'Just' })
+    w.advance(1000)
+    const pages = await waits(b, [edit('law/0', 1)], { title: 'Many pages' })
+    // As if it had 101 parts, each of a new page: no proposal of now has so many, and one of before may.
+    await w.db.query(
+      `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason)
+       SELECT $1, i, jsonb_build_object('op', 'create', 'address', 'n/' || i, 'type', 'topic', 'title', 'T', 'summary', '', 'body', '',
+              'tags', '[]'::jsonb, 'sources', '[]'::jsonb, 'links', '[]'::jsonb, 'reason', 'R.'), 'pending', 'depends' FROM generate_series(1, 100) i`,
+      [pages],
+    )
+    const l = await list(b)
+    assert.deepEqual(
+      [l.proposals.map((p) => p.id), l.tooLong],
+      [
+        [fits],
+        [
+          { id: writes, title: 'Many times', why: 'writes' },
+          { id: pages, title: 'Many pages', why: 'pages' },
+        ],
+      ],
+    )
+    assert.match(l.guide, /"pages".*100 pages.*"writes".*800/)
+    // It is not on the list, so nobody allows it; and it is said once.
+    refused(await tryClean(b, { list: l.list.id, items: [writes] }), 400, 'invalid_request')
+    const more = ok(
+      await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${l.list.id}`),
+    ) as unknown as Listed
+    assert.deepEqual([more.tooLong, more.list.remaining], [undefined, 0])
+    // The largest that fits is approved.
+    const { sleep } = await kit.clean(b)
+    ok(await kit.decide(fits, 'approve', sleep.session))
   })
 
   it('a page leaves the list when a proposal that waits writes in it, and not when it only links to it', async () => {

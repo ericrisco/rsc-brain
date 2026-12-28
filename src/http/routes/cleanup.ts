@@ -9,10 +9,16 @@ import { type Route, route } from '../router.ts'
 import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
 
+const names = (raw: string | null) => (raw ?? '').split(',')
+
 export const cleanupRoutes: Route[] = [
   route('GET /v1/brains/:slug/cleanup', async (r) => ({
     body: await inTurn(r, () =>
-      listBlocked(ctxOf(r), r.params.slug as string, (r.query.get('pages') ?? '').split(',')),
+      listBlocked(ctxOf(r), r.params.slug as string, {
+        pages: names(r.query.get('pages')),
+        proposals: names(r.query.get('proposals')),
+        after: r.query.get('after') ?? '',
+      }),
     ),
   })),
   route('POST /v1/brains/:slug/cleanup', async (r) => {

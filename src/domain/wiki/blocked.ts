@@ -144,6 +144,8 @@ export type ProposalNow = {
   drops: Set<number>
   // Those written on an older revision of their page: on which one, and which it has now.
   older: Map<number, { base: number; current: number }>
+  // How many pages what waits of it writes in, and how many times, at least.
+  writes: { pages: number; times: number }
 }
 
 // These proposals that wait, as they are now, by their id; one that waits no more is not here.
@@ -204,6 +206,19 @@ export async function proposalsNow(
     ]
   }
   const dropsOne = await dropsCorrection(ctx, brainId, all, at)
+  const writesOf = (ops: Op[]) => ({
+    pages: new Set(
+      ops.flatMap((o) => [...writesTo(o).flatMap(at), ...(o.op === 'create' ? [`+${o.address}`] : [])]),
+    ).size,
+    // Each page that takes the place of others writes in those too, each time (apply.ts).
+    times: ops.reduce(
+      (n, o) =>
+        n +
+        1 +
+        (o.op === 'create' ? o.links.filter((l) => l.kind === 'supersedes').length : writesTo(o).length - 1),
+      0,
+    ),
+  })
   const gives = (o: Op) => givesAddress(o) ?? []
   const now = await pagesNow(
     ctx,
@@ -260,6 +275,7 @@ export async function proposalsNow(
           blocked,
           drops,
           older,
+          writes: writesOf(waits(id).map((o) => o.op)),
         },
       ]
     }),
