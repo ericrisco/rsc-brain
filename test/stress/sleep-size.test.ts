@@ -187,7 +187,7 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
     ['of a page each', 1],
     ['with as many pages written as there may be', CLEANUP.writes / CLEANUP.changes],
   ] as const)
-    it(`and so is the largest cleanup, in under 5 seconds on a quiet machine: ${what}`, async (t) => {
+    it(`and so is the largest cleanup, with a bound on its queries for each page written: ${what}`, async (t) => {
       const { sleep } = (await kit.open(b, cole.key)) as { sleep: Sleep }
       await w.db.query("UPDATE sleeps SET kind = 'cleanup' WHERE id = $1", [sleep.id])
       const at = (i: number) => `l${50_040 + Math.floor(i / 25) * 40}/art-${(i % 25) + 8}`

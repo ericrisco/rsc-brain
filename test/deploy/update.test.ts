@@ -715,7 +715,31 @@ describe('the launcher: a signal in the tail of a good update', () => {
     ended(c, { ...r, piped: '', images: [] })
   })
 
-  // The bound is 2: the launcher counts whole seconds, so 1 may be over before the call has written its pid.
+  // The launcher counts the bound with `date`. Here the time stands still until the call has said its process id, however long
+  // that takes, and then a minute goes by each time it asks, while the call is there: so the bound never ends before there is a call to look at. (After 30 seconds with
+  // none it goes on, for the test to fail and not to hang.)
+  const clockWaitsFor = (c: Case, pidFile: string): string => {
+    const bin = join(c.state, 'datebin')
+    mkdirSync(bin)
+    writeFileSync(
+      join(bin, 'date'),
+      `#!/bin/sh
+[ "$1" = +%s ] || exec /bin/date "$@"
+now=$(/bin/date +%s)
+[ -s "${bin}/said" ] || echo "$now $now" >"${bin}/said"
+read -r from said <"${bin}/said"
+if [ -s "${join(c.state, pidFile)}" ]; then read -r pid <"${join(c.state, pidFile)}"; else pid=; fi
+if { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; } || { [ -z "$pid" ] && [ "$now" -gt $((from + 30)) ]; }; then
+  said=$((said + 60))
+  echo "$from $said" >"${bin}/said"
+fi
+echo "$said"
+`,
+    )
+    chmodSync(join(bin, 'date'), 0o755)
+    return `${bin}:${FAKEBIN}:${SYSBIN}`
+  }
+
   // A call that does not end must not hold the launcher for ever (signals are ignored here, so nothing else could
   // stop it): it is ended at the bound, said, and the update is counted as good.
   for (const [what, hang, pidFile, said] of [
@@ -725,7 +749,7 @@ describe('the launcher: a signal in the tail of a good update', () => {
     it(`${what} that hangs is ended at the bound, said, and the update goes on as good`, async () => {
       const c = await installed()
       const r = launch(c, update(c, '--image', 'rsc-brain:next'), {
-        env: { [hang]: '1', RSC_BRAIN_TEST_TAIL_WAIT: '2' },
+        env: { [hang]: '1', RSC_BRAIN_TEST_TAIL_WAIT: '30', PATH: clockWaitsFor(c, pidFile) },
       })
       assert.equal(r.code, 0, r.stderr)
       assert.match(r.stderr, said)
@@ -757,7 +781,11 @@ describe('the launcher: a signal in the tail of a good update', () => {
     }
     const p = spawn(shell(), [LAUNCHER, ...update(c, '--image', 'rsc-brain:next')], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: environment(c, c.tty, { FAKE_MAINT_OFF_FORK: '1', RSC_BRAIN_TEST_TAIL_WAIT: '2' }),
+      env: environment(c, c.tty, {
+        FAKE_MAINT_OFF_FORK: '1',
+        RSC_BRAIN_TEST_TAIL_WAIT: '30',
+        PATH: clockWaitsFor(c, 'maintenance-off.pid'),
+      }),
     })
     let stderr = ''
     p.stderr.on('data', (d) => {
