@@ -3,7 +3,8 @@
 //   - A page is its revision, and what blocks it: that somebody protected it, the corrections about it, and what people
 //     marked of it as fine. A correction written since is a thing they were not shown, though the page says the same.
 //   - A proposal is what it says and how its parts are (its fingerprint), and each page that it would write, or whose
-//     correction it goes against, as that page is. A merge writes in every page that links to the one it takes in.
+//     correction it goes against, as that page is. A merge writes in every page that links to the one it takes in. Of what
+//     may take off the mark that a person made of two pages, both.
 //   - And of an address that it would give to a page, the corrections that name it, with a page there or not.
 // Each is kept as digests and numbers, with no words of anybody.
 import { createHash } from 'node:crypto'
@@ -60,7 +61,7 @@ export async function pagesNow(
   brainId: string,
   ids: string[],
   addresses: string[] = [],
-): Promise<{ pages: Map<string, PageNow>; addresses: Map<string, State> }> {
+): Promise<{ pages: Map<string, PageNow>; addresses: Map<string, State>; corrected: Set<string> }> {
   const { db } = ctx
   const rows = ids.length
     ? await db.query(
@@ -99,6 +100,7 @@ export async function pagesNow(
       }),
     ),
     addresses: new Map(addresses.map((a) => [a, { r: 0, c: digest(said.addresses.get(a) ?? []), m: '' }])),
+    corrected: new Set(said.addresses.keys()),
   }
 }
 
@@ -120,7 +122,17 @@ async function marksOf(db: Db, brainId: string, ids: string[]): Promise<Map<stri
   return out
 }
 
-export type ProposalNow = { row: Row; ops: ProposalOp[]; thing: Thing }
+export type Why = PageNow['why'][number]
+// A page that a part of a proposal would write in, or whose correction or mark it goes against, and what blocks it now. Also
+// an address that a correction names, when the part would give it to a page.
+export type Blocked = { address: string; why: Why[] }
+export type ProposalNow = {
+  row: Row
+  ops: ProposalOp[]
+  thing: Thing
+  // What blocks each of the parts that wait, by its index. None: nothing does by now.
+  blocked: Map<number, Blocked[]>
+}
 
 // These proposals that wait, as they are now, by their id; one that waits no more is not here.
 export async function proposalsNow(
@@ -145,42 +157,100 @@ export async function proposalsNow(
     ops.set(id, [...(ops.get(id) ?? []), proposalOpOf(r)])
   }
   // Only what waits is decided with it.
-  const waits = (id: unknown) =>
-    (ops.get(String(id)) ?? []).filter((o) => o.status === 'pending').map((o) => o.op)
-  const all = rows.flatMap((r) => waits(r.id))
+  const waits = (id: unknown) => (ops.get(String(id)) ?? []).filter((o) => o.status === 'pending')
+  const all = rows.flatMap((r) => waits(r.id).map((o) => o.op))
   const known = await knownAddresses(db, brainId, all)
+  const at = (a: string) => known.get(a)?.pageId ?? []
   const linked = await linkedInto(
     db,
-    all.flatMap((o) => (o.op === 'merge' ? (known.get(o.from)?.pageId ?? []) : [])),
+    all.flatMap((o) => (o.op === 'merge' ? at(o.from) : [])),
   )
-  const writes = (o: Op): string[] => {
-    const at = (a: string) => known.get(a)?.pageId ?? []
+  const others = await markedWith(
+    db,
+    brainId,
+    all.flatMap((o) => (o.op === 'merge' || o.op === 'revert' ? writesTo(o).flatMap(at) : [])),
+  )
+  // The pages of a part, and which of the things that block a page count for it.
+  const touches = (o: Op): { pages: string[]; for: readonly Why[] }[] => {
+    const writes = writesTo(o).flatMap(at)
+    const other =
+      o.op === 'merge' || o.op === 'revert'
+        ? writes.flatMap((p) => others.get(p) ?? [])
+        : o.op === 'unlink' && o.kind === 'contradicts'
+          ? [at(o.to)].flat()
+          : []
     return [
-      ...[...writesTo(o), ...declaresAgainst(o)].flatMap(at),
-      ...(o.op === 'merge' ? [at(o.from)].flat().flatMap((y) => linked.get(y) ?? []) : []),
+      {
+        pages: [
+          ...writes,
+          ...(o.op === 'merge' ? [at(o.from)].flat().flatMap((y) => linked.get(y) ?? []) : []),
+        ],
+        for: ['protected', 'corrected', 'marked'],
+      },
+      { pages: declaresAgainst(o).flatMap(at), for: ['corrected'] },
+      { pages: other, for: ['marked'] },
     ]
   }
   const gives = (o: Op) => givesAddress(o) ?? []
   const now = await pagesNow(
     ctx,
     brainId,
-    [...new Set(all.flatMap(writes))],
+    [...new Set(all.flatMap((o) => touches(o).flatMap((t) => t.pages)))],
     [...new Set(all.flatMap(gives))],
   )
   return new Map(
     rows.map((row) => {
       const [id, its] = [String(row.id), ops.get(String(row.id)) ?? []]
       const pages: Record<string, State> = {}
-      for (const o of waits(id)) {
-        for (const p of writes(o)) pages[p] = (now.pages.get(p) as PageNow).state
-        for (const a of [gives(o)].flat()) pages[atAddress(a)] = now.addresses.get(a) as State
+      const blocked = new Map<number, Blocked[]>()
+      for (const { index, op } of waits(id)) {
+        const why = new Map<string, Set<Why>>()
+        for (const t of touches(op))
+          for (const p of t.pages) {
+            const is = now.pages.get(p) as PageNow
+            pages[p] = is.state
+            for (const y of is.why.filter((x) => t.for.includes(x)))
+              why.set(is.address, (why.get(is.address) ?? new Set()).add(y))
+          }
+        for (const a of [gives(op)].flat()) {
+          pages[atAddress(a)] = now.addresses.get(a) as State
+          if (now.corrected.has(a)) why.set(a, (why.get(a) ?? new Set()).add('corrected'))
+        }
+        blocked.set(
+          index,
+          [...why].map(([address, y]) => ({ address, why: [...y] })),
+        )
       }
       return [
         id,
-        { row, ops: its, thing: { kind: 'proposal', id, version: fingerprint(row, its, purges), pages } },
+        {
+          row,
+          ops: its,
+          thing: { kind: 'proposal', id, version: fingerprint(row, its, purges), pages },
+          blocked,
+        },
       ]
     }),
   )
+}
+
+// The other page of each mark that a person made of two of them, for each of these.
+async function markedWith(db: Db, brainId: string, ids: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  if (ids.length === 0) return out
+  for (const r of await db.query<{ a: string; b: string }>(
+    `SELECT page_a AS a, page_b AS b FROM wiki_debates
+      WHERE brain_id = $1 AND key_name IS NULL AND (page_a = ANY($2) OR page_b = ANY($2))
+     UNION SELECT page_id, other_page FROM wiki_health_ok
+      WHERE brain_id = $1 AND key_name IS NULL AND other_page IS NOT NULL AND (page_id = ANY($2) OR other_page = ANY($2))`,
+    [brainId, ids],
+  ))
+    for (const [x, y] of [
+      [r.a, r.b],
+      [r.b, r.a],
+    ] as const)
+      out.set(x, [...(out.get(x) ?? []), y])
+  return out
 }
 
 // The pages with a typed link into each of these.

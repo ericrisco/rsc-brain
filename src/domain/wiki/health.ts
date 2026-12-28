@@ -932,8 +932,8 @@ async function problemsFor(ctx: Checking, brainId: string, facts: Facts): Promis
 }
 
 // The pages with a problem that waits because a person protected or corrected them, each with its problems, in order of
-// importance (cleanup-list.ts). Not what waits for another reason: a proposal about one of its pages, which is decided
-// itself, or a person who undid what an agent did of it.
+// importance (cleanup-list.ts). Not what waits for another reason: a proposal that writes in one of its pages (writesTo, in
+// parts.ts, over the whole brain), which is decided itself, or a person who undid what an agent did of it.
 export type BlockedPage = { id: string; problems: { kind: HealthKind; other: string | null }[] }
 export async function blockedPages(ctx: Checking, brainId: string): Promise<BlockedPage[]> {
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
@@ -942,7 +942,18 @@ export async function blockedPages(ctx: Checking, brainId: string): Promise<Bloc
   const about = [...new Set(waiting.flatMap(pagesOf))]
   if (about.length === 0) return []
   const rows = await ctx.db.query<{ id: string; address: string; held: boolean; blocked: boolean }>(
-    `WITH ${aside(facts.corrected)} SELECT p.id, p.address, ${held('p')} AS held, (p.protected OR ${isCorrected('p')}) AS blocked
+    `WITH ${aside(facts.corrected)}, written AS MATERIALIZED (
+       SELECT DISTINCT a.page_id FROM proposals pr
+         JOIN proposal_ops o ON o.proposal_id = pr.id AND o.status = 'pending'
+         CROSS JOIN LATERAL (
+           SELECT o.op ->> 'address' UNION ALL
+           SELECT o.op ->> 'to' WHERE o.op ->> 'op' IN ('link', 'unlink') AND o.op ->> 'kind' = 'supersedes' UNION ALL
+           SELECT o.op ->> 'from' WHERE o.op ->> 'op' = 'merge' UNION ALL
+           SELECT l ->> 'to' FROM jsonb_array_elements(CASE WHEN o.op ->> 'op' = 'create' THEN o.op -> 'links' END) l
+            WHERE l ->> 'kind' = 'supersedes') x(address)
+         JOIN page_addresses a ON a.brain_id = pr.brain_id AND a.address = x.address
+        WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied') AND a.page_id = ANY($2))
+     SELECT p.id, p.address, p.id IN (SELECT page_id FROM written) AS held, (p.protected OR ${isCorrected('p')}) AS blocked
        FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2)`,
     [brainId, about],
   )

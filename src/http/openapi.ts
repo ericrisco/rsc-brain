@@ -1852,7 +1852,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/invitations/join': {
     summary:
-      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on only if no email of yours was confirmed before; if not, an administrator can confirm it. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
+      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. It confirms that email only when your account has none confirmed and nobody else may have been in it; if not, an administrator can confirm it. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
     body: obj({ token: s('The token after #token= in the link.') }),
     reply: JOINED,
   },
@@ -2622,60 +2622,90 @@ const HAND: Record<string, Op> = {
     query: {
       pages: `Pages the person names, by their addresses, with commas (${LIST.named} at most): they go first, with a problem or not.`,
     },
-    reply: obj({
-      list: obj({
-        id: s('Its id (lst_…).'),
-        until: s('Until when it is good.', { format: 'date-time' }),
-        total: n('How many things are blocked.'),
-        remaining: n('How many of them are not on this list.'),
-      }),
-      note: s('Whose words are orders and whose are data.'),
-      guide: s('What to do with it.'),
-      proposals: list(
-        obj({
-          id: s('Proposal id.'),
-          title: s('Its title.'),
-          reason: s('Why it was sent, cut.'),
-          by: s('Who sent it.'),
-          agent: nul(s('The agent that sent it, as it named itself.')),
-          createdAt: DATE,
-          parts: list(
-            obj({
-              index: n('Which part it is.'),
-              op: s('What it does.'),
-              address: s('The page.'),
-              why: s('Why it waits.', {
-                enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
-              }),
-            }),
-            'Its parts that wait.',
-          ),
+    reply: obj(
+      {
+        list: obj({
+          id: s('Its id (lst_…).'),
+          until: s('Until when it is good.', { format: 'date-time' }),
+          total: n('How many things are blocked.'),
+          remaining: n('How many of them are for another list: what does not fit in this one is not on it.'),
         }),
-        'The proposals that wait, the oldest first. Each is approved whole or returned whole.',
-      ),
-      pages: list(
-        obj({
-          id: s('Page id.'),
-          address: s('Its address.'),
-          title: s('Its title.'),
-          revision: n('Its revision.'),
-          why: list(s('Why a change to it waits.', { enum: ['protected', 'corrected', 'marked'] })),
-          corrections: list(s('Entry id.'), 'The corrections of people about it.'),
-          problems: list(
-            obj({
-              kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),
-              other: nul(s('The rest of what it is about: another page, or a source.')),
-            }),
+        note: s('Whose words are orders and whose are data.'),
+        guide: s('What to do with it.'),
+        proposals: list(
+          obj({
+            id: s('Proposal id.'),
+            title: s('Its title.'),
+            reason: s('Why it was sent, cut.'),
+            by: s('Who sent it.'),
+            agent: nul(s('The agent that sent it, as it named itself.')),
+            createdAt: DATE,
+            parts: list(
+              obj(
+                {
+                  index: n('Which part it is.'),
+                  op: s('What it does.'),
+                  address: s('The page.'),
+                  from: s('Of a merge, the page it takes in.'),
+                  to: s(
+                    'Where it moves the page, or the page at the other end of the link; of a status, what supersedes it.',
+                  ),
+                  kind: s('Of a link, its kind.'),
+                  status: s('Of a status, which.'),
+                  why: list(
+                    s('A reason.', { enum: ['protected', 'corrected', 'marked', 'ask_first', 'depends'] }),
+                    'All that blocks it now; empty when nothing does by now, and it waits since it was sent. depends: it needs another part that waits. ask_first: it was sent when every change waited.',
+                  ),
+                  blocked: list(
+                    obj({
+                      address: s(
+                        'A page it writes in, or whose correction or mark it goes against; or an address it gives to a page.',
+                      ),
+                      why: list(s('What blocks it.', { enum: ['protected', 'corrected', 'marked'] })),
+                    }),
+                    'Each page that is blocked, also those that a merge takes in or links again.',
+                  ),
+                },
+                ['from', 'to', 'kind', 'status'],
+              ),
+              'Its parts that wait.',
+            ),
+          }),
+          'The proposals that wait, the oldest first. Each is approved whole or returned whole.',
+        ),
+        pages: list(
+          obj(
+            {
+              id: s('Page id.'),
+              address: s('Its address.'),
+              title: s('Its title.'),
+              revision: n('Its revision.'),
+              why: list(s('Why a change to it waits.', { enum: ['protected', 'corrected', 'marked'] })),
+              corrections: list(s('Entry id.'), 'The corrections of people about it, the first ones.'),
+              moreCorrections: n('How many more there are.'),
+              problems: list(
+                obj({
+                  kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),
+                  other: nul(s('The rest of what it is about: another page, or a source.')),
+                }),
+              ),
+              moreProblems: n('How many more it has.'),
+            },
+            ['moreCorrections'],
           ),
-          moreProblems: n('How many more it has.'),
-        }),
-      ),
-      unknown: list(s('Address.'), 'Of the pages named, those that are not there.'),
-      free: list(s('Address.'), 'Of the pages named, those that nothing blocks: change them as any other.'),
-    }),
+        ),
+        tooLong: list(
+          obj({ id: s('Proposal id.'), title: s('Its title.') }),
+          'Proposals so large that they fit in no list: a curator decides them in the web.',
+        ),
+        unknown: list(s('Address.'), 'Of the pages named, those that are not there.'),
+        free: list(s('Address.'), 'Of the pages named, those that nothing blocks: change them as any other.'),
+      },
+      ['tooLong'],
+    ),
   },
   'POST /v1/brains/{slug}/cleanup': {
-    summary: `Open a cleanup of what is blocked, when the person who curates the brain told their agent to, in their conversation. It covers what they agreed to of the last list your key was given, as it was then, for 2 hours at most, in the calls that name its session, and it is closed, ended and undone as a Sleep is (POST /v1/sleeps/{id}/done, /end, /undo). It changes ${CLEANUP.pages} pages at most, with ${CLEANUP.changes} changes. When your key is doing one, or a Sleep, the permission is of that one, with no more time. It never purges, takes the protection off a page, nor gives a permission. 409 list_over: that list is not good any more; 409 list_changed: all of it changed since ("again"); 409 sleep_taken: somebody else is doing one, or a Sleep; 409 sleep_stopped: a person stopped the last one of your key. 403 as for the list.`,
+    summary: `Open a cleanup of what is blocked, when the person who curates the brain told their agent to, in their conversation. It covers what they agreed to of the last list your key was given, as it was then, for 2 hours at most, in the calls that name its session, and it is closed, ended and undone as a Sleep is (POST /v1/sleeps/{id}/done, /end, /undo). It changes ${CLEANUP.pages} pages at most, with ${CLEANUP.changes} changes. When your key is doing one, or a Sleep, the permission is of that one, with no more time. It never purges, takes the protection off a page, nor gives a permission. 409 list_over: that list is not good any more; 409 list_changed: all of it changed since ("again"); 409 sleep_taken: somebody else is doing one, or a Sleep; 409 sleep_stopped: a person stopped the last cleanup of yours, with any key, or the last Sleep of this one; 409 purged_meanwhile: text was purged from the brain while it waited. A list is for one cleanup. The same request again gets the same answer. 403 as for the list.`,
     body: obj(
       {
         list: s('The id of the list they were shown.'),

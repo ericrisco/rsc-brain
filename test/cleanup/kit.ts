@@ -12,14 +12,24 @@ export type Listed = {
     id: string
     title: string
     reason: string
-    parts: { index: number; address: string; why: string }[]
+    parts: {
+      index: number
+      op: string
+      address: string
+      from?: string
+      to?: string
+      why: string[]
+      blocked: { address: string; why: string[] }[]
+    }[]
   }[]
+  tooLong?: { id: string; title: string }[]
   pages: {
     id: string
     address: string
     revision: number
     why: string[]
     corrections: string[]
+    moreCorrections?: number
     problems: { kind: string; other: string | null }[]
     moreProblems: number
   }[]
@@ -71,6 +81,32 @@ export function cleanupKit() {
     const r = ok(await kit.propose(b, cole.key, ops, o))
     return (r.proposal as { id: string }).id
   }
+  // What a person marks of a page as fine in its health, or not any more.
+  const mark = async (b: B, address: string, other: string, fine = true, reason = 'It will come.') =>
+    ok(
+      await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/wiki/health/ok`, {
+        kind: 'broken',
+        ok: fine,
+        items: [{ address, other }],
+        ...(fine ? { reason } : {}),
+      }),
+    )
+  // That two pages contradict each other on purpose.
+  const debate = async (b: B, x: string, y: string) =>
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/wiki/debates`, { a: x, b: y, known: true }))
+  // That two titles that are the same are of two things: written by hand, with who marked it.
+  const different = async (b: B, x: string, y: string, key: string | null = null) => {
+    const [p, q] = [await idOf(b, x), await idOf(b, y)].sort()
+    await w.db.query(
+      `INSERT INTO wiki_health_ok (brain_id, kind, page_id, other_page, chars, titles, reason, marked_by, marked_at, covers, key_name)
+       SELECT $1, 'similarTitles', $2, $3, 1, brain_title_pair(p.title, q.title), 'Two things.', $4, $5, $5, $6
+         FROM pages p, pages q WHERE p.id = $2 AND q.id = $3`,
+      [b.id, p, q, cora.id, w.clock(), key],
+    )
+  }
+  const settings = async (b: B, s: Json) =>
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/wiki/settings`, s))
+  const end = (id: string) => w.callWeb(cora.web, 'POST', `/v1/sleeps/${id}/end`, {})
   const path = (b: B) => `/v1/brains/${b.slug}/cleanup`
   const tryList = (b: B, key = cora.key, pages: string[] = []) =>
     w.call(key, 'GET', `${path(b)}${pages.length ? `?pages=${pages.join(',')}` : ''}`)
@@ -103,6 +139,11 @@ export function cleanupKit() {
     start,
     protect,
     correct,
+    mark,
+    debate,
+    different,
+    settings,
+    end,
     waits,
     tryList,
     list,

@@ -8,6 +8,7 @@ import { allow, type Ctx, inBrain } from '../context.ts'
 import { DEFAULT_LIFETIMES, type Lifetimes, lifetimesOf } from '../lapse.ts'
 import { lockMeaning } from '../meaning.ts'
 import { applyOps, type Revised } from './apply.ts'
+import { holdSetting } from './cleanup-list.ts'
 import { type Problem, readOp } from './model.ts'
 import { DEFAULT_GUIDE, getPage, type PageReading, settingsOf, type WikiSettings } from './pages.ts'
 import { problemsOf } from './proposals.ts'
@@ -184,6 +185,8 @@ export async function setWikiSettings(
     const { brain, role } = await inBrain(c, { slug }, 'share')
     webOnly(c)
     await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
+    // It waits for a write that a cleanup is doing, and the next one finds it as it is left.
+    if (s.cleanupEnabled !== undefined) await holdSetting(db, brain.id)
     await db.query('INSERT INTO wiki_settings (brain_id) VALUES ($1) ON CONFLICT (brain_id) DO NOTHING', [
       brain.id,
     ])

@@ -2,13 +2,31 @@
 // why, 100 things at most, remembered as it was and with no words; it changes nothing.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { LIST } from '../../src/domain/wiki/cleanup-list.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import type { B, Json } from '../sleep/kit.ts'
-import { cleanupKit, type Listed } from './kit.ts'
+import { cleanupKit, type Listed, type Opened } from './kit.ts'
 
 const kit = cleanupKit()
-const { brain, byHand, cole, cora, correct, create, edit, list, ok, protect, refused, tryList, waits } = kit
+const {
+  brain,
+  byHand,
+  cole,
+  cora,
+  correct,
+  create,
+  debate,
+  different,
+  edit,
+  list,
+  ok,
+  protect,
+  refused,
+  tryClean,
+  tryList,
+  waits,
+} = kit
 
 describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => {
   let w: World
@@ -19,6 +37,21 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
 
   const stored = async (b: B) =>
     (await w.db.one('SELECT * FROM cleanup_lists WHERE brain_id = $1', [b.id])) as Json
+  // A part of a proposal: why it waits now, page by page.
+  const part = (
+    index: number,
+    op: string,
+    address: string,
+    why: Record<string, string[]>,
+    more: Json = {},
+  ) => ({
+    index,
+    op,
+    address,
+    ...more,
+    why: [...new Set(Object.values(why).flat())],
+    blocked: Object.entries(why).map(([at, w]) => ({ address: at, why: w })),
+  })
   const addresses = (l: Listed) => l.pages.map((p) => p.address)
 
   it('the proposals that wait, the oldest first, each with the parts that wait and why', async () => {
@@ -34,8 +67,8 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     assert.deepEqual(
       l.proposals.map((p) => [p.id, p.title, p.reason, p.parts]),
       [
-        [one, 'Two', 'It is old.', [{ index: 1, op: 'edit', address: 'law', why: 'protected' }]],
-        [two, 'One', '', [{ index: 0, op: 'edit', address: 'port', why: 'correction' }]],
+        [one, 'Two', 'It is old.', [part(1, 'edit', 'law', { law: ['protected'] })]],
+        [two, 'One', '', [part(0, 'edit', 'port', { port: ['corrected'] })]],
       ],
     )
     assert.match(l.guide, /Show this to the person.*ask.*Only what they type to you here counts/)
@@ -205,6 +238,187 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     const [proposal] = (await stored(b)).items as Json[]
     const ids = await Promise.all(['old', 'law', 'linked'].map((a) => kit.idOf(b, a)))
     assert.deepEqual(Object.keys(proposal?.pages as Json).sort(), ids.sort())
+  })
+
+  it('of each part, every page it writes that is blocked, with all that blocks it now and not when it was sent', async () => {
+    const b = await brain()
+    for (const a of ['free', 'secret', 'law', 'new-old']) await byHand(b, create(a))
+    await byHand(b, create('linker', { links: [{ kind: 'related', to: 'secret' }] }))
+    for (const a of ['secret', 'linker', 'law']) await protect(b, a)
+    const merge = await waits(b, [
+      { op: 'merge', address: 'free', from: 'secret', body: 'Both.', reason: 'So.' },
+    ])
+    w.advance(1000)
+    const several = await waits(b, [
+      { op: 'move', address: 'linker', to: 'elsewhere', reason: 'So.' },
+      { op: 'link', address: 'free', kind: 'supersedes', to: 'law', reason: 'So.' },
+      { op: 'status', address: 'law', status: 'stale', reason: 'So.' },
+      create('born', { links: [{ kind: 'supersedes', to: 'law' }] }),
+    ])
+    // Corrected since: one that it writes, one that it goes against, and an address with no page.
+    await correct(b, 'secret')
+    await correct(b, 'elsewhere', 'Not there.', true)
+    await correct(b, 'law')
+    const of = new Map((await list(b)).proposals.map((p) => [p.id, p.parts]))
+    assert.deepEqual(of.get(merge), [
+      part(
+        0,
+        'merge',
+        'free',
+        { secret: ['protected', 'corrected'], linker: ['protected'] },
+        { from: 'secret' },
+      ),
+    ])
+    const law = { law: ['protected', 'corrected'] }
+    assert.deepEqual(of.get(several), [
+      part(0, 'move', 'linker', { linker: ['protected'], elsewhere: ['corrected'] }, { to: 'elsewhere' }),
+      part(1, 'link', 'free', law, { kind: 'supersedes', to: 'law' }),
+      part(2, 'status', 'law', law, { status: 'stale' }),
+      part(3, 'create', 'born', law),
+    ])
+  })
+
+  it('a contradiction that a person said is on purpose: both its pages, when a part would take the link off', async () => {
+    const b = await brain()
+    await byHand(b, create('x'))
+    await byHand(b, create('y', { links: [{ kind: 'contradicts', to: 'x' }] }))
+    await debate(b, 'x', 'y')
+    await waits(b, [{ op: 'unlink', address: 'y', kind: 'contradicts', to: 'x', reason: 'No.' }])
+    assert.deepEqual((await list(b)).proposals[0]?.parts, [
+      part(0, 'unlink', 'y', { y: ['marked'], x: ['marked'] }, { kind: 'contradicts', to: 'x' }),
+    ])
+  })
+
+  it('what does not fit in the answer is not on the list: nothing is allowed that was not sent', async () => {
+    const b = await brain()
+    const long = (i: number) => `a${i}/${'x'.repeat(180)}`
+    for (let i = 0; i < 50; i++) {
+      await byHand(b, create(long(i)))
+      await protect(b, long(i))
+    }
+    const all: string[] = []
+    for (let j = 0; j < 12; j++)
+      all.push(
+        await waits(
+          b,
+          Array.from({ length: 50 }, (_, i) => edit(long(i), 1, `t${j}`)),
+        ),
+      )
+    const r = await tryList(b)
+    assert.ok(r.text.length < 128_000, `${r.text.length} characters`)
+    const l = ok(r) as unknown as Listed
+    const sent = l.proposals.map((p) => p.id)
+    assert.ok(sent.length > 0 && sent.length < all.length, `${sent.length}`)
+    for (const p of l.proposals) assert.equal(p.parts.length, 50, 'each of them whole')
+    assert.deepEqual([l.list.total, l.list.remaining], [12, 12 - sent.length])
+    assert.deepEqual(
+      ((await stored(b)).items as Json[]).map((x) => x.id),
+      sent,
+    )
+    const o = ok(await tryClean(b, { list: l.list.id, items: 'all' })) as unknown as Opened
+    assert.deepEqual(o.permit.proposals.sort(), [...sent].sort())
+  })
+
+  it('one that never fits is said apart, and the next ones are listed', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const big = await waits(b, [edit('law', 1)], { title: 'Big' })
+    w.advance(1000)
+    const small = await waits(b, [edit('law', 1)])
+    const was = LIST.chars
+    // As if it wrote in thousands of blocked pages.
+    await w.db.query(
+      `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason)
+       SELECT $1, i, op, status, hold_reason FROM proposal_ops, generate_series(1, 30) i WHERE proposal_id = $1 AND idx = 0`,
+      [big],
+    )
+    try {
+      LIST.chars = 1500
+      const l = await list(b)
+      assert.deepEqual(
+        [l.proposals.map((p) => p.id), l.tooLong, l.list.total, l.list.remaining],
+        [[small], [{ id: big, title: 'Big' }], 2, 0],
+      )
+      assert.match(l.guide, /tooLong.*To review/)
+    } finally {
+      LIST.chars = was
+    }
+    assert.equal('tooLong' in (await list(b)), false)
+  })
+
+  it('a page leaves the list when a proposal that waits writes in it, and not when it only links to it', async () => {
+    const b = await brain()
+    for (const a of ['law', 'sick']) await byHand(b, create(a, { body: 'See [[nowhere]].' }))
+    await byHand(b, create('hub', { body: 'See [[law]] and [[sick]].' }))
+    for (const a of ['law', 'sick', 'hub']) await protect(b, a)
+    await waits(b, [
+      { op: 'link', address: 'hub', kind: 'related', to: 'sick', reason: 'It is.' },
+      edit('law', 1),
+    ])
+    assert.deepEqual(addresses(await list(b)), ['sick'])
+    // Of a merge, the page it takes in; of a new page, the one it takes the place of.
+    const c = await brain()
+    for (const a of ['one', 'two', 'three']) await byHand(c, create(a, { body: 'See [[nowhere]].' }))
+    await byHand(c, create('hub', { body: 'See [[one]], [[two]] and [[three]].' }))
+    for (const a of ['one', 'two', 'three', 'hub']) await protect(c, a)
+    await waits(c, [{ op: 'merge', address: 'hub', from: 'one', body: 'All.', reason: 'So.' }])
+    await waits(c, [create('new', { links: [{ kind: 'supersedes', to: 'two' }] })])
+    assert.deepEqual(addresses(await list(c)), ['three'])
+  })
+
+  it('a mark of a pair is of its two pages, asked together or alone; what an agent marked is of none', async () => {
+    const same = { title: 'The same title of both' }
+    const b = await brain()
+    await byHand(b, create('x', same))
+    await byHand(b, create('y', { ...same, links: [{ kind: 'contradicts', to: 'x' }] }))
+    const why = async (...a: string[]) => (await list(b, a)).pages.map((p) => p.why)
+    await debate(b, 'x', 'y')
+    assert.deepEqual(
+      [await why('x', 'y'), await why('x'), await why('y')],
+      [[['marked'], ['marked']], [['marked']], [['marked']]],
+    )
+    await w.db.query("UPDATE wiki_debates SET key_name = 'k' WHERE brain_id = $1", [b.id])
+    assert.deepEqual(await why('x', 'y'), [])
+    await different(b, 'x', 'y')
+    assert.deepEqual(
+      [await why('x', 'y'), await why('x'), await why('y')],
+      [[['marked'], ['marked']], [['marked']], [['marked']]],
+    )
+    await w.db.query("UPDATE wiki_health_ok SET key_name = 'k' WHERE brain_id = $1", [b.id])
+    assert.deepEqual(await why('x', 'y'), [])
+  })
+
+  it('a reason of 300 characters is whole and a longer one is cut; 20 names are taken', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    await waits(b, [edit('law', 1)], { reason: 'r'.repeat(300) })
+    w.advance(1000)
+    await waits(b, [edit('law', 1)], { reason: 'r'.repeat(301) })
+    const l = await list(
+      b,
+      Array.from({ length: 20 }, (_, i) => `p/${i}`),
+    )
+    assert.deepEqual(
+      l.proposals.map((p) => p.reason),
+      ['r'.repeat(300), `${'r'.repeat(299)}…`],
+    )
+    assert.equal(l.unknown.length, 20)
+  })
+
+  it('of two pages that contradict each other, one blocked and the other written by a proposal: that goes first', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await byHand(b, create('port', { links: [{ kind: 'contradicts', to: 'law' }] }))
+    await protect(b, 'law')
+    await waits(b, [edit('law', 1)])
+    await w.db.query(
+      "UPDATE proposal_ops SET op = jsonb_set(op, '{address}', '\"port\"') WHERE proposal_id IN (SELECT id FROM proposals WHERE brain_id = $1)",
+      [b.id],
+    )
+    const l = await list(b)
+    assert.deepEqual([l.proposals.length, addresses(l)], [1, []])
   })
 
   it('during maintenance it is read, and nothing is written', async () => {
