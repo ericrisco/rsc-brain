@@ -224,6 +224,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       before: applied.before,
       revised,
       marks: applied.marks,
+      guards: applied.guards,
     })
     if (parts.allowed) await followed(c, brain.id, parts.allowed, { changed: revised })
     // The entries it cites, and those collected without changes, are compiled, as with an approved proposal.

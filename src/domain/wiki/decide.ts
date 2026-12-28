@@ -525,6 +525,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
           before: written.before,
           revised: written.revised,
           marks: written.marks,
+          guards: written.guards,
         })
       : null
     if (allowed)

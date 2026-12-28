@@ -717,6 +717,7 @@ export async function keepPackage(
       before: applied.before,
       revised: applied.revised,
       marks: applied.marks,
+      guards: applied.guards,
     })
     if (parts.allowed) await followed(c, brainId, parts.allowed, { changed: applied.revised })
     // The entries the applied parts cite, and those collected without changes, are compiled, as on approval.

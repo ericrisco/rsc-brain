@@ -202,6 +202,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'brain_id change_id gone page_a page_b acknowledged_by acknowledged_at reason key_name',
     'change_id gone page_a page_b',
   ),
+  t('cleanup_protection', 'brain_id change_id page_id on protected_by protected_at', 'change_id page_id'),
   t(
     'wiki_change_parts',
     `change_id part op_index page_id created revision_before revision_after address_before address_after status_before

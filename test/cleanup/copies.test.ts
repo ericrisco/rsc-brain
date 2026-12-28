@@ -24,6 +24,7 @@ const TABLES = [
   'cleanup_permits',
   'cleanup_permit_items',
   'cleanup_marks',
+  'cleanup_protection',
   'sleeps',
 ] as const
 
@@ -74,6 +75,11 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
        SELECT $1, $2, true, min(id), max(id), $3, $4, 'On purpose.' FROM pages WHERE brain_id = $1 AND address LIKE 'm/%'`,
       [b.id, undo, kit.cora.id, w.clock()],
     )
+    await w.db.query(
+      `INSERT INTO cleanup_protection (brain_id, change_id, page_id, "on", protected_by, protected_at)
+       SELECT $1, $2, id, true, $3, $4 FROM pages WHERE brain_id = $1 AND address = 'm/a'`,
+      [b.id, undo, kit.cora.id, w.clock()],
+    )
     return { b, permit, one }
   }
   const wordsOf = async (permit: string) =>
@@ -109,7 +115,13 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
       })
       const rows = (db: Db, table: string) =>
         db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
-      for (const table of ['sleeps', 'cleanup_permits', 'cleanup_permit_items', 'cleanup_marks']) {
+      for (const table of [
+        'sleeps',
+        'cleanup_permits',
+        'cleanup_permit_items',
+        'cleanup_marks',
+        'cleanup_protection',
+      ]) {
         assert.ok((await rows(w.db, table)).length)
         assert.deepEqual(await rows(target.db, table), await rows(w.db, table))
       }

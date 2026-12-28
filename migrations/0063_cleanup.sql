@@ -88,6 +88,20 @@ CREATE INDEX cleanup_marks_brain ON cleanup_marks (brain_id);
 CREATE INDEX cleanup_marks_a ON cleanup_marks (page_a);
 CREATE INDEX cleanup_marks_b ON cleanup_marks (page_b);
 
+-- What each change of a cleanup did to the protection of a page: merging one that a person protected into one that was not
+-- protects the one that stays, and undoing it takes that back (wiki/cleanup-protection.ts).
+CREATE TABLE cleanup_protection (
+  brain_id     text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  change_id    text NOT NULL REFERENCES wiki_changes(id) ON DELETE CASCADE,
+  page_id      text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  "on"         boolean NOT NULL,
+  protected_by text REFERENCES accounts(id),
+  protected_at timestamptz,
+  PRIMARY KEY (change_id, page_id)
+);
+CREATE INDEX cleanup_protection_brain ON cleanup_protection (brain_id);
+CREATE INDEX cleanup_protection_page ON cleanup_protection (page_id);
+
 -- In v0.25.0 an account that lost its confirmed email because an administrator gave it to another was not left in doubt
 -- (src/domain/accounts.ts, notOthers). Every person had one until then, so whoever has none lost it. Not those whose owner got
 -- the account back already, with a link for a new password: they sign in with an address of nobody (guards.ts, NOBODYS).

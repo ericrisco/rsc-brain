@@ -11,6 +11,7 @@ import { errorsBroughtBack, lockItems, takeBackErrors } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import { type Before, lift, marksByHand } from '../undone-sources.ts'
 import { type Mark, marksNow } from './cleanup-marks.ts'
+import { type Guard, passProtection } from './cleanup-protection.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -301,6 +302,8 @@ export async function applyOps(
   before: PageBefore[]
   // The known debates there were, for a change of a key (recordChange).
   marks: Mark[] | null
+  // What it did to the protection of its pages.
+  guards: Guard[]
 }> {
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
@@ -318,6 +321,7 @@ export async function applyOps(
   let left = settled
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
+  const guards: Guard[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
     group.map((i) => ({ it: items[i] as ApplyItem })),
@@ -770,6 +774,9 @@ export async function applyOps(
           await db.query("SELECT set_config('rsc.wiki_merging', '', true)")
           await bump(String(x.id), 'body = $3', [o.body])
           await setMentions({ id: String(x.id), address: String(x.address) }, o.body)
+          // What a person protected is not open to every key because it was merged with their permission.
+          const passed = meta.granted && (await passProtection(db, String(y.id), String(x.id)))
+          if (passed) guards.push(passed)
           await revise(it, String(x.id), `merged "${y.address}" into it`)
           await setStatus(it, y, 'superseded', String(x.id))
           break
@@ -1084,5 +1091,5 @@ export async function applyOps(
     brainId,
     revised.map((r) => r.pageId),
   )
-  return { revised, pages, logId, before, marks }
+  return { revised, pages, logId, before, marks, guards }
 }

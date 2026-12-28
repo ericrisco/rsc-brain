@@ -50,6 +50,7 @@ import {
   viewOfChange,
 } from './changes.ts'
 import { marksBack } from './cleanup-marks.ts'
+import { protectionBack } from './cleanup-protection.ts'
 import { guardedInUndo, type PartOfChange } from './corrected.ts'
 import { marksInUndo, type Undoing } from './marks-in-undo.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
@@ -702,6 +703,11 @@ export async function undoParts(
     reason: comment ?? '',
   })
   await marksBack(db, id)
+  const guards = await protectionBack(
+    db,
+    id,
+    restore.map((r) => r.op.pageId),
+  )
   if (was) await broughtBack(c, brain.id, was, comment ?? '')
   const last = new Map(applied.revised.map((r) => [r.pageId, r]))
   await db.query(
@@ -733,6 +739,7 @@ export async function undoParts(
       before: applied.before,
       revised: applied.revised,
       marks: applied.marks,
+      guards,
       undo: row,
     })
   else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])
