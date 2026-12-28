@@ -20,7 +20,7 @@ import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
 import { RETURNED, recordChange, teach } from './changes.ts'
 import { type ByKey, byKeyLabel } from './labels.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
-import { type Allowed, allowedNow, coversProposal, followed, mayReview } from './permit.ts'
+import { type Allowed, allowedNow, coversProposal, followed, mayReview, permitFor } from './permit.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
 import { buildReview, dependencies, fingerprint, type Review } from './review.ts'
 import { inTurn, markCompiled, wikiPurges } from './turn.ts'
@@ -76,7 +76,10 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
   const standing = web || (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock))
   let allowed: Allowed | null = null
   let reads = false
-  if (!web && decide) {
+  if (!web && decide && !lock) {
+    // Before the turn nothing of the cleanup is locked: whoever has the turn may be waiting for it.
+    if (!standing && !(await permitFor(ctx, brain))) throw notThisKey()
+  } else if (!web && decide) {
     const all = await allowedNow(ctx, brain)
     const covers = all ? await coversProposal(ctx, brain.id, all, id) : null
     // One that was decided already goes on, for a retry to get its decision again, or to be told of it (stillAsSeen).
