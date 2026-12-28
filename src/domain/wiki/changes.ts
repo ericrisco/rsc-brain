@@ -13,6 +13,7 @@ import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { countInSleep } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { changesInNotes } from './chain.ts'
+import { keepMarks, type Mark } from './cleanup-marks.ts'
 import type { Op, Source } from './model.ts'
 import {
   bodyDiff,
@@ -36,6 +37,7 @@ export async function recordChange(
     proposalId?: string | null
     before: PageBefore[]
     revised: Revised[]
+    marks: Mark[] | null
     // An undo, and the change it undoes: a page it puts in force again has all its sources from it, as when it was made.
     undo?: Row
   },
@@ -62,6 +64,7 @@ export async function recordChange(
       sleepId,
     ],
   )
+  if (sleepId !== null && c.marks) await keepMarks(db, c.brainId, sleepId, id, c.marks, now)
   const last = new Map<string, Revised>()
   const first = new Map<string, Revised>()
   for (const r of c.revised) {

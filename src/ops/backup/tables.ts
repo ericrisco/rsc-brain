@@ -198,6 +198,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
      agent_reviewed_at sleep_id sleep_order`,
   ),
   t(
+    'cleanup_marks',
+    'brain_id change_id gone page_a page_b acknowledged_by acknowledged_at reason key_name',
+    'change_id gone page_a page_b',
+  ),
+  t(
     'wiki_change_parts',
     `change_id part op_index page_id created revision_before revision_after address_before address_after status_before
      superseded_by_before addresses_before addresses_added links_in_before sources_added state undone_by_person

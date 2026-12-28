@@ -49,6 +49,7 @@ import {
   UNDONE,
   viewOfChange,
 } from './changes.ts'
+import { marksBack } from './cleanup-marks.ts'
 import { guardedInUndo, type PartOfChange } from './corrected.ts'
 import { marksInUndo, type Undoing } from './marks-in-undo.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
@@ -700,6 +701,7 @@ export async function undoParts(
     summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
     reason: comment ?? '',
   })
+  await marksBack(db, id)
   if (was) await broughtBack(c, brain.id, was, comment ?? '')
   const last = new Map(applied.revised.map((r) => [r.pageId, r]))
   await db.query(
@@ -730,6 +732,7 @@ export async function undoParts(
       logId: applied.logId,
       before: applied.before,
       revised: applied.revised,
+      marks: applied.marks,
       undo: row,
     })
   else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])

@@ -169,6 +169,15 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // Of a mark that a cleanup took off, for when it comes back.
+  {
+    table: 'cleanup_marks',
+    scope: 'brain_id = $1',
+    key: ['change_id', 'gone', 'page_a', 'page_b'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',

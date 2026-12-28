@@ -64,10 +64,29 @@ CREATE TABLE cleanup_permit_items (
   -- How each page that it may write was, by its id: its revision, and digests of what blocks it (wiki/blocked.ts). As the
   -- cleanup itself writes one, how it leaves it.
   pages     jsonb NOT NULL,
-  outcome   text CHECK (outcome IN ('approved', 'returned', 'changed')),
+  -- waits: it was returned, and waits again because a person undid the cleanup.
+  outcome   text CHECK (outcome IN ('approved', 'returned', 'changed', 'waits')),
   PRIMARY KEY (permit_id, kind, target_id),
   CHECK ((kind = 'proposal') = (version IS NOT NULL))
 );
+
+-- The known debates that each change of a cleanup took off (`gone`), and those it put in their place: undoing it gives them
+-- back (wiki/cleanup-marks.ts).
+CREATE TABLE cleanup_marks (
+  brain_id        text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  change_id       text NOT NULL REFERENCES wiki_changes(id) ON DELETE CASCADE,
+  gone            boolean NOT NULL,
+  page_a          text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  page_b          text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  acknowledged_by text NOT NULL REFERENCES accounts(id),
+  acknowledged_at timestamptz NOT NULL,
+  reason          text NOT NULL CHECK (length(reason) <= 1000),
+  key_name        text,
+  PRIMARY KEY (change_id, gone, page_a, page_b)
+);
+CREATE INDEX cleanup_marks_brain ON cleanup_marks (brain_id);
+CREATE INDEX cleanup_marks_a ON cleanup_marks (page_a);
+CREATE INDEX cleanup_marks_b ON cleanup_marks (page_b);
 
 -- In v0.25.0 an account that lost its confirmed email because an administrator gave it to another was not left in doubt
 -- (src/domain/accounts.ts, notOthers). Every person had one until then, so whoever has none lost it. Not those whose owner got

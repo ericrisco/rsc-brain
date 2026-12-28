@@ -28,7 +28,7 @@ describe('the update to 0063: the cleanup with permission', { skip: skipPg }, ()
       [(await w.person('Vera')).id],
     )
     // As the version before left it, and the update.
-    await w.db.query('DROP TABLE cleanup_permit_items, cleanup_permits, cleanup_lists')
+    await w.db.query('DROP TABLE cleanup_marks, cleanup_permit_items, cleanup_permits, cleanup_lists')
     await w.db.query('ALTER TABLE wiki_settings DROP COLUMN cleanup_enabled')
     await w.db.query('ALTER TABLE sleeps DROP COLUMN kind')
     await w.db.query("DELETE FROM schema_migrations WHERE id = '0063_cleanup'")

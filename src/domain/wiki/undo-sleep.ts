@@ -13,6 +13,8 @@
 //     they are undone one after the other, as they were done.
 //   - One that is open still ends here, half done, before the first change is undone: what a key undoes is no change of the
 //     Sleep, or undoing it again would undo that. A refusal ends nothing, nor does an undo that took nothing back.
+//   - In a cleanup with the permission of a person (permit.ts), what it returned waits again, and the marks it took off are there
+//     again with their pages (cleanup-marks.ts). What it approved stays decided, as the proposals of a Sleep.
 //   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
 //     entry goes back to whatever superseded it before, if anything did.
 import { AppError, conflict, notFound } from '../../core/errors.ts'
@@ -86,6 +88,8 @@ export type SleepUndone =
       discarded: { proposal: string; parts: number[] }[]
       // Its proposals that still wait for a person.
       waiting: string[]
+      // Those that it returned, with the permission of a person, and that wait again.
+      waitingAgain?: string[]
       correction?: string
       // The revisions of others that it went over, and what of theirs it left as it is, as in the undo of one change.
       overwritten?: { address: string; revisions: number[]; leftAsIs: string[] }[]
@@ -320,7 +324,12 @@ async function undoAll(
 
   const untouched = ownUndos(changes, partsBy)
   const left = changes.filter((x) => !untouched.has(String(x.id)))
-  if (joined.length === 0 && !left.some((x) => partsBy.get(String(x.id))?.some(standing)))
+  const sentBack = await returnedIn(db, String(sleep.id))
+  if (
+    joined.length === 0 &&
+    sentBack.length === 0 &&
+    !left.some((x) => partsBy.get(String(x.id))?.some(standing))
+  )
     return { out: { alreadyUndone: true }, did: false }
 
   // All that this will write in, at once and in order: the pages, and then the entries they cite, would cite again or cited
@@ -428,13 +437,14 @@ async function undoAll(
     [...returned].filter((p) => stays.has(p.page)),
   )
   const { separated, still } = await separate(c, brain.id, joined)
+  await waitAgain(db, String(sleep.id), sentBack)
   if (looked && undone.size > 0)
     await broughtBack(c, brain.id, { ...looked, pages: new Set(undone.keys()) }, input.comment ?? '')
   const correction =
     input.comment !== undefined && (done.length > 0 || separated.length > 0)
       ? await teachOf(c, brain.id, sleep, done, [...undone.values()], input.comment)
       : null
-  if (done.length > 0 || separated.length > 0)
+  if (done.length > 0 || separated.length > 0 || sentBack.length > 0)
     await db.query(
       `UPDATE sleeps SET undone_at = $2, undone_by = $3,
               stopped_by = CASE WHEN state = 'left' AND $4 THEN coalesce(stopped_by, $3) ELSE stopped_by END WHERE id = $1`,
@@ -476,6 +486,7 @@ async function undoAll(
     ],
     discarded,
     waiting: waiting.map((p) => p.id),
+    ...(sentBack.length > 0 ? { waitingAgain: sentBack } : {}),
     ...(correction ? { correction } : {}),
     ...(overwritten.size > 0
       ? {
@@ -487,7 +498,7 @@ async function undoAll(
         }
       : {}),
   }
-  return { out, did: done.length > 0 || joined.length > 0 }
+  return { out, did: done.length > 0 || joined.length > 0 || sentBack.length > 0 }
 }
 
 // The undos the Sleep made of its own changes that are left alone: with what they undid, they change nothing. By turns: of a
@@ -557,6 +568,37 @@ function ownUndos(changes: Row[], partsBy: Map<string, Part[]>): Set<string> {
     for (const p of own) for (let n = (p.before ?? 0) + 1; n <= p.after; n++) idle.add(`${p.page} ${n}`)
   }
   return out
+}
+
+// The proposals that it returned with the permission of a person and that are so still. Not one that was purged since: it says
+// nothing any more.
+const returnedIn = async (db: Db, sleepId: string): Promise<string[]> =>
+  (
+    await db.query<{ id: string }>(
+      `SELECT id FROM proposals WHERE status = 'returned' AND purged_at IS NULL AND id IN (
+         SELECT i.target_id FROM cleanup_permits p JOIN cleanup_permit_items i ON i.permit_id = p.id
+          WHERE p.sleep_id = $1 AND i.kind = 'proposal' AND i.outcome = 'returned') ORDER BY created_at, id FOR UPDATE`,
+      [sleepId],
+    )
+  ).map((r) => r.id)
+// They wait as before the cleanup: whole, or the parts that were left when the rest applied at once.
+async function waitAgain(db: Db, sleepId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  await db.query(
+    `UPDATE proposals p SET decided_by = NULL, decided_at = NULL, comment = NULL,
+            status = CASE WHEN EXISTS (SELECT 1 FROM proposal_ops o WHERE o.proposal_id = p.id AND o.status IN ('applied', 'undone'))
+                          THEN 'partially_applied' ELSE 'pending' END WHERE id = ANY($1)`,
+    [ids],
+  )
+  await db.query(
+    "UPDATE proposal_ops SET status = 'pending' WHERE proposal_id = ANY($1) AND status = 'returned'",
+    [ids],
+  )
+  await db.query(
+    `UPDATE cleanup_permit_items SET outcome = 'waits' WHERE kind = 'proposal' AND target_id = ANY($2) AND outcome = 'returned'
+        AND permit_id IN (SELECT id FROM cleanup_permits WHERE sleep_id = $1)`,
+    [sleepId, ids],
+  )
 }
 
 // Parts that the Sleep had undone, whose undo is undone, and that stay: they are there, under what came after.

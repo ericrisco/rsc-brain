@@ -422,6 +422,7 @@ export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promis
   for (const [table, column] of [
     ['wiki_health_ok', 'reason'],
     ['wiki_debates', 'reason'],
+    ['cleanup_marks', 'reason'],
     ['wiki_health_ended', 'reason'],
     ['wiki_health_undone', 'comment'],
     ['wiki_cleanup', 'note'],

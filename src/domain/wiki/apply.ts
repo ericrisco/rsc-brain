@@ -10,6 +10,7 @@ import { emit } from '../events.ts'
 import { errorsBroughtBack, lockItems, takeBackErrors } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import { type Before, lift, marksByHand } from '../undone-sources.ts'
+import { type Mark, marksNow } from './cleanup-marks.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -298,6 +299,8 @@ export async function applyOps(
   pages: string[]
   logId: string
   before: PageBefore[]
+  // The known debates there were, for a change of a key (recordChange).
+  marks: Mark[] | null
 }> {
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
@@ -310,6 +313,7 @@ export async function applyOps(
   )
   // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
   const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
+  const marks = byKey && !meta.check ? await marksNow(db, brainId) : null
   const settled = watches ? (await settledPairs(db, brainId)).filter((m) => !covered(meta.granted, m)) : []
   let left = settled
   const lapsed: (Settled & { id: string })[] = []
@@ -1080,5 +1084,5 @@ export async function applyOps(
     brainId,
     revised.map((r) => r.pageId),
   )
-  return { revised, pages, logId, before }
+  return { revised, pages, logId, before, marks }
 }
