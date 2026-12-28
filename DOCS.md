@@ -574,8 +574,8 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   has: an invitation waits (`invited`, `already`, a pending curator, `found: false`), and only its link gives it. Whoever signs
   in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and has what it gives. The
   email is not confirmed by that, whoever sent the invitation: the last email that was confirmed stays the one to go back to,
-  until an administrator confirms the new one in People. Only on an account that never had one confirmed does accepting
-  confirm it. When an email that was confirmed becomes the one of another account, the account that loses it is remembered as
+  until an administrator confirms the new one in People. Accepting confirms it only on an account that has none
+  confirmed and where nobody else may have been. When an email that was confirmed becomes the one of another account, the account that loses it is remembered as
   one where somebody else may have been, until its next new password by link. A link they made themselves is not accepted. An administrator's own counts as confirmed while they are one; for a
   link for a new password not to put back the one before, another administrator confirms it in People. Going back to the
   email you had confirmed needs nothing. The accounts of before are all confirmed.

@@ -22,6 +22,11 @@ describe('the update to 0063: the cleanup with permission', { skip: skipPg }, ()
     kit.ok(await w.callWeb(kit.cora.web, 'PUT', `/v1/brains/${used.slug}/wiki/settings`, { staleDays: 30 }))
     slept = (await kit.open(used, kit.cole.key)).sleep.id
     await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [kit.rita.id])
+    // Lost it too, and got the account back already with a link, which left it with an address of nobody.
+    await w.db.query(
+      "UPDATE accounts SET confirmed_email = NULL, email = id || '@no-email.invalid' WHERE id = $1",
+      [(await w.person('Vera')).id],
+    )
     // As the version before left it, and the update.
     await w.db.query('DROP TABLE cleanup_permit_items, cleanup_permits, cleanup_lists')
     await w.db.query('ALTER TABLE wiki_settings DROP COLUMN cleanup_enabled')
@@ -42,7 +47,7 @@ describe('the update to 0063: the cleanup with permission', { skip: skipPg }, ()
     await kit.done(slept, kit.cole.key)
   })
 
-  it('whoever has no confirmed email had it given to another: they are in doubt, and nobody else', async () => {
+  it('whoever has no confirmed email had it given to another: they are in doubt, but whoever got the account back since is not', async () => {
     const rows = await w.db.query('SELECT id FROM accounts WHERE email_unsure')
     assert.deepEqual(
       rows.map((r) => r.id),

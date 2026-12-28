@@ -10,11 +10,18 @@ The email that is yours:
 
 - **Accepting an invitation no longer replaces an email that was confirmed before**, also when an administrator sent it. You join
   the brain and get what it gives, and an administrator confirms your new email in People. Before, whoever got into an account
-  and changed its email could make theirs the confirmed one with an invitation. An account that never had a confirmed email
-  still gets it confirmed by accepting.
+  and changed its email could make theirs the confirmed one with an invitation. Accepting still confirms the email of an account
+  that has none confirmed and where nobody else may have been.
 - **When a confirmed email becomes the one of another account**, the account that loses it is always remembered as one where
   somebody else may have been: its next new password by link ends its tokens and connected apps. Before, not when an
-  administrator had given the email away. It is also so for the accounts that lost theirs in v0.25.0.
+  administrator had given the email away. The update does it for those that lost theirs that way in v0.25.0 and did not get the
+  account back yet.
+- **If you ran v0.25.0, look at who confirmed an email with an invitation.** One that an administrator sent may have replaced the
+  confirmed email of an account that somebody else had got into. It cannot be told from an honest change, so the update leaves
+  those as they are. In Administration → Audit, look for `auth.email_confirm` with “by its invitation”, and before it
+  `auth.email_change` by the same person. Ask each of them, by another way than that email, whether it was them. If it was not,
+  do not make them a link for a new password: it would keep the new email. Deactivate that account, which ends its keys, and
+  invite the person again with the email they had.
 - In People, a curator who does not administer reads who can confirm their own email, and not “another administrator”. The box
   with a link for a new password says how to open it when rsc-brain has no address saved.
 

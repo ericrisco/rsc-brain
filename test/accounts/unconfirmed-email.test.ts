@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret } from '../../src/auth/secrets.ts'
+import { createAccount } from '../../src/domain/accounts.ts'
 import { INVITATION_LOCK } from '../../src/domain/invitations.ts'
 import { newReset } from '../../src/domain/login.ts'
 import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
@@ -376,6 +377,17 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       w.db.one('SELECT email, confirmed_email AS last FROM accounts WHERE id = $1', [p.id])
     const last = (p: { id: string }) =>
       w.db.one('SELECT confirmed_email AS last, email_unsure AS unsure FROM accounts WHERE id = $1', [p.id])
+    it('whoever is in doubt is still, when an email that was taken off them is confirmed for another', async () => {
+      const p = await person('Dub')
+      await w.db.query(
+        "UPDATE accounts SET confirmed_email = NULL, email_unsure = true, emails_off = '{taken@example.com}' WHERE id = $1",
+        [p.id],
+      )
+      await createAccount(w.db, w.clock, { kind: 'person', name: 'Tak', email: 'taken@example.com' })
+      assert.equal((await last(p))?.unsure, true)
+      const row = await w.db.one('SELECT emails_off FROM accounts WHERE id = $1', [p.id])
+      assert.deepEqual(row?.emails_off, [])
+    })
     const wordsOf = async (p: { id: string }) =>
       (await w.db.query("SELECT 1 FROM audit WHERE actor_id = $1 AND action = 'auth.email_confirm'", [p.id]))
         .length
