@@ -418,7 +418,7 @@ export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
 export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
   const quoted = quoter(texts)
   // Why a problem of the health was fine, now or before, and what an agent left for a person, and with
-  // which words one allowed a cleanup. They cannot be empty.
+  // which words one allowed a cleanup; and what a proposal was returned with. They cannot be empty.
   for (const [table, column] of [
     ['wiki_health_ok', 'reason'],
     ['wiki_debates', 'reason'],
@@ -428,6 +428,7 @@ export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promis
     ['wiki_cleanup', 'note'],
     ['sleeps', 'left_note'],
     ['cleanup_permits', 'words'],
+    ['proposals', 'comment'],
   ] as const) {
     const at = (
       await db.query<{ at: string; said: string }>(

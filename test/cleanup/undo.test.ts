@@ -344,6 +344,23 @@ describe('undoing a cleanup with permission', { skip: skipPg }, () => {
     assert.deepEqual(await marks(b), was)
   })
 
+  it('the comment that a proposal was returned with goes with the purge of an entry that it quotes', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const said = 'the gates of the harbour stay shut from nine in the evening'
+    const entry = await kit.entry(b, cole.key, 'Harbour', { content: `Know that ${said} until dawn.` })
+    const ids = [await waits(b, [edit('law', 1)]), await waits(b, [edit('law', 1)])] as const
+    const o = await clean(b)
+    ok(await decide(ids[0], 'return', o.sleep.session, { comment: `No: ${said}.` }))
+    ok(await decide(ids[1], 'return', o.sleep.session, { comment: 'It says nothing new.' }))
+    ok(await w.callWeb(boss, 'POST', `/v1/entries/${entry}/purge`, { reason: 'Private.' }))
+    assert.deepEqual(
+      [(await proposal(ids[0])).comment, (await proposal(ids[1])).comment],
+      ['[purged]', 'It says nothing new.'],
+    )
+  })
+
   it('the words of a mark that is kept to come back go with a purge that quotes them', async () => {
     const b = await brain()
     await byHand(b, create('x'))

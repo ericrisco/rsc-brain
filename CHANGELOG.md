@@ -25,6 +25,12 @@ The email that is yours:
 - In People, a curator who does not administer reads who can confirm their own email, and not “another administrator”. The box
   with a link for a new password says how to open it when rsc-brain has no address saved.
 
+Purges:
+
+- **Purging an entry also cleans the comment that a proposal was decided with**, when it quotes what is purged. Before, that
+  comment stayed. If you purged an entry before this version and somebody had quoted it in one of those comments, purge the
+  proposal too.
+
 ## v0.25.0
 
 You change your own email and name, and whoever administers changes the address of the installation, all from the web. An email
