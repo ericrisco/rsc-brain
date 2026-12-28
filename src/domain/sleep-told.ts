@@ -136,10 +136,10 @@ export async function tellSleeps(
   )
 }
 
-// The last one there was in a brain: not the one that somebody is doing now. One that nobody can go on with is.
+// The last Sleep there was in a brain, and no cleanup: not the one that somebody is doing now. One that nobody can go on with is.
 export async function lastSleep(ctx: Ctx, brain: Brain, role: Role): Promise<SleepTold | null> {
   const r = await ctx.db.one<{ id: string }>(
-    'SELECT id FROM sleeps WHERE brain_id = $1 AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1',
+    "SELECT id FROM sleeps WHERE brain_id = $1 AND kind = 'sleep' AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1",
     [brain.id, await runningIn(ctx, brain.id)],
   )
   return r ? ((await tellSleeps(ctx, brain, role, [r.id])).get(r.id) ?? null) : null

@@ -18,7 +18,7 @@ import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
 import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
-import { refuseInSleep, SLEEP_TITLE } from './sleep.ts'
+import { refuseInSleep, TITLES } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -367,7 +367,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   })
   // The title that the summary of every Sleep has is not of its words.
   const said = (r: { title: string; content: string }): Text => [
-    slept.length > 0 && r.title === SLEEP_TITLE ? '' : r.title,
+    slept.length > 0 && Object.values(TITLES).includes(r.title) ? '' : r.title,
     r.content,
   ]
   return [...(before ? [before] : []), ...revisions].map(said)

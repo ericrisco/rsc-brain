@@ -226,14 +226,14 @@ export type SleepStatus = {
   // Null too for who is not a curator, as what made it due may be what somebody marked, and that has no moment (sleep-pack.ts).
   since: string | null
   why: string[]
-  // Who is doing one, and until when nobody else can begin another.
-  running: { by: Sleep['by']; key: string; since: string; until: string } | null
+  // Who is doing one, or a cleanup with permission (`kind`), and until when nobody else can begin another.
+  running: { kind?: 'cleanup'; by: Sleep['by']; key: string; since: string; until: string } | null
   // For curators only: how much is new of each, no more entries than are enough (null until its hours are over); from when it
   // may be due; the last one that is over, closed or half done.
   counts?: Counts | null
   nextFrom?: string | null
   last?: SleepTold | null
-  // The one that somebody is doing now, with what it has changed so far.
+  // The one that somebody is doing now, with what it has changed so far; a cleanup too, for the curators to stop it.
   current?: SleepTold | null
   // Who is in charge of doing it: for the curators, and for whoever is.
   keeper?: Keeper | null
@@ -274,6 +274,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
     since: role === 'curator' ? (look.since?.toISOString() ?? null) : null,
     why: due ? reasonsOf(look.counts as Counts, s.enough) : [],
     running: running && {
+      ...(running.kind ? { kind: running.kind } : {}),
       by: running.by,
       key: running.key,
       since: running.openedAt,

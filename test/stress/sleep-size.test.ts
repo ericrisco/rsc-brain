@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Db, Params, Pool, Row } from '../../src/db/db.ts'
-import { SLEEP } from '../../src/domain/sleep.ts'
+import { CLEANUP, SLEEP } from '../../src/domain/sleep.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import { type B, type Json, type Sleep, sleepKit } from '../sleep/kit.ts'
@@ -179,4 +179,48 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
     // Thirteen for each time a page changed, two for each entry, and a few hundred for all.
     assert.ok(asked < 16 * SLEEP.changes * SLEEP.pages + 3 * SLEEP.joined, `${asked} queries`)
   })
+
+  // Spec rsc-brain-cleanup-with-permission: a cleanup changes 100 pages with 100 changes. What takes long is each page that
+  // was written, so those are what has a limit too: 100 changes of 50 pages, which would be let through without it, took
+  // three times as long as the most there may be, and others wait 15 seconds at most for the turn of the wiki.
+  for (const [what, each] of [
+    ['of a page each', 1],
+    ['with as many pages written as there may be', CLEANUP.writes / CLEANUP.changes],
+  ] as const)
+    it(`and so is the largest cleanup, in under 5 seconds on a quiet machine: ${what}`, async (t) => {
+      const { sleep } = (await kit.open(b, cole.key)) as { sleep: Sleep }
+      await w.db.query("UPDATE sleeps SET kind = 'cleanup' WHERE id = $1", [sleep.id])
+      const at = (i: number) => `l${50_040 + Math.floor(i / 25) * 40}/art-${(i % 25) + 8}`
+      const rows = await w.db.query<{ address: string; revision: number }>(
+        'SELECT address, revision FROM pages WHERE brain_id = $1 AND address = ANY($2)',
+        [b.id, Array.from({ length: CLEANUP.pages }, (_, i) => at(i))],
+      )
+      const revision = new Map(rows.map((r) => [r.address, Number(r.revision)]))
+      let next = 0
+      for (let n = 1; n <= CLEANUP.changes; n++)
+        ok(
+          await kit.propose(
+            b,
+            cole.key,
+            Array.from({ length: each }, () => {
+              const i = next++ % CLEANUP.pages
+              const was = revision.get(at(i)) as number
+              revision.set(at(i), was + 1)
+              return kit.edit(at(i), was, `Said ${n}, ${what}. See [[${at((i + 1) % CLEANUP.pages)}]].`)
+            }),
+          ),
+        )
+      await kit.done(sleep.id, cole.key)
+      asked = 0
+      const from = performance.now()
+      const out = ok(await kit.undoSleep(sleep.id)) as { undone: Json[]; notUndone: Json[] }
+      const ms = Math.round(performance.now() - from)
+      const writes = CLEANUP.changes * each
+      t.diagnostic(
+        `undoing ${CLEANUP.changes} changes of ${CLEANUP.pages} pages, ${writes} pages written: ${ms} ms, ${asked} queries`,
+      )
+      assert.deepEqual([out.undone.length, out.notUndone.length], [CLEANUP.pages, 0])
+      // Thirteen for each page written, thirty for each change, and a few for all.
+      assert.ok(asked < 16 * writes + 40 * CLEANUP.changes, `${asked} queries`)
+    })
 })
