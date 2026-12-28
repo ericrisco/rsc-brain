@@ -270,9 +270,13 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
     let titles = 0
     const waiting: string[] = []
     for (let n = 0; n < 60; n++) {
-      const ops = Array.from({ length: each }, (_, k) =>
-        kit.edit(at(40 + ((n * each + k) % 60)), 1, `Theirs ${n}.`),
-      )
+      const ops = Array.from({ length: each }, (_, k) => ({
+        op: 'link',
+        address: at(40 + ((n * each + k) % 60)),
+        kind: 'related',
+        to: at(40 + ((n * each + k + (n % 59) + 1) % 60)),
+        reason: 'So.',
+      }))
       waiting.push((await sent(cole.key, ops, 'pending')).id)
     }
     const path = `/v1/brains/${b.slug}/cleanup`
@@ -299,7 +303,6 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
           ? await w.call(cora.key, 'POST', `/v1/proposals/${id}/approve`, {
               fingerprint,
               session,
-              baseReviewed: Array.from({ length: each }, (_, k) => k),
             })
           : await w.call(cora.key, 'POST', `/v1/proposals/${id}/return`, {
               fingerprint,

@@ -59,7 +59,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'cleanup_permits',
     'id brain_id sleep_id account_id key_id list_id request at purges how scope words seen_in',
   ),
-  t('cleanup_permit_items', 'permit_id kind target_id version pages outcome', 'permit_id kind target_id'),
+  t(
+    'cleanup_permit_items',
+    'permit_id kind target_id version pages older outcome',
+    'permit_id kind target_id',
+  ),
   t(
     'sleep_state',
     `brain_id since last_closed_at last_sleep_id seen due_since due_why checked_at health_new health_at

@@ -104,8 +104,9 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
       ],
     )
     await db.query(
-      `INSERT INTO cleanup_permit_items (permit_id, kind, target_id, version, pages)
-       SELECT $1, x.kind, x.id, x.version, x.pages FROM jsonb_to_recordset($2::jsonb) x(kind text, id text, version text, pages jsonb)`,
+      `INSERT INTO cleanup_permit_items (permit_id, kind, target_id, version, pages, older)
+       SELECT $1, x.kind, x.id, x.version, x.pages, coalesce(x.older, '{}')
+         FROM jsonb_to_recordset($2::jsonb) x(kind text, id text, version text, pages jsonb, older integer[])`,
       [id, JSON.stringify(covered)],
     )
     const [proposals, pages] = [ofKind(covered, 'proposal'), ofKind(covered, 'page')]
@@ -270,7 +271,7 @@ export async function permitFor(
   )
   if (!sleep) return null
   const given = await db.query<Row>(
-    `SELECT i.permit_id, i.kind, i.target_id, i.version, i.pages, p.purges FROM cleanup_permits p
+    `SELECT i.permit_id, i.kind, i.target_id, i.version, i.pages, i.older, p.purges FROM cleanup_permits p
        JOIN cleanup_permit_items i ON i.permit_id = p.id WHERE p.sleep_id = $1 AND p.key_id = $2 ORDER BY p.at, p.id, i.kind, i.target_id`,
     [sleep.id, sleeperOf(who.credential)],
   )
@@ -286,7 +287,13 @@ export async function permitFor(
     else
       out.proposals.set(id, {
         permit,
-        thing: { kind: 'proposal', id, version: r.version == null ? null : String(r.version), pages },
+        thing: {
+          kind: 'proposal',
+          id,
+          version: r.version == null ? null : String(r.version),
+          pages,
+          older: r.older as number[],
+        },
       })
   }
   // Not those they were shown again since.

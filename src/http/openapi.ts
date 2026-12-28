@@ -2676,10 +2676,14 @@ const HAND: Record<string, Op> = {
                     }),
                     'Each page that is blocked, also those that a merge takes in or links again.',
                   ),
+                  older: obj({
+                    base: n('The revision it was written on.'),
+                    current: n('The revision of the page now.'),
+                  }),
                 },
-                ['from', 'to', 'kind', 'status'],
+                ['from', 'to', 'kind', 'status', 'older'],
               ),
-              'Its parts that wait.',
+              'Its parts that wait. One with older was written before the page changed: approving it replaces the newer text.',
             ),
           }),
           'The proposals that wait, the oldest first. Each is approved whole or returned whole.',
@@ -3620,7 +3624,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/proposals/{id}/approve': {
     summary:
-      'Approve a proposal in the web (curators), or with a key a curator gave the permission to write to the wiki (403 web_only otherwise; the log names the key and its owner), or, naming its "session", in a cleanup whose permission covers it (403 not_covered, 409 changed_since_shown): all of it, or the operations in "approve" with a "comment" for the rest. "corrections" replaces an operation first; "baseReviewed" accepts an old base. In a cleanup, a key without the standing permission approves it whole and as it was sent (400 whole_only). A retry with the same requestKey returns the same decision.',
+      'Approve a proposal in the web (curators), or with a key a curator gave the permission to write to the wiki (403 web_only otherwise; the log names the key and its owner), or, naming its "session", in a cleanup whose permission covers it (403 not_covered, 409 changed_since_shown): all of it, or the operations in "approve" with a "comment" for the rest. "corrections" replaces an operation first; "baseReviewed" accepts an old base. In a cleanup, a key without the standing permission approves it whole and as it was sent (400 whole_only), and "baseReviewed" only takes the parts that the list showed as "older" (409 older_not_shown). A retry with the same requestKey returns the same decision.',
     body: obj(
       {
         fingerprint: s('The fingerprint of the review you saw.'),

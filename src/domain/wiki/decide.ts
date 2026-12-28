@@ -49,6 +49,12 @@ const changedSinceShown = () =>
     'This proposal, or a page it would change, changed since the person was shown it. Nothing was decided.',
     'List what is blocked again, show it to the person and ask.',
   )
+const olderNotShown = (parts: number[]) =>
+  conflict(
+    'older_not_shown',
+    `The person was not shown that ${parts.map((i) => `operation ${i}`).join(', ')} would replace a newer text. Nothing was decided.`,
+    'Leave out of "baseReviewed" what the list did not show as "older". Or list what is blocked again, tell them that approving it replaces the newer text, and ask; or return it.',
+  )
 const DECIDABLE = new Set<unknown>(['pending', 'partially_applied'])
 
 // `decide`: about to decide; otherwise only reading the review. In the web, a person decides as a curator of an
@@ -396,6 +402,10 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         'In a cleanup, a proposal is approved whole and as it was sent, or returned whole. Nothing was decided.',
         'Leave out "approve" and "corrections"; or return it, saying why.',
       )
+    // And over a text newer than the one it was written on, only when they were shown that it is newer.
+    const shownOlder = new Set(allowed?.permit.proposals.get(String(row.id))?.thing.older ?? [])
+    const unseen = only ? (input.baseReviewed ?? []).filter((i) => !shownOlder.has(i)) : []
+    if (unseen.length > 0) throw olderNotShown(unseen)
     // A curator's correction replaces the operation, checked like any operation.
     const corrected = new Set<number>()
     const problems: Problem[] = []
@@ -472,7 +482,11 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         const err = conflict(
           'stale_base',
           `Operation ${i}: "${o.address}" changed since revision ${o.baseRevision} (it is at ${p.revision}).`,
-          'Correct the operation, mark it "base reviewed" if the change does not matter, or return it.',
+          !only
+            ? 'Correct the operation, mark it "base reviewed" if the change does not matter, or return it.'
+            : shownOlder.has(i)
+              ? 'Approving it replaces the newer text. If the person knew and allowed it, send its number in "baseReviewed"; or return it.'
+              : 'Approving it would replace the newer text, and the person was not shown that: list what is blocked again, tell them and ask; or return it.',
         )
         err.problems = [{ op: i, base: o.baseRevision, current: Number(p.revision) }]
         throw err

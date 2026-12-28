@@ -19,6 +19,7 @@ export type Listed = {
       from?: string
       to?: string
       why: string[]
+      older?: { base: number; current: number }
       blocked: { address: string; why: string[] }[]
     }[]
   }[]

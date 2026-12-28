@@ -14,7 +14,7 @@ CREATE TABLE cleanup_lists (
   made_at     timestamptz NOT NULL,
   -- How many purges the brain had, of its wiki and its journal: any since, and all of it is shown again.
   purges      integer NOT NULL,
-  -- [{kind, id, version, pages}], as in cleanup_permit_items.
+  -- [{kind, id, version, pages, older}], as in cleanup_permit_items.
   items       jsonb NOT NULL,
   -- The question that the program of the agent shows the person, if it can: its answer comes back with a secret, used once.
   state_hash  text,
@@ -64,6 +64,9 @@ CREATE TABLE cleanup_permit_items (
   -- How each page that it may write was, by its id: its revision, and digests of what blocks it (wiki/blocked.ts). As the
   -- cleanup itself writes one, how it leaves it.
   pages     jsonb NOT NULL,
+  -- Of a proposal, its parts that were shown as written on an older revision of their page: approving one of those replaces a
+  -- newer text, and the person knew.
+  older     integer[] NOT NULL DEFAULT '{}',
   -- waits: it was returned, and waits again because a person undid the cleanup.
   outcome   text CHECK (outcome IN ('approved', 'returned', 'changed', 'waits')),
   PRIMARY KEY (permit_id, kind, target_id),

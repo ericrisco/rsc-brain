@@ -66,6 +66,7 @@ const NONE: Record<string, string> = {
   ...of('cleanup_permits', 'request', 'a digest of ids'),
   ...of('cleanup_permit_items', 'target_id', ID),
   ...of('cleanup_permit_items', 'version', 'a digest'),
+  ...of('cleanup_permit_items', 'older', 'numbers of parts'),
   ...of('cleanup_permit_items', 'pages', 'pages by their ids, with the revision of each, and digests'),
   ...of('credentials', 'name', KEY),
   ...of('credentials', 'secret_hash last4', SECRET),

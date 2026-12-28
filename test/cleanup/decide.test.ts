@@ -130,7 +130,7 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
       assert.deepEqual([(await statusOf(id)).status, await revision(b, 'law')], ['pending', now], what)
       w.advance(1000)
       await clean(b)
-      ok(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }))
+      ok(await decide(id, 'approve', o.sleep.session, now > 1 ? { baseReviewed: [0] } : {}))
     }
     // Its page was edited, and then shown and allowed alone: that the agent goes on with it says nothing of the proposal.
     {
@@ -181,7 +181,13 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
     const [one, two, three] = ids as [string, string, string]
     ok(await decide(one, 'approve', o.sleep.session))
     assert.equal((await outcomes(b)).law, null, 'what a proposal did is said of the proposal')
-    refused(await decide(two, 'approve', o.sleep.session), 409, 'stale_base')
+    // But it was not shown that the second is written on an older text than the page has by now: it is shown again.
+    const e = refused(await decide(two, 'approve', o.sleep.session), 409, 'stale_base')
+    assert.match(e.howToProceed, /list what is blocked again/i)
+    refused(await decide(two, 'approve', o.sleep.session, { baseReviewed: [0] }), 409, 'older_not_shown')
+    assert.equal(await revision(b, 'law'), 2)
+    const again = await list(b, ['law'])
+    ok(await kit.tryClean(b, { list: again.list.id, items: 'all' }))
     ok(await decide(two, 'approve', o.sleep.session, { baseReviewed: [0] }))
     assert.equal(ok(await inIt(b, o.sleep.session, [edit('law', 3, 'Four.')])).status, 'applied')
     ok(await decide(three, 'return', o.sleep.session))
@@ -191,6 +197,38 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
       [three]: 'returned',
       law: 'changed',
     })
+  })
+
+  it('what is written on an older revision is shown so, and approved over the newer text only then', async () => {
+    const b = await law()
+    await protect(b, 'free')
+    const id = await waits(b, [edit('law', 1), create('new'), edit('free', 1)])
+    await byHand(b, edit('law', 1, 'By hand.'))
+    await byHand(b, edit('law', 2, 'Again.'))
+    const { proposals, guide } = await list(b)
+    assert.deepEqual(
+      proposals[0]?.parts.map((p) => p.older),
+      [{ base: 1, current: 3 }, undefined],
+    )
+    assert.match(guide, /"older".*replaces the newer text/)
+    const o = await clean(b)
+    const last = proposals[0]?.parts.at(-1)?.index as number
+    // Not of a part that was not shown so, though it changes nothing.
+    refused(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0, last] }), 409, 'older_not_shown')
+    const e = refused(await decide(id, 'approve', o.sleep.session), 409, 'stale_base')
+    assert.match(e.howToProceed, /baseReviewed/)
+    assert.deepEqual([(await statusOf(id)).status, await revision(b, 'law')], ['partially_applied', 3])
+    ok(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }))
+    assert.equal(await revision(b, 'law'), 4)
+  })
+
+  it('the standing permission says what it reviewed as before', async () => {
+    const b = await law()
+    const id = await waits(b, [edit('law', 1)])
+    const o = await clean(b)
+    ok(await inIt(b, o.sleep.session, [create('new')]))
+    await kit.letWrite(b, cora.key)
+    ok(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }))
   })
 
   it('a retry gets the same decision; another decision is told that there is one', async () => {

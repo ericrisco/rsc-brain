@@ -28,6 +28,8 @@ export type Thing = {
   version: string | null
   // By the id of the page; an address by `atAddress`.
   pages: Record<string, State>
+  // Of a proposal, its parts that wait and were written on an older revision than their page has.
+  older?: number[]
 }
 export const atAddress = (address: string) => `@${digest(address)}`
 
@@ -140,6 +142,8 @@ export type ProposalNow = {
   blocked: Map<number, Blocked[]>
   // Those that would take the correction of a person out of the sources of a page.
   drops: Set<number>
+  // Those written on an older revision of their page: on which one, and which it has now.
+  older: Map<number, { base: number; current: number }>
 }
 
 // These proposals that wait, as they are now, by their id; one that waits no more is not here.
@@ -213,8 +217,17 @@ export async function proposalsNow(
       const pages: Record<string, State> = {}
       const blocked = new Map<number, Blocked[]>()
       const drops = new Set<number>()
+      const older = new Map<number, { base: number; current: number }>()
       for (const { index, op } of waits(id)) {
         if (dropsOne(op)) drops.add(index)
+        const current = op.op === 'edit' ? known.get(op.address)?.revision : undefined
+        if (
+          op.op === 'edit' &&
+          op.baseRevision !== undefined &&
+          current !== undefined &&
+          current !== op.baseRevision
+        )
+          older.set(index, { base: op.baseRevision, current })
         const why = new Map<string, Set<Why>>()
         for (const t of touches(op))
           for (const p of t.pages) {
@@ -237,9 +250,16 @@ export async function proposalsNow(
         {
           row,
           ops: its,
-          thing: { kind: 'proposal', id, version: fingerprint(row, its, purges), pages },
+          thing: {
+            kind: 'proposal',
+            id,
+            version: fingerprint(row, its, purges),
+            pages,
+            older: [...older.keys()],
+          },
           blocked,
           drops,
+          older,
         },
       ]
     }),
