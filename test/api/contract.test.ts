@@ -346,6 +346,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     'proposals[]': ['id', 'title', 'reason', 'by', 'agent', 'createdAt', 'parts'],
     'pages[]': ['id', 'address', 'title', 'revision', 'why', 'corrections', 'problems', 'moreProblems'],
   },
+  'POST /v1/brains/{slug}/cleanup': {
+    '': ['sleep', 'resumed', 'permit', 'again', 'guide'],
+    sleep: ['id', 'session', 'state', 'until', 'pages'],
+    permit: ['id', 'how', 'until', 'proposals', 'pages'],
+    'permit.pages[]': ['id', 'address'],
+  },
   'GET /v1/brains/{slug}/wiki/health': {
     '': [
       'orphans',
@@ -940,7 +946,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
     const ops = [{ op: 'edit', address: 'law', baseRevision: 1, body: 'No.', reason: 'So.' }]
     await w.call(eric.key, 'POST', `${at}/proposals`, { title: 'Law', ops })
     const listed = (await w.call(eric.key, 'GET', `${at}/cleanup`)).body
-    return { 'GET /v1/brains/{slug}/cleanup': listed }
+    const body = { list: (listed.list as Json).id, items: 'all', words: 'clean it all' }
+    const opened = (await w.call(eric.key, 'POST', `${at}/cleanup`, body)).body
+    return { 'GET /v1/brains/{slug}/cleanup': listed, 'POST /v1/brains/{slug}/cleanup': opened }
   }
 
   it('CA18: the main answers keep their fields, and the description documents them', async () => {

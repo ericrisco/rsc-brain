@@ -357,60 +357,73 @@ export async function openSleep(
         )
       return at
     })
-    const now = ctx.clock()
-    const keyId = sleeperOf(ctx.who.credential)
-    const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
-    if (there && (await stillHeld(db, there, now))) {
-      const sleep = await sleepView(db, String(there.id))
-      if (there.key_id !== keyId) throw taken(sleep, brain.slug)
-      if (there.kind === 'cleanup')
-        throw conflict(
-          'cleanup_open',
-          `Your key is doing a cleanup in "${brain.slug}", with the permission of a person, and a Sleep is apart from it.`,
-          'Close the cleanup first (brain_sleep_done, with its session), then ask for the Sleep again.',
-        )
-      return { sleep, resumed: true }
-    }
-    const mine = await db.one(
-      `SELECT p.kind, p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
-        WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
-      [brain.id, keyId],
-    )
-    if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)
-      throw conflict(
-        'sleep_stopped',
-        stoppedBy(mine.kind, String(mine.name), mine.undone_at != null),
-        TELL_THEM,
-      )
-    if (there) await takeAway(c, there)
-    // Of a step of a run, it is of that run, as any session of its key.
-    const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
-      ctx.who.credential.id,
-    ])
-    const session = await newSession(c, brain.id, {
-      purpose: 'Sleep',
-      work: 'sleep',
-      ref: ctx.who.credential.ref,
-      runRef: key?.run_ref ?? null,
-    })
-    const id = newId('slp')
-    await db.query(
-      `INSERT INTO sleeps (id, brain_id, session_id, account_id, credential_id, key_id, key_name, opened_at, ends_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        id,
-        brain.id,
-        session.id,
-        ctx.who.accountId,
-        ctx.who.credential.id,
-        keyId,
-        (await keyName(db, ctx)).slice(0, 200),
-        now,
-        new Date(now.getTime() + SLEEP.ms),
-      ],
-    )
-    return { sleep: await sleepView(db, id), resumed: false }
+    return groupFor(c, brain, 'sleep', again)
   })
+}
+
+// The one this key is doing in a brain, or a new one, in the turn. A permission joins whichever its key is doing (wiki/permit.ts);
+// a Sleep does not join a cleanup, which has nothing to go through nor counts as one.
+export async function groupFor(
+  c: Ctx,
+  brain: { id: string; slug: string },
+  kind: Kind,
+  again: boolean,
+): Promise<{ sleep: Sleep; resumed: boolean }> {
+  const { db } = c
+  const now = c.clock()
+  const keyId = sleeperOf(c.who.credential)
+  const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
+  if (there && (await stillHeld(db, there, now))) {
+    const sleep = await sleepView(db, String(there.id))
+    if (there.key_id !== keyId) throw taken(sleep, brain.slug)
+    if (kind === 'sleep' && there.kind === 'cleanup')
+      throw conflict(
+        'cleanup_open',
+        `Your key is doing a cleanup in "${brain.slug}", with the permission of a person, and a Sleep is apart from it.`,
+        'Close the cleanup first (brain_sleep_done, with its session), then ask for the Sleep again.',
+      )
+    return { sleep, resumed: true }
+  }
+  const mine = await db.one(
+    `SELECT p.kind, p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
+      WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
+    [brain.id, keyId],
+  )
+  if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)
+    throw conflict(
+      'sleep_stopped',
+      stoppedBy(mine.kind, String(mine.name), mine.undone_at != null),
+      TELL_THEM,
+    )
+  if (there) await takeAway(c, there)
+  // Of a step of a run, it is of that run, as any session of its key.
+  const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
+    c.who.credential.id,
+  ])
+  const session = await newSession(c, brain.id, {
+    purpose: TITLES[kind],
+    work: 'sleep',
+    ref: c.who.credential.ref,
+    runRef: key?.run_ref ?? null,
+  })
+  const id = newId('slp')
+  await db.query(
+    `INSERT INTO sleeps (id, brain_id, session_id, account_id, credential_id, key_id, key_name, opened_at, ends_at, kind)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      id,
+      brain.id,
+      session.id,
+      c.who.accountId,
+      c.who.credential.id,
+      keyId,
+      (await keyName(db, c)).slice(0, 200),
+      now,
+      new Date(now.getTime() + SLEEP.ms),
+      kind,
+    ],
+  )
+  return { sleep: await sleepView(db, id), resumed: false }
 }
 
 // Closes one with its summary and what it leaves for a person. `id`: its own, or that of its session.
