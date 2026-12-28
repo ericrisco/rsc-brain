@@ -997,13 +997,14 @@ section + section:has(> .section-title) {
   overflow-wrap: anywhere;
 }
 
-/* Its button is long: at 390 px it takes two lines, and does not push the card out. */
+/* A long button takes two lines at 390 px, and does not push the card out. */
 .log-cleanup > div {
   min-width: 0;
 }
 
 .log-cleanup .actions .button {
   max-width: 100%;
+  line-height: var(--lh-body);
   white-space: normal;
 }
 

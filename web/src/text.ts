@@ -3950,7 +3950,7 @@ const english = {
     undoTitle: 'Undo this cleanup',
     undoLead:
       'Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.',
-    stop: 'Stop this cleanup and undo it…',
+    stop: 'Stop and undo this cleanup…',
     stopTitle: 'Stop this cleanup and undo it',
     stopLead:
       'The agent is still doing it. The cleanup and its permission end here, and it is told that you stopped it. Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.',

@@ -207,7 +207,7 @@ test('under way: Memory use says that it is a cleanup, until when, and stops it'
   await expect(p.getByText('Cleanup under way')).toBeVisible()
   await expect(p.getByText(/^Cole is doing a cleanup with permission.*No Sleep can start/)).toBeVisible()
   await expect(p.getByText('2 things still to do')).toBeVisible()
-  await p.getByRole('button', { name: 'Stop this cleanup and undo it…' }).click()
+  await p.getByRole('button', { name: 'Stop and undo this cleanup…' }).click()
   await dialog(page).getByRole('button', { name: 'Stop the cleanup and undo all of it' }).click()
   await expect(p.getByRole('status').first()).toContainText('Undone: 3 pages')
   await page.goto(LOG)
