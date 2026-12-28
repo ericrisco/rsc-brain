@@ -89,7 +89,6 @@ export function write(c: Choice, store: Store | null = browserStore()): void {
 export const choice = signal<Choice>({ ground: 'system', contrast: null })
 export const mode = signal<Mode>('light')
 
-export const extraContrast = signal(false)
 function show(c: Choice): void {
   choice.value = c
   mode.value = modeOf(c)
@@ -106,13 +105,7 @@ function follow(): void {
 
 // At start: the stored choice (boot/mode.js already painted it).
 export function startMode(): void {
-  const stored = readChoice()
-  try {
-    extraContrast.value = stored === 'contrast' || browserStore()?.getItem('rscb.contrast') === 'more'
-  } catch {
-    extraContrast.value = stored === 'contrast'
-  }
-  show(stored === 'contrast' ? 'light' : stored)
+  show(readChoice())
   follow()
 }
 

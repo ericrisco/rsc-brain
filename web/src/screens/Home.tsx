@@ -11,6 +11,8 @@ import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
+import { ago } from '../lib/brains.ts'
+import { matches, waiting } from '../lib/directory.ts'
 import { browserStore, type HomeData, type Kept, keep, readKept } from '../lib/home.ts'
 import { firstPersonAlone } from '../lib/people.ts'
 import {
@@ -28,6 +30,7 @@ import { useSignOut } from '../shell/signOut.ts'
 import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
+import { Icon } from '../ui/icons.tsx'
 import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { Newborn } from '../ui/Portrait.tsx'
 import { viewState, writeBlocked } from '../ui/state.ts'
@@ -42,6 +45,7 @@ export type Stats = {
   uncompiled: number
   conflicts: number
   pendingProposals: number
+  pendingReview: number
   lastActivityAt: string | null
 }
 export type BrainRow = {
@@ -268,7 +272,15 @@ function InvitePanel({ onClose }: { onClose: () => void }) {
   )
 }
 
-function Directory({ brains }: { brains: BrainRow[] }) {
+function Directory({
+  brains,
+  pinned,
+  onPin,
+}: {
+  brains: BrainRow[]
+  pinned: string[]
+  onPin: (slug: string) => void
+}) {
   const w = T.desk
   const [term, search] = useState(''),
     [role, choose] = useState(''),
@@ -279,12 +291,12 @@ function Directory({ brains }: { brains: BrainRow[] }) {
   )
   const groups = {
     all: list,
-    pending: list.filter(countPending),
-    stars: list.filter((b) => pins.value.stars.includes(b.slug)),
+    pending: list.filter((b) => waiting(b) > 0),
+    stars: list.filter((b) => pinned.includes(b.slug)),
     archived: list.filter((b) => b.status === 'archived'),
   }
-  const rows = groups[tab as keyof typeof groups]
-  if (sort === 'pending') rows.sort((a, b) => countPending(b) - countPending(a))
+  const rows = [...groups[tab as keyof typeof groups]]
+  if (sort === 'pending') rows.sort((a, b) => waiting(b) - waiting(a))
   if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name))
   if (sort === 'activity')
     rows.sort((a, b) => (b.stats.lastActivityAt ?? '').localeCompare(a.stats.lastActivityAt ?? ''))
@@ -332,15 +344,54 @@ function Directory({ brains }: { brains: BrainRow[] }) {
           <div class="directory-columns" aria-hidden="true">
             <span>{w.name}</span>
             <span>{T.home.role}</span>
-            <span>{T.home.totalPages}</span>
+            <span>{T.overview.pagesCol}</span>
             <span>{w.pending}</span>
             <span>{w.activity}</span>
             <span />
           </div>
           <ul class="cards">
-            {rows.map((b) => (
-              <Card key={b.slug} b={b} />
-            ))}
+            {rows.map((b) => {
+              const count = waiting(b)
+              const when = ago(b.stats.lastActivityAt)
+              return (
+                <li key={b.slug}>
+                  <div class="card-head">
+                    <span class="brain-mark" aria-hidden="true">
+                      {b.name.slice(0, 2).toUpperCase()}
+                    </span>
+                    <div class="brain-identity">
+                      <a class="name" href={`/b/${encodeURIComponent(b.slug)}`}>
+                        {b.name}
+                      </a>
+                      <p class="purpose">{b.purpose}</p>
+                    </div>
+                  </div>
+                  <p class="directory-role">{T.invite.role[b.role] ?? b.role}</p>
+                  <p>
+                    {b.stats.pages} {T.home.pages(b.stats.pages)}
+                  </p>
+                  <p class="review">
+                    {count ? (
+                      <a class="review-link" href={`/b/${encodeURIComponent(b.slug)}/proposals`}>
+                        {T.home.toReview(count)}
+                      </a>
+                    ) : (
+                      T.home.nothingToReview
+                    )}
+                  </p>
+                  <p class="last-active">{when ? T.home.lastActivity(when) : T.home.noActivity}</p>
+                  <button
+                    class="star-brain"
+                    type="button"
+                    aria-label={`${T.desk.star}: ${b.name}`}
+                    aria-pressed={pinned.includes(b.slug) ? 'true' : 'false'}
+                    onClick={() => onPin(b.slug)}
+                  >
+                    <Icon name="pin" size={18} />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </>
       ) : (
@@ -486,6 +537,7 @@ export function Home() {
             pins={kept.pins}
             onPin={pin}
           />
+          <Directory brains={data.brains} pinned={kept.pins} onPin={pin} />
           {who?.account.isAdmin && !kept.inviteClosed ? (
             <InvitePanel
               onClose={() => {

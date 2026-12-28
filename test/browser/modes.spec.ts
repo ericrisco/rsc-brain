@@ -79,12 +79,12 @@ test('CA10: the picker changes the mode without a reload; it stays; System follo
   await expect(READY(page)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   await pick(page, 'System')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'contrast')
-  await expect(page.locator('html')).not.toHaveAttribute('data-dark-contrast', '')
-  await pick(page, 'High contrast')
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await openMenu(page)
+  await more(page).click()
+  expect(await themeOf(page)).toBe('contrast')
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  await expect.poll(() => themeOf(page)).toBe('contrast-dark')
 })
 
 test('C7: more contrast is a switch apart: it stays on light and on dark, with the keyboard, and after a reload', async ({
@@ -308,7 +308,7 @@ for (const mode of HIGH)
     ['/admin/limits', 'main input'],
     ['/', '.brain-card, main article, main .portrait'],
     ['/b/growth', '.tile-map a'],
-    ['/review', '#queue-brain'],
+    ['/review', '.queue-rows'],
     ['/b/growth/proposals/prp_growth3?queue=1', '#proposal-comment'],
     ['/b/growth/health', 'main h2'],
   ] as const)

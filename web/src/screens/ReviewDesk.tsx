@@ -7,9 +7,8 @@ import { T } from '../text.ts'
 import { Icon } from '../ui/icons.tsx'
 import { type BrainRow, brainsResource } from './Home.tsx'
 import { type InboxPage, inboxHref, PAGE_SIZE, proposalHref } from './proposals/data.ts'
-import { type ChangePage, changeHref, reviewHref } from './review/data.ts'
 
-type Job = { slug: string; status: 'pending' | 'partially_applied' | 'pending_review'; cursor?: string }
+type Job = { slug: string; status: 'pending' | 'partially_applied'; cursor?: string }
 type Row = {
   slug: string
   title: string
@@ -17,7 +16,7 @@ type Row = {
   count: number
   at: string
   href: string
-  kind: 'proposals' | 'applied'
+  kind: 'proposals'
 }
 function jobs(brains: BrainRow[]) {
   const tasks: Job[] = []
@@ -25,30 +24,12 @@ function jobs(brains: BrainRow[]) {
     if (!waiting(b)) continue
     const { slug, stats } = b
     if (stats.pendingProposals) tasks.push({ slug, status: 'pending' }, { slug, status: 'partially_applied' })
-    if (stats.pendingReview) tasks.push({ slug, status: 'pending_review' })
   }
   return tasks
 }
 async function read({ slug, status, cursor }: Job) {
   const path = { slug },
     query = { limit: PAGE_SIZE, cursor }
-  if (status === 'pending_review') {
-    const d = await api.call<ChangePage>('changes', { path, query: { ...query, state: status } })
-    return {
-      next: d.next,
-      rows: d.items.map(
-        (x): Row => ({
-          slug,
-          title: x.title,
-          author: x.actor.name,
-          count: x.parts,
-          at: x.at,
-          href: changeHref(slug, x.id),
-          kind: 'applied',
-        }),
-      ),
-    }
-  }
   const d = await api.call<InboxPage>('proposals', { path, query: { ...query, status, order: 'oldest' } })
   return {
     next: d.next,
@@ -90,10 +71,7 @@ export function ReviewDesk() {
   // membership, counts or activity change; otherwise keep the loaded pages and scroll.
   const [refresh, forceRefresh] = useState(0)
   const source = data
-    ? JSON.stringify([
-        refresh,
-        brains.map((b) => [b.slug, b.stats.pendingProposals, b.stats.pendingReview, b.stats.lastActivityAt]),
-      ])
+    ? JSON.stringify([refresh, brains.map((b) => [b.slug, b.stats.pendingProposals, b.stats.lastActivityAt])])
     : ''
   const [batchSource, setSource] = useState('')
   useEffect(() => {
@@ -209,7 +187,7 @@ export function ReviewDesk() {
             />
           ) : null}
           <div class="desk-tabs">
-            {(['all', 'proposals', 'applied'] as const).map((k) => (
+            {(['all', 'proposals'] as const).map((k) => (
               <button type="button" key={k} aria-pressed={kind === k} onClick={() => select(k)}>
                 {w[k]} {available.filter((x) => k === 'all' || x.kind === k).length}
               </button>
@@ -224,9 +202,8 @@ export function ReviewDesk() {
             {w.error}
             {failed.map((j) => (
               <p key={j.slug + j.status}>
-                <a href={j.status === 'pending_review' ? reviewHref(j.slug) : inboxHref(j.slug, j.status)}>
-                  {names.get(j.slug)} ·{' '}
-                  {j.status === 'pending_review' ? w.applied : T.proposals.statusWord[j.status]}
+                <a href={inboxHref(j.slug, j.status)}>
+                  {names.get(j.slug)} · {T.proposals.statusWord[j.status]}
                 </a>
               </p>
             ))}
