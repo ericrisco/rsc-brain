@@ -2,10 +2,17 @@
 import { useEffect } from 'preact/hooks'
 import { api } from '../../api/index.ts'
 import { invalidate, resource } from '../../api/resource.ts'
+import type { SettingsRead } from '../../lib/settings.ts'
 import type { SleepStatus } from '../../lib/sleep.ts'
 
 export const sleepResource = (slug: string) =>
   resource<SleepStatus>(`brain:${slug}:sleep`, () => api.call<SleepStatus>('sleep', { path: { slug } }))
+
+// The settings of a brain, which its curators read.
+export const settingsResource = (slug: string) =>
+  resource<SettingsRead>(`brain:${slug}:settings`, () =>
+    api.call<SettingsRead>('wikiSettings', { path: { slug } }),
+  )
 
 export const sleepSettingsHref = (slug: string) =>
   `/b/${encodeURIComponent(slug)}/settings/health#sleep-title`

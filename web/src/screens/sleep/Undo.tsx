@@ -5,12 +5,15 @@ import { useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import {
+  gaveBack,
   inTheWay,
   type NotUndone,
   type SleepStatus,
   type SleepStopped,
   type SleepTold,
   type SleepUndone,
+  textOf,
+  whatWent,
 } from '../../lib/sleep.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -20,34 +23,23 @@ import { blockedNow } from '../wiki/common.tsx'
 import { sleepUndone } from './data.ts'
 
 const w = T.review
-const z = T.sleep
 
 // `undoable`: whether something of one that was stopped can be undone now. `left`: the person chose to leave it as it is.
 // `undone`: somebody undid it since this opened.
 type Ended = SleepStopped & { undoable: boolean; left?: boolean; undone: boolean }
-const said = (a: SleepUndone | Ended): string =>
-  'sleep' in a && typeof a.sleep === 'object'
-    ? a.undone
-      ? z.undoneMeanwhile
-      : a.sleep.state === 'closed'
-        ? z.wasOver
-        : a.left
-          ? z.stoppedLeft
-          : a.sleep.pages.changed && a.undoable
-            ? z.stoppedChanged(a.sleep.pages.changed)
-            : z.stopped
-    : whatWent(a as SleepUndone)
-
-const whatWent = (a: SleepUndone): string =>
-  'alreadyUndone' in a
-    ? w.alreadyUndone
-    : [
-        z.done(a.undone.length),
-        a.separated.length ? z.doneApart(a.separated.length) : null,
-        a.notUndone.length ? z.doneStays(a.notUndone.length) : null,
-      ]
-        .filter(Boolean)
-        .join(' ')
+const said = (a: SleepUndone | Ended, of: SleepTold): string => {
+  if (!('sleep' in a && typeof a.sleep === 'object')) return whatWent(a as SleepUndone, of)
+  const z = textOf(of)
+  return a.undone
+    ? z.undoneMeanwhile
+    : a.sleep.state === 'closed'
+      ? z.wasOver
+      : a.left
+        ? z.stoppedLeft
+        : a.sleep.pages.changed && a.undoable
+          ? z.stoppedChanged(a.sleep.pages.changed)
+          : z.stopped
+}
 
 function Dialogue({
   slug,
@@ -62,6 +54,7 @@ function Dialogue({
   onClose: () => void
   onPending: (on: boolean) => void
 }) {
+  const z = textOf(sleep)
   const [comment, setComment] = useState('')
   const [stays, setStays] = useState<NotUndone[]>([])
   const [over, setOver] = useState<string[]>([])
@@ -77,8 +70,9 @@ function Dialogue({
     over.includes(x.address) || (x.why === 'linked' && over.includes(x.other ?? ''))
   const left = stays.filter((x) => !going(x)).length
   const others = sleep.changedPages.filter((p) => !p.undone).length - stays.length
-  // Whether anything goes besides the pages ticked: other pages, or entries that it joined.
-  const more = others > 0 || sleep.joined > sleep.separated
+  // Whether anything goes besides the pages ticked: other pages, entries that it joined, or proposals that it returned.
+  const apart = sleep.joined > sleep.separated
+  const more = others > 0 || apart || gaveBack(sleep) > 0
   const nothing = conflict && !more && over.length === 0
   // Leaving it as it is keeps no comment: it is a correction of what is undone, and nothing is.
   const loses = conflict && running && comment.trim() !== ''
@@ -88,8 +82,18 @@ function Dialogue({
     const a = await api.call<SleepStopped>('endSleep', { path: { id: sleep.id }, body: {} })
     const undone = Boolean(a.sleep.undoneAt) && a.sleep.undoneAt !== sleep.undoneAt
     if (left || undone || !a.sleep.pages.changed) return { ...a, undoable: false, left, undone }
-    const now = await api.call<SleepStatus>('sleep', { path: { slug } }).catch(() => null)
-    return { ...a, undone, undoable: now?.last?.id === sleep.id && now.last.undoable }
+    // How Sleep is tells of the last Sleep, and of no cleanup that is over: that one is in the log.
+    const now =
+      sleep.kind === 'cleanup'
+        ? await api
+            .call<{ sleeps?: Record<string, SleepTold> }>('wikiLog', { path: { slug }, query: { limit: 50 } })
+            .then((x) => x.sleeps?.[sleep.id])
+            .catch(() => undefined)
+        : await api
+            .call<SleepStatus>('sleep', { path: { slug } })
+            .then((x) => (x.last?.id === sleep.id ? x.last : undefined))
+            .catch(() => undefined)
+    return { ...a, undone, undoable: now?.undoable ?? false }
   }
   const send = async (what: 'send' | 'leave' = 'send') => {
     if (pending || (what === 'send' && nothing)) return
@@ -203,7 +207,10 @@ function Dialogue({
           {running ? <p>{z.conflictRunning}</p> : null}
         </div>
       ) : (
-        <p>{onlyStop ? z.stopOnlyLead : running ? z.stopLead : z.undoLead}</p>
+        <p>
+          {onlyStop ? z.stopOnlyLead : running ? z.stopLead : z.undoLead}
+          {sleep.kind !== 'cleanup' && !onlyStop && gaveBack(sleep) ? ` ${T.cleanup.returnsWait}` : null}
+        </p>
       )}
       <FormAlert error={error} />
       {onlyStop ? null : (
@@ -256,7 +263,7 @@ function Dialogue({
                   : others > 0
                     ? z.undoOthers
                     : more
-                      ? z.undoApart
+                      ? (apart ? T.sleep : T.cleanup).undoApart
                       : z.undoTicked}
           </Button>
         )}
@@ -279,6 +286,7 @@ export function UndoSleep({
   sleep: SleepTold
   onSaid: (text: string) => void
 }) {
+  const z = textOf(sleep)
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   // Undoing one that an agent is doing ends it: the person is told so, and it is how they stop one that goes wrong.
@@ -303,7 +311,7 @@ export function UndoSleep({
           onDone={(a) => {
             setOpen(false)
             sleepUndone(slug)
-            onSaid(said(a))
+            onSaid(said(a, sleep))
           }}
         />
       </Dialog>

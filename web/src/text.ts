@@ -661,7 +661,7 @@ const english = {
     // Spec v0.6: writing to a wiki directly, without a proposal.
     wikiWrite: 'Writes to the wiki directly',
     wikiWriteHint:
-      'Without this, what its agent sends for a protected page waits for a curator. With it, that applies at once too. It also decides what waits in Proposals, and undoes changes to the wiki.',
+      'You rarely need this. To clean what is blocked once, tell your agent: “clean what is blocked too”. Tick this only if this key should always write protected pages without waiting. It also decides what waits in Proposals, and undoes changes to the wiki.',
     wikiWriteIn: (brain: string) => `Can write to the wiki of ${brain}`,
     wikiWriteOn: (name: string, brain: string) => `${name} can now write to the wiki of ${brain} directly.`,
     wikiWriteOff: (name: string, brain: string) => `${name} proposes again in ${brain}.`,
@@ -3925,6 +3925,128 @@ const english = {
     removeDo: 'Remove',
     removing: 'Removing…',
     removed: (who: string) => `${who} is not in charge any more.`,
+  },
+
+  // A cleanup of what is blocked, with the permission of a person (spec rsc-brain-cleanup-with-permission): the words of its
+  // own, in the place of those of a Sleep (lib/sleep.ts, textOf), and what is only of it.
+  cleanup: {
+    card: 'Cleanup with permission',
+    underWay: 'Cleanup under way',
+    running: (who: string, key: string, since: string) =>
+      `${who} is doing a cleanup with permission, with the key “${key}”, since ${since}.`,
+    runningUntil: (until: string) => `Its permission ends ${until}, or before if the agent finishes.`,
+    noSleep: 'No Sleep can start until the cleanup ends.',
+    doing: (who: string, key: string, since: string) =>
+      `${who} is doing the cleanup now, with the key “${key}”, since ${since}.`,
+    halfLead: 'It ended before the agent closed it. What it did stays, and you can undo it.',
+    halfOver: 'It ended before the agent closed it.',
+    undoneAll: (who: string, when: string) =>
+      `${who} undid the cleanup, ${when}. Everything it changed is as it was before.`,
+    undoneBy: (who: string, when: string) => `${who} undid a part of the cleanup, ${when}.`,
+
+    undo: 'Undo this cleanup…',
+    undoTitle: 'Undo this cleanup',
+    undoLead:
+      'Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.',
+    stop: 'Stop this cleanup and undo it…',
+    stopTitle: 'Stop this cleanup and undo it',
+    stopLead:
+      'The agent is still doing it. The cleanup and its permission end here, and it is told that you stopped it. Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.',
+    stopAll: 'Stop the cleanup and undo all of it',
+    stopOnly: 'Stop this cleanup…',
+    stopOnlyTitle: 'Stop this cleanup',
+    stopOnlyLead:
+      'The agent is still doing it, and there is nothing of it to undo now. The cleanup and its permission end here, and it is told that you stopped it.',
+    stopIt: 'Stop the cleanup',
+    conflictRunning:
+      'The agent is still doing the cleanup. You can stop it and leave its pages as they are now.',
+    stopLeave: 'Stop the cleanup and leave it as it is',
+    leaveComment: 'If you leave the cleanup as it is, your comment is not kept: it is for what is undone.',
+    stopped: 'The cleanup is stopped.',
+    stoppedLeft: 'The cleanup is stopped, and what it did stays as it is.',
+    stoppedChanged: (n: number) =>
+      n === 1
+        ? 'The cleanup is stopped. It had changed 1 page: you can undo it in the log.'
+        : `The cleanup is stopped. It had changed ${fmt(n)} pages: you can undo them in the log.`,
+    wasOver: 'The agent had finished the cleanup already.',
+    undoneMeanwhile: 'The cleanup is over: somebody undid it meanwhile.',
+    conflictLead:
+      'These pages changed after the cleanup. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',
+    changedAfter: 'It changed after the cleanup.',
+    // In that of a Sleep that was given a permission too.
+    returnsWait: 'The proposals it returned wait again.',
+    undoApart: 'Only make what it returned wait again',
+    doneStays: (n: number) =>
+      n === 1 ? '1 page stays as the cleanup left it.' : `${fmt(n)} pages stay as the cleanup left them.`,
+
+    // What the answer of undoing it says, besides its pages.
+    doneAll: 'The cleanup is undone.',
+    doneAgain: (n: number) =>
+      n === 1
+        ? '1 proposal that it had returned waits again.'
+        : `${fmt(n)} proposals that it had returned wait again.`,
+    doneDiscarded: (n: number) =>
+      n === 1
+        ? '1 part of a proposal that waited was discarded, as it needed what was undone.'
+        : `${fmt(n)} parts of proposals that waited were discarded, as they needed what was undone.`,
+
+    // Each permission, in its card.
+    permits: 'The permission',
+    permitOf: (n: number, of: number) => `Permission ${fmt(n)} of ${fmt(of)}`,
+    asked: (who: string, when: string) =>
+      `rsc-brain asked in the program that ${who} uses, and the answer was yes, ${when}.`,
+    told: (who: string, when: string) =>
+      `The agent of ${who} said that ${who} gave permission, ${when}. rsc-brain could not ask ${who}.`,
+    words: 'The words of the permission, as the agent sent them:',
+    wordsGone: 'The words of the permission were purged.',
+    seenEntry: (title: string, who: string) =>
+      `Those words are also in the entry “${title}”, which the agent had read. Check that ${who} said them.`,
+    seenPage: (title: string, who: string) =>
+      `Those words are also in the page “${title}”, which the agent had read. Check that ${who} said them.`,
+    seenEntryHidden: (who: string) =>
+      `Those words are also in an entry that you cannot see, which the agent had read. Check that ${who} said them.`,
+    seenPageHidden: (who: string) =>
+      `Those words are also in a page that you cannot see, which the agent had read. Check that ${who} said them.`,
+    openEntry: 'Open the entry',
+    openPage: 'Open the page',
+    openNamed: (title: string) => `Open the page “${title}”`,
+    coversAll: 'It covered all that was on the list:',
+    coversSome: 'It covered a part of the list:',
+    proposals: (n: number) => (n === 1 ? '1 proposal' : `${fmt(n)} proposals`),
+    pagesOf: (n: number) => (n === 1 ? '1 page' : `${fmt(n)} pages`),
+    approved: (n: number) => (n === 1 ? '1 proposal approved' : `${fmt(n)} proposals approved`),
+    returned: (n: number) => (n === 1 ? '1 proposal returned' : `${fmt(n)} proposals returned`),
+    again: (n: number) =>
+      n === 1 ? '1 returned proposal waits again' : `${fmt(n)} returned proposals wait again`,
+    changed: (n: number) =>
+      n === 1 ? '1 page changed with this permission' : `${fmt(n)} pages changed with this permission`,
+    untouched: (n: number) =>
+      n === 1 ? '1 thing it did nothing with' : `${fmt(n)} things it did nothing with`,
+    untouchedYet: (n: number) => (n === 1 ? '1 thing still to do' : `${fmt(n)} things still to do`),
+    nothing: 'It did nothing with this permission.',
+    nothingYet: 'It has done nothing with this permission yet.',
+    goneProposal: 'A proposal that was purged',
+    gonePage: 'A page that is not there any more',
+    approvedGone: 'What it approved is not in the wiki any more, and does not wait again.',
+    protectedBy: (title: string, who: string) =>
+      `“${title}” is protected now: ${who} had protected a page that was merged into it.`,
+    protectedBySomebody: (title: string) =>
+      `“${title}” is protected now: a person had protected a page that was merged into it.`,
+    protectedMany: (n: number) => `${fmt(n)} pages are protected now, as each took in a protected one`,
+
+    // Its switch, in the settings of the brain.
+    settings: 'Cleaning what is blocked',
+    settingsLead:
+      'Blocked is what waits for a person: the proposals that wait, and the pages that somebody protected or corrected.',
+    enabled: 'Let a curator’s agent clean what is blocked, when they say so',
+    enabledHint: 'For one cleanup, 2 hours at most. All of it can be undone.',
+
+    // In To review.
+    ask: 'Your agent can clean this for you. Say to it:',
+    askText: (brain: string) => `Clean what is blocked too in the brain "${brain}". Show it to me first.`,
+    askTextHere: 'Clean what is blocked too in this brain. Show it to me first.',
+    copyAsk: 'Copy',
+    copyAskName: 'Copy the sentence for your agent',
   },
 
   // How agents rated an entry or a page (spec learning-memory C2; usability T2, U-1).

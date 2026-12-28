@@ -30,6 +30,7 @@ import {
   versionOf,
 } from './admin.ts'
 import { chartsOf } from './charts.ts'
+import * as L from './cleanup.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
 import { type FineMarks, fineKey, healthOf, markFine } from './health.ts'
@@ -245,6 +246,8 @@ type Scen = {
   fine: FineMarks
   // How Sleep is in «growth» (sleep.ts); never done, unless a test asks for something else.
   sleep: Z.FxSleep
+  // A cleanup with permission in «growth», if a test asks for one (cleanup.ts).
+  cleanup: L.FxCleanup | null
   apps: FxApp[]
   notify: Map<string, boolean>
   totpPending: Set<string>
@@ -626,6 +629,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     inboxes: new Map(),
     fine: new Map(),
     sleep: Z.freshSleep('never'),
+    cleanup: null,
     tokens: [
       {
         account: 'acc_eric',
@@ -2854,7 +2858,12 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         const st = c.s.states.get('log')
         if (st === 'empty') return { status: 200, body: { items: [], next: null, total: 0 } }
         const x = c.params.slug === 'growth' && curator ? c.s.sleep : null
-        const of = x && x.state !== 'never' ? { lines: Z.linesOf(x), told: Z.toldOf(x) } : null
+        const it = c.params.slug === 'growth' && curator ? c.s.cleanup : null
+        const of = it
+          ? { lines: L.cleanupLines(it), told: L.cleanupTold(it) }
+          : x && x.state !== 'never'
+            ? { lines: Z.linesOf(x), told: Z.toldOf(x) }
+            : null
         return logOf(w, c.query, st === 'much-data', curator, of)
       }),
   },
@@ -3230,15 +3239,19 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (!b) return NO_BRAIN
       if (b.role === 'reader') return err(403, 'forbidden', 'A reader does not propose.', 'Ask a curator.')
       const set = settingsOf(c.s, b.slug)
-      return {
-        status: 200,
-        body: Z.statusOf(b.slug === 'growth' ? c.s.sleep : Z.freshSleep('never'), {
-          curator: b.role === 'curator',
-          archived: b.status === 'archived',
-          enabled: set.sleepEnabled,
-          hours: set.sleepHours,
-        }),
-      }
+      const body = Z.statusOf(b.slug === 'growth' ? c.s.sleep : Z.freshSleep('never'), {
+        curator: b.role === 'curator',
+        archived: b.status === 'archived',
+        enabled: set.sleepEnabled,
+        hours: set.sleepHours,
+      })
+      const running = b.slug === 'growth' && c.s.cleanup ? L.cleanupRunning(c.s.cleanup) : null
+      if (running)
+        Object.assign(body, {
+          running,
+          ...('current' in body ? { current: L.cleanupTold(c.s.cleanup as L.FxCleanup) } : {}),
+        })
+      return { status: 200, body }
     },
   },
   'DELETE /v1/brains/{slug}/sleep/keeper': {
@@ -3250,10 +3263,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     },
   },
   'POST /v1/sleeps/{id}/end': {
-    run: (c) => Z.endSleepOf(c.s.sleep, String(c.params.id)),
+    run: (c) => (c.s.cleanup ? L.endCleanup(c.s.cleanup) : Z.endSleepOf(c.s.sleep, String(c.params.id))),
   },
   'POST /v1/sleeps/{id}/undo': {
-    run: (c) => Z.undoSleepOf(c.s.sleep, c.body),
+    run: (c) => (c.s.cleanup ? L.undoCleanup(c.s.cleanup, c.body) : Z.undoSleepOf(c.s.sleep, c.body)),
   },
   // Memory health (spec learning-memory E): curators only; the figures of the API's shape, made from the journal.
   'GET /v1/brains/{slug}/memory/health': {
@@ -4760,6 +4773,8 @@ export async function startFixture(
           })
         }
         if (Z.SLEEP_STATES.includes(b.sleep as Z.SleepState)) s.sleep = Z.freshSleep(b.sleep as Z.SleepState)
+        if (L.CLEANUP_STATES.includes(b.cleanup as L.CleanupState))
+          s.cleanup = L.freshCleanup(b.cleanup as L.CleanupState)
         // Ana cures Growth and is in nothing else.
         if (b.curator === true) {
           s.roleChanges.set('acc_ana:growth', 'curator')

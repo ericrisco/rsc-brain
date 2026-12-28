@@ -1,6 +1,6 @@
 // What a Sleep did (spec rsc-brain-sleep, S15): who did it and when, its summary, what it changed and which part of that was
 // undone, and what it leaves for a person. In Memory use, and in its card in the log of the wiki.
-import { leftOf, type SleepTold, startOf, stays, undoneOf } from '../../lib/sleep.ts'
+import { leftOf, type SleepTold, startOf, stays, textOf, undoneOf } from '../../lib/sleep.ts'
 import { T } from '../../text.ts'
 import { sessionHref } from '../journal/common.tsx'
 import { pageHref } from '../wiki/common.tsx'
@@ -28,12 +28,13 @@ export function SleepTags({ sleep }: { sleep: SleepTold }) {
 export const SleepBy = ({ sleep }: { sleep: SleepTold }) => (
   <>
     {sleep.state === 'open'
-      ? z.doing(sleep.by.name, sleep.key, T.dateTime(sleep.openedAt))
+      ? textOf(sleep).doing(sleep.by.name, sleep.key, T.dateTime(sleep.openedAt))
       : z.doneBy(sleep.by.name, sleep.key, T.dateTime(at(sleep)))}
   </>
 )
 
 export function SleepSummary({ slug, sleep }: { slug: string; sleep: SleepTold }) {
+  const z = textOf(sleep)
   if (sleep.state === 'open') return <p>{z.runningUntil(T.dateTime(sleep.until))}</p>
   if (sleep.state === 'left') return <p>{stays(sleep) && sleep.undoable ? z.halfLead : z.halfOver}</p>
   if (!sleep.summary) return null
@@ -52,6 +53,7 @@ export function SleepSummary({ slug, sleep }: { slug: string; sleep: SleepTold }
 }
 
 export function SleepUndone({ sleep }: { sleep: SleepTold }) {
+  const z = textOf(sleep)
   const { how, pages } = undoneOf(sleep)
   if (how === 'none') return null
   const who =
@@ -64,7 +66,9 @@ export function SleepUndone({ sleep }: { sleep: SleepTold }) {
         <>
           {who ? `${z.undoneBy(...who)} ` : null}
           {[
-            sleep.changedPages.length ? z.undoneSome(pages, sleep.changedPages.length) : null,
+            sleep.changedPages.length && (pages || sleep.kind !== 'cleanup')
+              ? z.undoneSome(pages, sleep.changedPages.length)
+              : null,
             sleep.separated ? z.doneApart(sleep.separated) : null,
           ]
             .filter(Boolean)

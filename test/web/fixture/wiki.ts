@@ -665,7 +665,7 @@ export function logOf(
   q: Q,
   many: boolean,
   curator: boolean,
-  sleep: { lines: Line[]; told: unknown } | null = null,
+  sleep: { lines: Line[]; told: { id?: unknown } | null } | null = null,
 ): Answer {
   const kind = q.get('kind')
   if (kind && !['proposal', 'direct', 'revert', 'purge', 'write'].includes(kind))
@@ -718,7 +718,18 @@ export function logOf(
     status: 200,
     body: {
       items,
-      sleeps: Object.fromEntries(items.flatMap((l) => (l.sleep ? [[l.sleep, sleep?.told]] : []))),
+      sleeps: Object.fromEntries([
+        ...items.flatMap((l) => (l.sleep ? [[l.sleep, sleep?.told]] : [])),
+        // A cleanup with no line goes on the first page, with no filter.
+        ...(sleep?.told &&
+        sleep.lines.length === 0 &&
+        start === 0 &&
+        !kind &&
+        !page &&
+        'permits' in sleep.told
+          ? [[sleep.told.id, sleep.told]]
+          : []),
+      ]),
       total: rows.length,
       next: end < rows.length ? Buffer.from(String(end)).toString('base64url') : null,
     },

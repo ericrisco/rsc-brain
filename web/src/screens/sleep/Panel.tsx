@@ -3,7 +3,15 @@
 // copied, or what the last one left was read. It asks for its own answer, so nothing else of the screen waits for it.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
-import { askSleep, leftOf, reasonsOf, type SleepStatus, type SleepTold, stateOf } from '../../lib/sleep.ts'
+import {
+  askSleep,
+  leftOf,
+  reasonsOf,
+  type SleepStatus,
+  type SleepTold,
+  stateOf,
+  textOf,
+} from '../../lib/sleep.ts'
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -21,6 +29,7 @@ import {
   SleepUndone,
   SleepWaiting,
 } from './Last.tsx'
+import { Permits } from './Permit.tsx'
 import { UndoSleep } from './Undo.tsx'
 
 const z = T.sleep
@@ -43,7 +52,13 @@ export function SleepPanel({ slug, archived }: { slug: string; archived: boolean
         id="sleep-head"
         title={z.title}
         about={z.about}
-        meta={data && !archived ? <span class={TAG[stateOf(data)]}>{z.tag[stateOf(data)]}</span> : null}
+        meta={
+          data && !archived ? (
+            <span class={TAG[stateOf(data)]}>
+              {data.running?.kind === 'cleanup' ? T.cleanup.underWay : z.tag[stateOf(data)]}
+            </span>
+          ) : null
+        }
       />
       <p>{z.what}</p>
       <p class="said ok" role="status" tabIndex={-1} ref={status}>
@@ -84,8 +99,9 @@ function Now({
     <div class="sleep-now">
       {running ? (
         <p>
-          {z.running(running.by.name, running.key, T.dateTime(running.since))}{' '}
-          {z.runningUntil(T.dateTime(running.until))}
+          {textOf(running).running(running.by.name, running.key, T.dateTime(running.since))}{' '}
+          {textOf(running).runningUntil(T.dateTime(running.until))}
+          {running.kind === 'cleanup' ? ` ${T.cleanup.noSleep}` : null}
         </p>
       ) : state === 'off' ? (
         <p>
@@ -121,9 +137,12 @@ function Now({
       ) : null}
       {running ? (
         data.current ? (
-          <div class="actions">
-            <UndoSleep slug={slug} sleep={data.current} onSaid={onSaid} />
-          </div>
+          <>
+            <Permits slug={slug} sleep={data.current} />
+            <div class="actions">
+              <UndoSleep slug={slug} sleep={data.current} onSaid={onSaid} />
+            </div>
+          </>
         ) : null
       ) : (
         <div class="actions sleep-ask">

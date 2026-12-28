@@ -9,12 +9,15 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { usePages } from '../../api/pages.ts'
 import { inSight } from '../../lib/invisible.ts'
+import { askCleanup } from '../../lib/sleep.ts'
 import { useLive } from '../../live/follow.ts'
 import { T } from '../../text.ts'
+import { CopyButton } from '../../ui/CopyButton.tsx'
 import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { curatorNames, membersResource } from '../journal/data.ts'
 import { More } from '../journal/Lists.tsx'
+import { settingsResource } from '../sleep/data.ts'
 import { useBrain, WikiHead } from '../wiki/common.tsx'
 import {
   type InboxItem,
@@ -85,6 +88,24 @@ function Line({ slug, p }: { slug: string; p: InboxItem }) {
   )
 }
 
+// What waits, an agent can clean too, when whoever curates the brain says so to it (spec rsc-brain-cleanup-with-permission): the
+// sentence to say. Nothing with that turned off, nor until it is known.
+function AskAgent({ slug }: { slug: string }) {
+  const r = settingsResource(slug)
+  useFresh(r)
+  if (!r.data.value?.cleanupEnabled) return null
+  const c = T.cleanup
+  const text = askCleanup(slug)
+  return (
+    <div class="ask-agent">
+      <p>
+        {c.ask} <q>{text}</q>
+      </p>
+      <CopyButton text={text} label={c.copyAsk} name={c.copyAskName} />
+    </div>
+  )
+}
+
 export function ProposalsInbox({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
   const { query } = useLocation()
@@ -111,6 +132,9 @@ export function ProposalsInbox({ slug }: { slug: string }) {
   const w = T.proposals
   const curator = brain.role === 'curator' && brain.status !== 'archived'
   const label = w.statuses[status] ?? status
+  const waits =
+    (status === 'pending' || status === 'partially_applied') &&
+    (counts?.pending ?? 0) + (counts?.partially_applied ?? 0) > 0
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
@@ -128,6 +152,7 @@ export function ProposalsInbox({ slug }: { slug: string }) {
         ))}
       </nav>
       {curator ? null : <ReadOnlyLine brain={brain} slug={slug} />}
+      {curator && waits ? <AskAgent slug={slug} /> : null}
       {!p.first ? (
         r.error.value ? (
           <ErrorState error={r.error.value} onRetry={() => void r.reload()} />

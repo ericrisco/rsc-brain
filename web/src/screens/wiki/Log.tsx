@@ -219,7 +219,7 @@ export function WikiLog({ slug }: { slug: string }) {
         <ErrorState error={error} onRetry={() => setTries(tries + 1)} />
       ) : !lines ? (
         <Skeleton rows={4} />
-      ) : lines.length === 0 ? (
+      ) : lines.length === 0 && Object.keys(sleeps).length === 0 ? (
         f.active ? (
           <Empty title={w.noLogTitle} filtered onClear={f.clear} />
         ) : (
@@ -243,6 +243,7 @@ export function WikiLog({ slug }: { slug: string }) {
                       sleep={x.sleep}
                       time={x.at}
                       here={x.lines.filter((l) => l.own).length}
+                      lines={x.lines.length}
                       onSaid={(text) => {
                         setSaid({ text })
                         void again()
