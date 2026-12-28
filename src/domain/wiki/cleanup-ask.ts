@@ -1,0 +1,171 @@
+// The question that the program of an agent shows the person before a cleanup of what is blocked (spec
+// rsc-brain-cleanup-with-permission, L7; plan §1): where it can be asked, only their yes opens it. It is made of what the server
+// knows and of nothing the agent says. Its answer comes back with a secret of one use, kept as a digest beside the list that it is
+// about: for that key, that list and those things, for 10 minutes.
+//
+// Once a key was asked in a brain and there was no yes (a no, no answer, or nothing came back), what its agent says of the
+// person does not count there for 24 hours, by any way in: else it would go round their no. Only a yes to the question opens.
+
+import { hashSecret, newSecret } from '../../auth/secrets.ts'
+import { AppError, conflict } from '../../core/errors.ts'
+import type { Row } from '../../db/db.ts'
+import { type Brain, type Ctx, inBrain } from '../context.ts'
+import { sleeperOf } from '../sessions.ts'
+import type { Sleep } from '../sleep.ts'
+import type { Thing } from './blocked.ts'
+import { keyName } from './writers.ts'
+
+export const ASK = { ms: 10 * 60_000, wordless: 24 * 3_600_000, titles: 5, title: 80 }
+export const ANSWERS = ['accept', 'decline', 'cancel'] as const
+export type Answer = (typeof ANSWERS)[number]
+// The caller can show a question: with nothing, to ask it; else what came back. Only the MCP server says it (mcp/server.ts),
+// from what the client declares and never from the body of a call.
+export type Ask = { state: string; answer: Answer } | { state?: undefined }
+export type Question = { message: string; state: string }
+type Asked = { list: string; items: 'all' | string[] }
+
+const askedFor = ({ items }: Asked) =>
+  JSON.stringify(items === 'all' ? 'all' : [...new Set(items)].sort((a, b) => (a < b ? -1 : 1)))
+
+const refused = (why: string) =>
+  new AppError(
+    403,
+    'permission_refused',
+    `${why} Nothing was opened.`,
+    'Do not try another way, nor ask again by yourself: tell the person that they decide what waits in To review, in the web. If they then ask for the cleanup of their own accord, list what is blocked again and open it: it opens only if they say yes to the question that their program shows.',
+  )
+export const questionOver = () =>
+  conflict(
+    'question_over',
+    'That answer is to no question that is still good: it is of another list, or of other things of it; or it was answered already, or more than 10 minutes ago. Nothing was opened.',
+    'If the person still wants the cleanup, list what is blocked again and open it: they are asked again.',
+  )
+
+// What the agent says of the person counts, unless they were asked and there was no yes.
+export async function wordCounts(c: Ctx, brainId: string): Promise<void> {
+  const r = await c.db.one<{ asked_at: Date | null; answer: Answer | null; answered_at: Date | null }>(
+    'SELECT asked_at, answer, answered_at FROM cleanup_lists WHERE brain_id = $1 AND key_id = $2',
+    [brainId, sleeperOf(c.who.credential)],
+  )
+  if (!r?.asked_at || r.answer === 'accept') return
+  if (c.clock().getTime() - (r.answered_at ?? r.asked_at).getTime() >= ASK.wordless) return
+  throw refused(
+    `rsc-brain asked the person in the last 24 hours, and ${r.answer === 'decline' ? 'they said no' : 'they did not answer'}: until then only their yes to that question opens a cleanup, and not what you say of them.`,
+  )
+}
+
+// Keeps the question and gives what is shown. It takes the place of the one before of the same key, answered or not.
+export async function askFor(
+  c: Ctx,
+  brain: Brain,
+  asked: Asked,
+  things: Thing[],
+  sleep: { it: Sleep; resumed: boolean },
+): Promise<Question> {
+  const state = newSecret()
+  await c.db.query(
+    `UPDATE cleanup_lists SET state_hash = $3, asked_at = $4, asked_for = $5, answer = NULL, answered_at = NULL
+      WHERE brain_id = $1 AND key_id = $2`,
+    [brain.id, sleeperOf(c.who.credential), hashSecret(state), c.clock(), JSON.stringify(askedFor(asked))],
+  )
+  return { message: await messageOf(c, brain, things, sleep), state }
+}
+
+// The answer, taken once. A no is a no, also when it is late or to another question; whether a yes is good is said back.
+export async function answered(
+  ctx: Ctx,
+  slug: string,
+  asked: Asked,
+  { state, answer }: { state: string; answer: Answer },
+): Promise<boolean> {
+  const { brain } = await inBrain(ctx, { slug })
+  const good = await ctx.db.tx(async (db) => {
+    const now = ctx.clock()
+    const rows = await db.query<Row>(
+      `UPDATE cleanup_lists SET answer = $3, answered_at = $4, state_hash = NULL
+        WHERE brain_id = $1 AND key_id = $2 AND account_id = $5 AND id = $6 AND state_hash = $7 AND asked_for = to_jsonb($8::text)
+          AND asked_at > $4::timestamptz - $9 * interval '1 ms' RETURNING id`,
+      [
+        brain.id,
+        sleeperOf(ctx.who.credential),
+        answer,
+        now,
+        ctx.who.accountId,
+        asked.list,
+        hashSecret(state),
+        askedFor(asked),
+        ASK.ms,
+      ],
+    )
+    return rows.length > 0
+  })
+  if (answer === 'accept') return good
+  throw refused(
+    answer === 'decline'
+      ? 'The person said no to the question.'
+      : 'The person did not answer the question: it was closed, or nobody saw it.',
+  )
+}
+
+// In one paragraph of plain text, and short: the programs cut what is long.
+async function messageOf(
+  c: Ctx,
+  brain: Brain,
+  things: Thing[],
+  { it, resumed }: { it: Sleep; resumed: boolean },
+): Promise<string> {
+  const ids = (kind: Thing['kind']) => things.filter((t) => t.kind === kind).map((t) => t.id)
+  const titles = async (table: 'proposals' | 'pages', of: string[]) => {
+    const rows = await c.db.query<{ id: string; title: string }>(
+      `SELECT id, title FROM ${table} WHERE id = ANY($1)`,
+      [of],
+    )
+    return of.flatMap((id) => rows.find((r) => r.id === id)?.title ?? [])
+  }
+  const [proposals, pages] = [ids('proposal'), ids('page')]
+  const first = (await titles('proposals', proposals.slice(0, ASK.titles))).map(quoted)
+  const then = (
+    await titles('pages', pages.slice(0, ASK.titles - Math.min(first.length, ASK.titles - 1)))
+  ).map(quoted)
+  const some = (of: string[], shown: string[]) =>
+    shown.length === 0
+      ? ''
+      : of.length > shown.length
+        ? `, such as ${shown.join(', ')}`
+        : `: ${shown.join(', ')}`
+  const does = [
+    ...(proposals.length
+      ? [
+          `approve or return ${many(proposals.length, 'proposal')} that wait${proposals.length === 1 ? 's' : ''}${some(proposals, first.slice(0, pages.length ? ASK.titles - then.length : ASK.titles))}`,
+        ]
+      : []),
+    ...(pages.length
+      ? [
+          `change ${many(pages.length, 'page')} that a person protected, corrected or marked as fine${some(pages, then)}`,
+        ]
+      : []),
+  ]
+  const minutes = Math.max(1, Math.round((Date.parse(it.until) - c.clock().getTime()) / 60_000))
+  const time = resumed ? `for the ${many(minutes, 'minute')} it has left` : 'for 2 hours at most'
+  const old = things.filter((t) => t.older?.length).length
+  return [
+    `rsc-brain: may your agent, with the key ${quoted(await keyName(c.db, c))}, clean what is blocked in ${quoted(brain.slug)}, ${time}?`,
+    `It may ${does.join('; and ')}.`,
+    ...(old > 0
+      ? [
+          `${old} of those ${old === 1 ? 'was written before its page' : 'were written before their page'} changed, and approving ${old === 1 ? 'it' : 'them'} would replace the newer text.`,
+        ]
+      : []),
+    'A curator can undo all of it at once in the web.',
+  ].join(' ')
+}
+const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+// Text that somebody wrote, inside a question of ours: in one line, cut, with no quotes to close these nor links to follow.
+const quoted = (text: string): string => {
+  const plain = text
+    .replace(/[\p{C}\p{Z}\s]+/gu, ' ')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, '(link)')
+    .replace(/["“”«»„‟]/g, "'")
+    .trim()
+  return `“${plain.length > ASK.title ? `${plain.slice(0, ASK.title - 1).trimEnd()}…` : plain}”`
+}

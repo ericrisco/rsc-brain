@@ -8,6 +8,7 @@ import type { CompanionConfig } from '../config.ts'
 import type { Clock } from '../core/clock.ts'
 import type { Log } from '../core/log.ts'
 import type { Db } from '../db/db.ts'
+import type { Ask } from '../domain/wiki/cleanup-ask.ts'
 import type { Outbox } from '../mail/mail.ts'
 import type { Providers } from '../meaning/providers.ts'
 import type { FetchPolicy } from '../oauth/fetch.ts'
@@ -71,7 +72,8 @@ export type PublicReq = {
   // The log of the server (src/core/log.ts).
   log: Log
 }
-export type Req = PublicReq & { who: Principal; viaMcp?: boolean }
+// `ask`: the program of the agent can show the person a question, and what they answered. Only the MCP server gives it.
+export type Req = PublicReq & { who: Principal; viaMcp?: boolean; ask?: Ask }
 // A stream the server keeps writing to (Server-Sent Events) until the client leaves or `end` is called.
 export type StreamOut = {
   write(text: string): void

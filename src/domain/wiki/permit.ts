@@ -26,6 +26,7 @@ import {
   sameThing,
   type Thing,
 } from './blocked.ts'
+import { type Ask, answered, askFor, type Question, questionOver, wordCounts } from './cleanup-ask.ts'
 import { cleanupOn, LIST, mayClean } from './cleanup-list.ts'
 import type { Guard } from './cleanup-protection.ts'
 import { allPurges, inTurn } from './turn.ts'
@@ -58,13 +59,31 @@ export type Opened = {
   guide: string
 }
 
-export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Promise<Opened> {
+// `ask`: the caller can show the person a question, so their answer opens it and not the word of the agent (cleanup-ask.ts).
+export function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Promise<Opened>
+export function openCleanup(
+  ctx: Ctx,
+  slug: string,
+  input: OpenInput,
+  ask: Ask | undefined,
+): Promise<Opened | { question: Question }>
+export async function openCleanup(
+  ctx: Ctx,
+  slug: string,
+  input: OpenInput,
+  ask?: Ask,
+): Promise<Opened | { question: Question }> {
   const words = wordsOf(input.words)
   if (input.items !== 'all' && input.items.length === 0)
     throw invalid('"items" is empty.', 'Send "all", or the ids of what the person agreed to.')
+  // Taken before anything else, and kept whatever comes of it: a yes that opens nothing is used too.
+  const yes = ask?.state === undefined ? null : await answered(ctx, slug, input, ask)
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, purged } = await inTurn(c, (lock) => mayClean(c, slug, lock), { notes: true })
+    if (ask === undefined) await wordCounts(c, brain.id)
+    // Asking opens nothing, nor ends what is over.
+    await db.query('SAVEPOINT brain_cleanup_asks')
     // First whether there may be one: somebody else is doing one, or the person stopped the one before.
     const { sleep, resumed } = await groupFor(c, brain, 'cleanup', input.again ?? false)
     if (purged)
@@ -82,15 +101,21 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
       [sleep.id, input.list, request, await allPurges(db, brain.id)],
     )
     if (same) return answerOf(c, sleep, resumed, String(same.id), things)
+    if (yes === false) throw questionOver()
     const now = await asNow(c, brain.id, things, purges)
     const covered = things.filter((t) => sameNow(t, now))
     if (covered.length === 0) throw allChanged(things)
+    if (ask !== undefined && yes === null) {
+      await db.query('ROLLBACK TO SAVEPOINT brain_cleanup_asks')
+      return { question: await askFor(c, brain, input, covered, { it: sleep, resumed }) }
+    }
+    const how = yes ? 'asked' : 'told'
     const id = newId('prm')
     // After the one before, also in the same moment: of two that cover the same thing, the last counts (permitFor).
     await db.query(
       `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
        VALUES ($1, $2, $3, $4, $5,
-               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, 'told', $8, $9, $10, $11)`,
+               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, $12, $8, $9, $10, $11)`,
       [
         id,
         brain.id,
@@ -103,6 +128,7 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
         words,
         input.list,
         request,
+        how,
       ],
     )
     await db.query(
@@ -118,7 +144,7 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
       'cleanup.open',
       brain.id,
       sleep.id,
-      `told; ${proposals.length} proposals and ${pages.length} pages`,
+      `${how}; ${proposals.length} proposals and ${pages.length} pages`,
     )
     return answerOf(c, sleep, resumed, id, things)
   })
@@ -155,7 +181,7 @@ async function answerOf(
   }
 }
 
-const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. The permission covers only what is in "permit", as it was. What is in "again" changed since the person saw it: list it again and ask. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
+const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. Read each proposal (brain_review), and then approve it whole, or return it whole and say why (brain_decide). Change pages with brain_propose. The permission covers only what is in "permit", as it was shown. What is in "again", what comes back in "held", and what is answered with not_covered or changed_since_shown, is not covered: list it again, show it to the person and ask. A page that takes in a protected one is protected too. What would take a person's correction out of the sources of a page always waits for a person. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
 
 const ofKind = (things: Thing[], kind: Thing['kind']) =>
   things.filter((t) => t.kind === kind).map((t) => t.id)

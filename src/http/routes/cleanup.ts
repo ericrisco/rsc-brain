@@ -33,6 +33,7 @@ export const cleanupRoutes: Route[] = [
           ctxOf(r),
           r.params.slug as string,
           compact({ list: reqStr(b, 'list'), items, words: reqStr(b, 'words'), again: bool(b, 'again') }),
+          r.ask,
         ),
       ),
     }

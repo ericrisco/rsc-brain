@@ -9,6 +9,7 @@ import { VERSION } from '../core/version.ts'
 import { afterwards } from '../db/db.ts'
 import type { Ctx } from '../domain/context.ts'
 import { installation } from '../domain/installation.ts'
+import { ANSWERS, type Answer, type Ask, type Question } from '../domain/wiki/cleanup-ask.ts'
 import { careDue, caring } from '../domain/wiki/health.ts'
 import { CUT_HOW, head, MAX_REPLY_CHARS, shortLinks, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
@@ -424,6 +425,7 @@ async function callTool(
     }
     // A tool that reads but lands on a route that writes is still a write.
     if (isWrite(found.route)) refuseDuringMaintenance(r, who)
+    const ask = tool.asks && modern ? askOf(params) : undefined
     const reply = await found.route.handler({
       ...r,
       params: found.params,
@@ -431,8 +433,10 @@ async function callTool(
       body: call.body,
       who,
       viaMcp: true,
+      ...(ask === undefined ? {} : { ask }),
     })
     const body = reply.body as Json
+    if (ask !== undefined && body.question) return inputRequired(body.question as Question)
     // What was asked for is done: if the offer fails, that is said in the log, and the answer goes without it.
     let care: string | null = null
     await afterwards(async () => {
@@ -452,6 +456,40 @@ async function callTool(
     throw err
   }
 }
+
+// MCP 2026-07-28 (client/elicitation, basic/patterns/mrtr): each call says whether its program can show the person a form; an
+// empty capability is of forms. If it can, the server answers the call with a question, and the program sends the same call
+// again with what they said and the state it was given. Undefined when it cannot. An answer with no state, or a state with no
+// answer, is none: they are asked (again).
+const QUESTION = 'cleanup'
+function askOf(params: Json): Ask | undefined {
+  const isObject = (x: unknown): x is Json => typeof x === 'object' && x !== null && !Array.isArray(x)
+  const can = ((params._meta as Json)['io.modelcontextprotocol/clientCapabilities'] as Json | undefined)
+    ?.elicitation
+  if (!isObject(can) || !(Object.keys(can).length === 0 || isObject(can.form))) return undefined
+  const { requestState: state, inputResponses } = params
+  const said = isObject(inputResponses) ? inputResponses[QUESTION] : undefined
+  if (state === undefined || said === undefined) return {}
+  const answer = isObject(said) ? said.action : undefined
+  if (typeof state !== 'string' || state.length > 200 || !ANSWERS.includes(answer as Answer))
+    throw new RpcError(
+      400,
+      -32602,
+      `"requestState" must be the text that came with the question, and "inputResponses.${QUESTION}.action" one of: ${ANSWERS.join(', ')}.`,
+    )
+  return { state, answer: answer as Answer }
+}
+const inputRequired = ({ message, state }: Question): Json => ({
+  resultType: 'input_required',
+  inputRequests: {
+    [QUESTION]: {
+      method: 'elicitation/create',
+      // Only a yes or a no: an empty form.
+      params: { mode: 'form', message, requestedSchema: { type: 'object', properties: {} } },
+    },
+  },
+  requestState: state,
+})
 
 // The care of the wiki is offered in what an agent saves in the journal, in a line (health.ts): who only asks is not made to
 // wait for it. Neither is it in what they do while they answer: closing the session, or correcting a page that is outdated. An
