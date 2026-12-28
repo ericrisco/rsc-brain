@@ -350,7 +350,12 @@ type Facts = { corrected: string[]; longChars: number; said: Said[] }
 // Nobody has to be asking: the server looks by itself too.
 type Checking = Pick<Ctx, 'db' | 'clock'>
 // `journal`: with what it has said since, for the stale pages.
-async function factsFor(ctx: Checking, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
+export async function factsFor(
+  ctx: Checking,
+  brainId: string,
+  s: WikiSettings,
+  journal = true,
+): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
   return {
     corrected: await correctedPages(ctx.db, brainId, ctx.clock()),

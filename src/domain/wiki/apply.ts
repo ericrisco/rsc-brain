@@ -356,9 +356,9 @@ export async function applyOps(
     links_out: PageBefore['linksOut']
     mentions: string[]
   }
-  const snapshot = async (r: Row) => {
-    const id = String(r.id)
-    const x = (await db.one<Around>(
+  // What there is around a page now: its addresses, its links in and out, and the addresses its text names.
+  const aroundOf = async (id: string) =>
+    (await db.one<Around>(
       `SELECT ARRAY(SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address) AS addresses,
               coalesce((SELECT json_agg(json_build_object('fromPage', from_page, 'kind', kind) ORDER BY from_page, kind)
                           FROM page_links WHERE to_page = $1), '[]') AS links_in,
@@ -367,6 +367,9 @@ export async function applyOps(
               ARRAY(SELECT to_address FROM page_links WHERE from_page = $1 AND to_address IS NOT NULL ORDER BY 1) AS mentions`,
       [id],
     )) as Around
+  const snapshot = async (r: Row) => {
+    const id = String(r.id)
+    const x = await aroundOf(id)
     before.push({
       pageId: id,
       revision: Number(r.revision),
@@ -418,6 +421,12 @@ export async function applyOps(
   // row it writes for nothing is one more that the next has to pass over.
   const setSources = async (pageId: string, all: Source[]) => {
     const sources = [...new Map([...all].reverse().map((s) => [sourceKey(s), s])).values()].reverse()
+    // Most pages of a wiki cite nothing, before or after.
+    if (
+      sources.length === 0 &&
+      !(await db.one('SELECT 1 FROM page_sources WHERE page_id = $1 LIMIT 1', [pageId]))
+    )
+      return
     await db.query(
       `DELETE FROM page_sources WHERE page_id = $1 AND NOT coalesce(entry_id = ANY($2::text[]), false)
           AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::text[]) w(url, title)
@@ -457,8 +466,15 @@ export async function applyOps(
       }
     }
   }
-  const setMentions = async (p: { id: string; address: string }, body: string, known?: string[] | null) => {
+  // `has`: those there are, when they are known: with the same ones there is nothing to ask.
+  const setMentions = async (
+    p: { id: string; address: string },
+    body: string,
+    known?: string[] | null,
+    has?: string[],
+  ) => {
     const to = known ?? mentionsOf(body).filter((a) => a !== p.address)
+    if (has?.length === new Set(to).size && to.every((a) => has.includes(a))) return
     await db.query(
       "DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions' AND NOT coalesce(to_address = ANY($2::text[]), false)",
       [p.id, to],
@@ -483,16 +499,18 @@ export async function applyOps(
   // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
   // revision it puts back, for every operation that does (a purge follows it: purge.ts).
   const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
-    const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
-    const sources = await db.query(
-      'SELECT entry_id, url, title FROM page_sources WHERE page_id = $1 ORDER BY entry_id NULLS LAST, url',
+    // All in one question: the undo of a whole Sleep asks it for each page of each change.
+    const p = (await db.one(
+      `SELECT p.*,
+              ARRAY(SELECT json_build_object('entry_id', s.entry_id, 'url', s.url, 'title', s.title) FROM page_sources s
+                     WHERE s.page_id = p.id ORDER BY s.entry_id NULLS LAST, s.url) AS its_sources,
+              ARRAY(SELECT json_build_object('kind', l.kind, 'to', t.address) FROM page_links l JOIN pages t ON t.id = l.to_page
+                     WHERE l.from_page = p.id ORDER BY l.kind, t.address) AS its_links
+         FROM pages p WHERE p.id = $1`,
       [pageId],
-    )
-    const links = await db.query(
-      `SELECT l.kind, t.address AS to FROM page_links l JOIN pages t ON t.id = l.to_page
-        WHERE l.from_page = $1 ORDER BY l.kind, t.address`,
-      [pageId],
-    )
+    )) as Row
+    const sources = p.its_sources as Row[]
+    const links = p.its_links as { kind: string; to: string }[]
     await db.query(
       `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
          kind, author_id, credential_id, proposal_id, op_index, corrected, base_reviewed, note, created_at, reason,
@@ -826,7 +844,8 @@ export async function applyOps(
           const was = old as Row
           // Its address rows: those it had come back to it (a merge gave them to another page); those the change
           // added go.
-          for (const a of o.addressesBefore) {
+          const has = await aroundOf(id)
+          for (const a of o.addressesBefore.filter((x) => !has.addresses.includes(x))) {
             // Only from a page of the change (a merge): an address another page took since is a conflict undo.ts
             // refused before getting here (review round 1, U4).
             await db.query(
@@ -904,12 +923,17 @@ export async function applyOps(
             )
             if (t && t.id !== id) want.push({ kind: l.kind, to: String(t.id) })
           }
-          await db.query(
-            `DELETE FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL
-               AND (kind, to_page) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
-            [id, want.map((l) => l.kind), want.map((l) => l.to)],
-          )
-          for (const l of want)
+          const [is, due] = [
+            new Set(has.links_out.map((l) => `${l.kind} ${l.toPage}`)),
+            new Set(want.map((l) => `${l.kind} ${l.to}`)),
+          ]
+          if ([...is].some((l) => !due.has(l)))
+            await db.query(
+              `DELETE FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL
+                 AND (kind, to_page) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+              [id, want.map((l) => l.kind), want.map((l) => l.to)],
+            )
+          for (const l of want.filter((l) => !is.has(`${l.kind} ${l.to}`)))
             await db.query(
               `INSERT INTO page_links (brain_id, from_page, kind, to_page) VALUES ($1, $2, $3, $4)
                ON CONFLICT (from_page, kind, to_page) WHERE to_page IS NOT NULL DO NOTHING`,
@@ -941,6 +965,7 @@ export async function applyOps(
             String(was.body),
             // Those that the text still says: a purge may have taken some off it since.
             o.mentionsBefore?.filter((a) => mentionsOf(String(was.body)).includes(a)),
+            has.mentions,
           )
           await revise(it, id, o.note, Number(was.revision))
           break
