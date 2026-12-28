@@ -200,12 +200,6 @@
   font-weight: 600;
   line-height: 1;
 }
-.shortcuts .meta {
-  padding: 8px 12px 4px;
-}
-.frame[data-rail="folded"] .rail .shortcuts {
-  display: none;
-}
 .directory {
   margin-top: var(--gap);
 }

@@ -219,19 +219,7 @@ export function ReviewDesk() {
             {w.empty}
           </p>
         ) : null}
-        <ul
-          class="queue-rows"
-          aria-label={w.title}
-          onKeyDown={(e) => {
-            if (e.altKey || e.ctrlKey || e.metaKey || !['j', 'k', 'ArrowUp', 'ArrowDown'].includes(e.key))
-              return
-            const links = Array.from(e.currentTarget.querySelectorAll('a'))
-            const idx = links.indexOf(e.target as HTMLAnchorElement)
-            e.preventDefault()
-            e.stopPropagation()
-            links[idx + (['j', 'ArrowDown'].includes(e.key) ? 1 : -1)]?.focus()
-          }}
-        >
+        <ul class="queue-rows" aria-label={w.title}>
           {list.map((x) => (
             <li key={x.href}>
               <a href={`${x.href}?desk=1`} aria-current={path === x.href ? 'page' : undefined}>

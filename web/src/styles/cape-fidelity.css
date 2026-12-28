@@ -41,10 +41,6 @@
 .frame .rail-foot {
   gap: 3px;
 }
-.frame .shortcuts .meta {
-  font-size: 13px;
-  padding: 8px 11px;
-}
 .frame .rail-item .icon {
   width: 18px;
   height: 18px;
@@ -112,7 +108,7 @@
     max-height: 100dvh;
   }
   .frame[data-layout-view="desk"] .rail .switcher,
-  .frame[data-layout-view="desk"] .rail .rail-group:not(.shortcuts) {
+  .frame[data-layout-view="desk"] .rail .rail-group {
     display: none;
   }
 }
