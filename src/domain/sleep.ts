@@ -36,7 +36,7 @@ export const LEFT_MAX = 2000
 // What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
 export const TITLES: Record<Kind, string> = { sleep: 'Sleep', cleanup: 'Cleanup' }
 // How each is called in what an agent reads.
-const named = (kind: unknown) => (kind === 'cleanup' ? 'cleanup' : 'Sleep')
+export const named = (kind: unknown) => (kind === 'cleanup' ? 'cleanup' : 'Sleep')
 
 export type Sleep = {
   id: string
@@ -146,6 +146,15 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
   return own ?? null
 }
 
+// Whether a change `c` of a Sleep, with its line `l` of the log, undid one that the Sleep itself made: what an undo undid, its
+// revisions say.
+const OWN_UNDO = `(l.kind = 'undo' AND EXISTS (
+        SELECT 1 FROM wiki_change_parts x
+          JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
+          JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
+          JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
+         WHERE x.change_id = c.id))`
+
 // Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
 // refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
 // once are counted one after the other. Each page counts once, also one it undid later.
@@ -165,15 +174,9 @@ export async function countInSleep(
   const itself =
     undoes?.sleep_id === sleep.id &&
     (await ctx.db.one("SELECT 1 FROM wiki_log WHERE id = $1 AND kind <> 'undo'", [undoes?.log_id]))
-  // What an undo undid, its revisions say.
   const made = await ctx.db.one<{ n: number }>(
     `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
-      WHERE c.sleep_id = $1 AND $2 = (l.kind = 'undo' AND EXISTS (
-        SELECT 1 FROM wiki_change_parts x
-          JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
-          JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
-          JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
-         WHERE x.change_id = c.id))`,
+      WHERE c.sleep_id = $1 AND $2 = ${OWN_UNDO}`,
     [sleep.id, Boolean(itself)],
   )
   if ((made?.n ?? 0) >= max.changes)
@@ -192,7 +195,7 @@ export async function countInSleep(
     // Not what it undid of its own: that it may always do.
     const wrote = await ctx.db.one<{ n: number }>(
       `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id JOIN wiki_log l ON l.id = c.log_id
-        WHERE c.sleep_id = $1 AND l.kind <> 'undo'`,
+        WHERE c.sleep_id = $1 AND NOT ${OWN_UNDO}`,
       [sleep.id],
     )
     if ((wrote?.n ?? 0) + revised.length > CLEANUP.writes)
@@ -384,15 +387,27 @@ export async function groupFor(
       )
     return { sleep, resumed: true }
   }
-  const mine = await db.one(
-    `SELECT p.kind, p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
-      WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
-    [brain.id, keyId],
-  )
-  if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)
+  const last = (which: string, of: string) =>
+    db.one(
+      `SELECT p.kind, p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
+        WHERE p.brain_id = $1 AND ${which} ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
+      [brain.id, of],
+    )
+  const its = await last('p.key_id = $2', keyId)
+  // The permission is of the person and not of the key: a cleanup that was stopped is so for all of theirs, until they ask one
+  // of them for another.
+  const before =
+    kind === 'cleanup'
+      ? [
+          await last("p.account_id = $2 AND p.kind = 'cleanup'", c.who.accountId),
+          its?.kind === 'sleep' ? its : undefined,
+        ]
+      : [its]
+  const stopped = before.find((r) => r?.stopped_by != null && (r.ends_at as Date) > now)
+  if (!again && stopped)
     throw conflict(
       'sleep_stopped',
-      stoppedBy(mine.kind, String(mine.name), mine.undone_at != null),
+      stoppedBy(stopped.kind, String(stopped.name), stopped.undone_at != null),
       TELL_THEM,
     )
   if (there) await takeAway(c, there)

@@ -273,17 +273,20 @@ const REFUSED: Refusal = { purged: [], guarded: [], refused: false, marks: [], c
 
 // The refusal as it is told: `what` was to be undone. First what nobody can do, then what only a person does, and then
 // what they may do anyway.
-export function refusalOf(why: Refusal, what: 'this change' | 'this Sleep' = 'this change'): UndoRefused {
+export function refusalOf(
+  why: Refusal,
+  what: 'this change' | 'this Sleep' | 'this cleanup' = 'this change',
+): UndoRefused {
   const { purged, refused, marks, conflicts, taken } = why
   const rest =
-    what === 'this Sleep' ? ' Or send "partial": true to undo the rest and leave those as they are.' : ''
+    what !== 'this change' ? ' Or send "partial": true to undo the rest and leave those as they are.' : ''
   if (purged.length)
     return new UndoRefused(
       why,
       conflict(
         'undo_purged',
         `Text was purged from what ${purged.map(({ address }) => `"${address}"`).join(', ')} was before ${what}, so it cannot be put back. Nothing was undone.`,
-        `Edit the pages by hand to what they should say, or leave ${what === 'this change' ? 'the change' : 'the Sleep'} as it is.${rest}`,
+        `Edit the pages by hand to what they should say, or leave ${what.replace('this', 'the')} as it is.${rest}`,
       ),
     )
   const guarded = why.guarded

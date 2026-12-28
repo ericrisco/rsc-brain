@@ -4,6 +4,7 @@
 // it is a list of things, each as it was, and it counts only in the calls that name the session of the cleanup.
 //
 // It is asked in each call, in the turn, and never kept: the setting, the role and the key are those of that moment.
+import { createHash } from 'node:crypto'
 import { can } from '../../auth/can.ts'
 import { actorOf, roleIn } from '../../auth/principal.ts'
 import { conflict, invalid } from '../../core/errors.ts'
@@ -13,9 +14,9 @@ import { redact } from '../../privacy/redact.ts'
 import { type Brain, type Ctx, ok } from '../context.ts'
 import { sleeperOf } from '../sessions.ts'
 import { groupFor, type Sleep } from '../sleep.ts'
-import { type PageNow, pagesNow, proposalsNow, type State, sameThing, type Thing } from './blocked.ts'
+import { pagesNow, proposalsNow, type State, sameThing, type Thing } from './blocked.ts'
 import { cleanupOn, LIST, mayClean } from './cleanup-list.ts'
-import { inTurn, wikiPurges } from './turn.ts'
+import { allPurges, inTurn } from './turn.ts'
 
 export const WORDS_MAX = 500
 // With room for the marks of what is redacted or purged, as the column has.
@@ -51,20 +52,31 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
     throw invalid('"items" is empty.', 'Send "all", or the ids of what the person agreed to.')
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain } = await inTurn(c, (lock) => mayClean(c, slug, lock))
+    const { brain, purged } = await inTurn(c, (lock) => mayClean(c, slug, lock), { notes: true })
     // First whether there may be one: somebody else is doing one, or the person stopped the one before.
     const { sleep, resumed } = await groupFor(c, brain, 'cleanup', input.again ?? false)
-    const { things, purges } = await listed(c, brain, input)
+    if (purged)
+      throw conflict(
+        'purged_meanwhile',
+        'Text was purged from this brain while this waited, and "words" may quote it. Nothing was opened.',
+        'List what is blocked again, show it to the person and ask, and send their words written anew.',
+      )
+    const { things, purges } = await listed(c, brain, input, sleep.id)
+    const request = createHash('sha256')
+      .update(JSON.stringify(things.map((t) => `${t.kind} ${t.id}`).sort()))
+      .digest('base64url')
+    const same = await db.one<Row>(
+      'SELECT id, at FROM cleanup_permits WHERE sleep_id = $1 AND list_id = $2 AND request = $3 AND purges = $4',
+      [sleep.id, input.list, request, await allPurges(db, brain.id)],
+    )
+    if (same) return answerOf(c, sleep, resumed, String(same.id), things)
     const now = await asNow(c, brain.id, things, purges)
-    const [covered, again] = [
-      things.filter((t) => sameNow(t, now.things)),
-      things.filter((t) => !sameNow(t, now.things)),
-    ]
+    const covered = things.filter((t) => sameNow(t, now))
     if (covered.length === 0) throw allChanged(things)
     const id = newId('prm')
     await db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'told', $8, $9)`,
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'told', $8, $9, $10, $11)`,
       [
         id,
         brain.id,
@@ -75,6 +87,8 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
         purges,
         input.items === 'all' ? 'all' : 'some',
         words,
+        input.list,
+        request,
       ],
     )
     await db.query(
@@ -91,20 +105,39 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
       sleep.id,
       `told; ${proposals.length} proposals and ${pages.length} pages`,
     )
-    return {
-      sleep,
-      resumed,
-      permit: {
-        id,
-        how: 'told',
-        until: sleep.until,
-        proposals,
-        pages: pages.map((p) => ({ id: p, address: (now.pages.get(p) as PageNow).address })),
-      },
-      again: again.map(({ kind, id }) => ({ kind, id })),
-      guide: GUIDE,
-    }
+    return answerOf(c, sleep, resumed, id, things)
   })
+}
+
+// What was allowed, and what of these things was not, from what is kept of it: the same for whoever asks again.
+async function answerOf(
+  c: Ctx,
+  sleep: Sleep,
+  resumed: boolean,
+  id: string,
+  things: Thing[],
+): Promise<Opened> {
+  const how = await c.db.one<{ how: 'asked' | 'told' }>('SELECT how FROM cleanup_permits WHERE id = $1', [id])
+  const its = await c.db.query<{ kind: Thing['kind']; id: string; address: string | null }>(
+    `SELECT i.kind, i.target_id AS id, p.address FROM cleanup_permit_items i
+       LEFT JOIN pages p ON i.kind = 'page' AND p.id = i.target_id WHERE i.permit_id = $1`,
+    [id],
+  )
+  const covered = new Map(its.map((i) => [i.id, i]))
+  const ids = (kind: Thing['kind']) => ofKind(things, kind).filter((x) => covered.has(x))
+  return {
+    sleep,
+    resumed,
+    permit: {
+      id,
+      how: how?.how ?? 'told',
+      until: sleep.until,
+      proposals: ids('proposal'),
+      pages: ids('page').map((p) => ({ id: p, address: String(covered.get(p)?.address) })),
+    },
+    again: things.filter((t) => !covered.has(t.id)).map(({ kind, id }) => ({ kind, id })),
+    guide: GUIDE,
+  }
 }
 
 const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. The permission covers only what is in "permit", as it was. What is in "again" changed since the person saw it: list it again and ask. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
@@ -130,8 +163,14 @@ const notNow = (message: string) =>
   )
 
 // The things of the list that the person was shown, if it is still good: the last one this key was given in this brain, 2
-// hours old at most, and given after they stopped the cleanup before, if they did.
-async function listed(c: Ctx, brain: Brain, input: OpenInput): Promise<{ things: Thing[]; purges: number }> {
+// hours old at most, given after they stopped the cleanup before, if they did, and with which no other was opened than the one
+// going on (`sleep`): what they allowed was for that one, and it is over.
+async function listed(
+  c: Ctx,
+  brain: Brain,
+  input: OpenInput,
+  sleep: string,
+): Promise<{ things: Thing[]; purges: number }> {
   const [now, key] = [c.clock(), sleeperOf(c.who.credential)]
   const row = await c.db.one<Row>(
     'SELECT * FROM cleanup_lists WHERE brain_id = $1 AND key_id = $2 AND account_id = $3 FOR UPDATE',
@@ -141,10 +180,13 @@ async function listed(c: Ctx, brain: Brain, input: OpenInput): Promise<{ things:
   const made = row.made_at as Date
   if (now.getTime() - made.getTime() >= LIST.ms) throw notNow('That list is more than 2 hours old.')
   const stopped = await c.db.one(
-    'SELECT 1 FROM sleeps WHERE brain_id = $1 AND key_id = $2 AND stopped_by IS NOT NULL AND ended_at >= $3',
-    [brain.id, key, made],
+    `SELECT 1 FROM sleeps WHERE brain_id = $1 AND (key_id = $2 OR (account_id = $3 AND kind = 'cleanup'))
+        AND stopped_by IS NOT NULL AND ended_at >= $4`,
+    [brain.id, key, c.who.accountId, made],
   )
-  if (stopped) throw notNow('That list is from before a person stopped the last cleanup of your key.')
+  if (stopped) throw notNow('That list is from before a person stopped the last cleanup.')
+  if (await c.db.one('SELECT 1 FROM cleanup_permits WHERE list_id = $1 AND sleep_id <> $2', [row.id, sleep]))
+    throw notNow('That list was for another cleanup, which is over.')
   const all = row.items as Thing[]
   if (all.length === 0) throw invalid('That list is empty: nothing was blocked.', 'There is nothing to open.')
   if (input.items === 'all') return { things: all, purges: Number(row.purges) }
@@ -163,19 +205,14 @@ async function listed(c: Ctx, brain: Brain, input: OpenInput): Promise<{ things:
 }
 
 // These things as they are now. With a purge since, all of them are others: a text they were shown may be gone.
-async function asNow(
-  c: Ctx,
-  brainId: string,
-  things: Thing[],
-  purges: number,
-): Promise<{ things: Map<string, Thing>; pages: Map<string, PageNow> }> {
-  if ((await wikiPurges(c.db, brainId)) !== purges) return { things: new Map(), pages: new Map() }
+async function asNow(c: Ctx, brainId: string, things: Thing[], purges: number): Promise<Map<string, Thing>> {
+  if ((await allPurges(c.db, brainId)) !== purges) return new Map()
   const { pages } = await pagesNow(c, brainId, ofKind(things, 'page'))
   const proposals = await proposalsNow(c, brainId, ofKind(things, 'proposal'), purges)
   const out = new Map<string, Thing>()
   for (const [id, p] of proposals) out.set(id, p.thing)
   for (const [id, p] of pages) out.set(id, { kind: 'page', id, version: null, pages: { [id]: p.state } })
-  return { things: out, pages }
+  return out
 }
 const sameNow = (t: Thing, now: Map<string, Thing>): boolean => {
   const is = now.get(t.id)
@@ -222,7 +259,7 @@ export async function permitFor(ctx: Ctx, brain: Brain, lock = false): Promise<P
     [sleep.id, sleeperOf(who.credential)],
   )
   if (given.length === 0 || !(await mayNow(ctx, brain, lock))) return null
-  const purges = await wikiPurges(db, brain.id)
+  const purges = await allPurges(db, brain.id)
   const out: Permit = { sleep: sleep.id, pages: new Map(), proposals: new Map(), lapsed: new Set() }
   // Of two that cover the same thing, the last: it is how they were shown it last.
   for (const r of given) {

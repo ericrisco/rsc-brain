@@ -51,8 +51,8 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
     )
     const permit = `prm_${b.slug}`
     await w.db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, seen_in)
-       VALUES ($1, $2, $3, $4, 'crd_x', $5, 0, 'told', 'all', $6, $7)`,
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, list_id, request, at, purges, how, scope, words, seen_in)
+       VALUES ($1, $2, $3, $4, 'crd_x', 'lst_x', 'r', $5, 0, 'told', 'all', $6, $7)`,
       [permit, b.id, `slp_${b.slug}`, kit.cora.id, w.clock(), words, one],
     )
     await w.db.query(
@@ -77,7 +77,8 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
     )
 
   it('a copy restores what was allowed and its cleanup, and no list', async () => {
-    await cleaned('clean what is blocked too')
+    const { b } = await cleaned('clean what is blocked too')
+    await w.db.query('INSERT INTO wiki_settings (brain_id, cleanup_enabled) VALUES ($1, false)', [b.id])
     const dir = await mkdtemp(join(tmpdir(), 'brain-cleanup-'))
     const target = await freshDatabase()
     try {
@@ -95,6 +96,7 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
         assert.ok((await rows(w.db, table)).length)
         assert.deepEqual(await rows(target.db, table), await rows(w.db, table))
       }
+      assert.equal((await settingsOf(target.db, b.id)).cleanupEnabled, false)
       assert.ok((await rows(w.db, 'cleanup_lists')).length)
       assert.deepEqual(await rows(target.db, 'cleanup_lists'), [])
     } finally {

@@ -62,7 +62,8 @@ const NONE: Record<string, string> = {
   ...of('cleanup_lists', 'key_id', ID),
   ...of('cleanup_lists', 'items asked_for', 'ids, with the revision of each page, and digests'),
   ...of('cleanup_lists', 'state_hash', SECRET),
-  ...of('cleanup_permits', 'key_id seen_in', ID),
+  ...of('cleanup_permits', 'key_id seen_in list_id', ID),
+  ...of('cleanup_permits', 'request', 'a digest of ids'),
   ...of('cleanup_permit_items', 'target_id', ID),
   ...of('cleanup_permit_items', 'version', 'a digest'),
   ...of('cleanup_permit_items', 'pages', 'pages by their ids, with the revision of each, and digests'),
@@ -294,8 +295,8 @@ describe('every column with words is reached by a purge, or says why not', { ski
       [b.id, cora.id, w.clock()],
     )
     await w.db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words)
-       VALUES ('prm_1', $1, $2, $3, 'x', $4, 0, 'told', 'all', 'x')`,
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
+       VALUES ('prm_1', $1, $2, $3, 'x', $4, 0, 'told', 'all', 'x', 'lst_x', 'r')`,
       [b.id, sleep.id, cora.id, w.clock()],
     )
     await w.db.query('INSERT INTO wiki_settings (brain_id) VALUES ($1) ON CONFLICT DO NOTHING', [b.id])

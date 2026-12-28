@@ -2,6 +2,7 @@
 // L2, L4, L6, L10; plan §2.3, §2.4): it covers what was on the list, as it was, in the calls that name its session.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { permitFor } from '../../src/domain/wiki/permit.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
@@ -17,13 +18,17 @@ const {
   cora,
   correct,
   create,
+  different,
   edit,
+  end,
   idOf,
   list,
+  mark,
   ok,
   permit,
   protect,
   refused,
+  settings,
   tryClean,
   waits,
 } = kit
@@ -54,7 +59,6 @@ describe('a cleanup with the permission of a person', { skip: skipPg }, () => {
     w.db.query('SELECT how, scope, words, seen_in FROM cleanup_permits WHERE brain_id = $1 ORDER BY at, id', [
       b.id,
     ])
-  const end = (id: string) => w.callWeb(cora.web, 'POST', `/v1/sleeps/${id}/end`, {})
 
   it('L1: with all of the list it opens one, for a key with no standing permission, and says what it covers', async () => {
     const { b, proposal, sick } = await blocked()
@@ -382,6 +386,291 @@ describe('a cleanup with the permission of a person', { skip: skipPg }, () => {
     assert.equal(x?.sleep.id, y?.sleep.id)
     assert.deepEqual([x?.resumed, y?.resumed], [false, true])
     assert.deepEqual(await covers(b, x?.sleep.session), [[proposal], [sick]])
+  })
+
+  const purgeEntry = async (id: string) =>
+    ok(await w.callWeb(boss, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' }))
+
+  it('L4: the purge of an entry counts as any other: before it opens, and while it is open', async () => {
+    const { b, proposal, sick } = await blocked()
+    const one = await kit.entry(b, cole.key, 'The harbour')
+    const { list: l } = await list(b)
+    await purgeEntry(one)
+    refused(await tryClean(b, { list: l.id, items: 'all' }), 409, 'list_changed')
+    const two = await kit.entry(b, cole.key, 'The lighthouse')
+    const o = await clean(b)
+    await purgeEntry(two)
+    assert.deepEqual(await covers(b, o.sleep.session), [[], []])
+    assert.deepEqual([...((await permit(b, o.sleep.session))?.lapsed ?? [])].sort(), [proposal, sick].sort())
+  })
+
+  it('words that waited behind the purge of the entry they quote are not kept', async () => {
+    const { b } = await blocked()
+    const said = 'the gates of the harbour stay shut from nine in the evening until dawn'
+    const id = await kit.entry(b, cole.key, 'Harbour', { content: `Know that ${said}.` })
+    const { list: l } = await list(b)
+    const [purge, open] = await kit.oneByOne(b, [
+      () => w.callWeb(boss, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' }),
+      () => tryClean(b, { list: l.id, items: 'all', words: `Yes, ${said}.` }),
+    ])
+    assert.equal(purge?.status, 200)
+    assert.match(refused(open as never, 409, 'purged_meanwhile').howToProceed, /written anew/)
+    assert.deepEqual(await rowsOf(b), [])
+  })
+
+  it('L10: turning it off waits for whoever holds the permission, whether the brain had settings or not', async () => {
+    for (const had of [false, true]) {
+      const { b } = await blocked()
+      if (had) await settings(b, { staleDays: 31 })
+      const o = await clean(b)
+      const c = { ...(await kit.ctxOf(cora.key)), session: o.sleep.session }
+      const { off } = await w.db.tx(async (db) => {
+        assert.ok(await permitFor({ ...c, db }, { ...b, status: 'active' } as never, true))
+        const off = outside(() => settings(b, { cleanupEnabled: false }))
+        assert.ok(await waitsFor(db, off), `with settings: ${had}`)
+        return { off }
+      })
+      await off
+      assert.equal(await covers(b, o.sleep.session), null)
+    }
+  })
+
+  it('one list is for one cleanup: once that is over, by itself or by a person, it opens no other', async () => {
+    const ways: Record<string, (o: Opened) => Promise<unknown>> = {
+      closed: (o) => kit.done(o.sleep.id, cora.key),
+      'out of time': async () => w.advance(2 * HOUR - 1000),
+      stopped: (o) => end(o.sleep.id),
+      undone: (o) => kit.undoSleep(o.sleep.id),
+    }
+    for (const [what, over] of Object.entries(ways)) {
+      const { b } = await blocked()
+      const { list: l } = await list(b)
+      w.advance(2000)
+      const o = ok(await tryClean(b, { list: l.id, items: 'all' })) as unknown as Opened
+      // The list itself is still in its 2 hours, though the cleanup is not.
+      if (what === 'out of time')
+        await w.db.query('UPDATE cleanup_lists SET made_at = $2 WHERE brain_id = $1', [b.id, w.clock()])
+      await over(o)
+      if (what === 'out of time') w.advance(1000)
+      const was = await kit.rows()
+      refused(await tryClean(b, { list: l.id, items: 'all', again: true }), 409, 'list_over')
+      assert.deepEqual(await kit.rows(), was, what)
+      w.advance(1000)
+      assert.equal((await clean(b, 'all', { again: true })).resumed, false, what)
+    }
+  })
+
+  it('closed by its agent and undone by a person after another list: the one from before is no good either', async () => {
+    const { b } = await blocked()
+    const { list: l } = await list(b)
+    const o = ok(await tryClean(b, { list: l.id, items: 'all' })) as unknown as Opened
+    await kit.done(o.sleep.id, cora.key)
+    ok(await kit.undoSleep(o.sleep.id))
+    refused(await tryClean(b, { list: l.id, items: 'all', again: true }), 409, 'list_over')
+  })
+
+  it('the same request again, while it is open, adds nothing and gets the same answer', async () => {
+    const { b, proposal, sick } = await blocked()
+    const { list: l } = await list(b)
+    await byHand(b, edit('law', 1))
+    const first = ok(await tryClean(b, { list: l.id, items: 'all' })) as unknown as Opened
+    const was = await kit.rows()
+    const again = ok(await tryClean(b, { list: l.id, items: 'all' })) as unknown as Opened
+    assert.deepEqual([again.permit, again.again, again.resumed], [first.permit, first.again, true])
+    assert.deepEqual(again.again, [{ kind: 'proposal', id: proposal }])
+    assert.deepEqual(await kit.rows(), was)
+    // The same things by their names, in another order; and other things are another yes.
+    const { b: c, proposal: p, sick: s } = await blocked()
+    const { list: m } = await list(c)
+    for (const items of [
+      [p, s],
+      [s, p],
+    ])
+      ok(await tryClean(c, { list: m.id, items }))
+    assert.equal((await rowsOf(c)).length, 1)
+    ok(await tryClean(c, { list: m.id, items: [s] }))
+    assert.equal((await rowsOf(c)).length, 2)
+    assert.ok(sick)
+  })
+
+  it('a person stops it: no key of whoever opened it opens another, until its 2 hours are over or they ask again', async () => {
+    const { b } = await blocked()
+    const other = await w.token(cora.id)
+    const o = await clean(b)
+    w.advance(1000)
+    ok(await end(o.sleep.id))
+    w.advance(1000)
+    const open = async (key: string, more: Json = {}) =>
+      tryClean(b, { list: (await list(b, [], key)).list.id, items: 'all', ...more }, key)
+    assert.match(refused(await open(other), 409, 'sleep_stopped').message, /stopped that cleanup/)
+    // A Sleep of that other key is as it was: each key is told of its own.
+    await kit.done((await kit.open(b, other)).sleep.id, other)
+    // Another curator is another person.
+    const dora = await w.person('Dora')
+    await w.member(b.slug, dora.id, 'curator')
+    const hers = ok(await open(dora.key)) as unknown as Opened
+    await kit.done(hers.sleep.id, dora.key)
+    const next = ok(await open(other, { again: true })) as unknown as Opened
+    await kit.done(next.sleep.id, other)
+    w.advance(1000)
+    ok(await open(cora.key))
+
+    const { b: c } = await blocked()
+    const first = await clean(c)
+    ok(await end(first.sleep.id))
+    w.advance(2 * HOUR)
+    ok(await tryClean(c, { list: (await list(c)).list.id, items: 'all' }))
+  })
+
+  it('a list from before the stop is no good for another key of theirs either, nor one of the same moment', async () => {
+    const { b } = await blocked()
+    const other = await w.token(cora.id)
+    const o = await clean(b)
+    const { list: l } = await list(b, [], other)
+    const { list: mine } = await list(b)
+    ok(await end(o.sleep.id))
+    refused(await tryClean(b, { list: l.id, items: 'all', again: true }, other), 409, 'list_over')
+    refused(await tryClean(b, { list: mine.id, items: 'all', again: true }), 409, 'list_over')
+    // That somebody else's was stopped says nothing of this one.
+    const { b: c } = await blocked()
+    const { list: m } = await list(c)
+    w.advance(1000)
+    ok(await end((await kit.open(c, cole.key)).sleep.id))
+    ok(await tryClean(c, { list: m.id, items: 'all' }))
+  })
+
+  it('undoing one that changed nothing ends it, and its permission; a Sleep goes on', async () => {
+    const { b } = await blocked()
+    const o = await clean(b)
+    assert.equal(ok(await kit.undoSleep(o.sleep.id)).alreadyUndone, true)
+    const row = await kit.row(o.sleep.id)
+    assert.deepEqual([row.state, row.stopped_by], ['left', cora.id])
+    assert.equal(await covers(b, o.sleep.session), null)
+    refused(await tryClean(b, { list: (await list(b)).list.id, items: 'all' }), 409, 'sleep_stopped')
+
+    const { b: c } = await blocked()
+    const { sleep } = await kit.open(c, cole.key)
+    ok(await kit.undoSleep(sleep.id))
+    assert.equal((await kit.row(sleep.id)).state, 'open')
+    // Whoever may undo and may not end one does not end it so.
+    const { b: d } = await blocked()
+    const p = await clean(d)
+    await kit.letWrite(d, cole.key)
+    ok(await w.call(cole.key, 'POST', `/v1/sleeps/${p.sleep.id}/undo`, {}))
+    assert.equal((await kit.row(p.sleep.id)).state, 'open')
+  })
+
+  it('a connected app is one key across those its refreshes hand out', async () => {
+    const { b, sick } = await blocked()
+    const first = await w.app(cora.id, [b.id])
+    const k1 = typeof first === 'string' ? first : (first as { key: string }).key
+    const { list: l } = await list(b, [], k1)
+    const k2 = await kit.refreshed(k1)
+    const o = ok(await tryClean(b, { list: l.id, items: 'all' }, k2)) as unknown as Opened
+    assert.ok((await permit(b, o.sleep.session, await kit.refreshed(k2)))?.pages.has(sick))
+  })
+
+  it('what the permission holds is each thing as it was shown last', async () => {
+    const { b, proposal, sick } = await blocked()
+    const o = await clean(b)
+    const of = async () =>
+      (await permit(b, o.sleep.session)) as NonNullable<Awaited<ReturnType<typeof permit>>>
+    const thing = (await of()).proposals.get(proposal)?.thing
+    assert.match(String(thing?.version), /^[0-9a-f]{64}$/)
+    assert.deepEqual(
+      Object.values(thing?.pages ?? {}).map((s) => s.r),
+      [1],
+    )
+    assert.ok(thing?.pages[await idOf(b, 'law')])
+    const stored = await w.db.one('SELECT version FROM cleanup_permit_items WHERE target_id = $1', [proposal])
+    assert.equal(stored?.version, thing?.version)
+    w.advance(1000)
+    await byHand(b, edit('sick', 1, 'See [[nowhere]] and [[law]] still.'))
+    const { permit: later } = await clean(b)
+    assert.deepEqual(
+      [(await of()).pages.get(sick)?.state.r, (await of()).pages.get(sick)?.permit],
+      [2, later.id],
+    )
+  })
+
+  it('L4: what else changes a thing, and what does not', async () => {
+    // A page that links since to the one a merge takes in.
+    const b = await brain()
+    for (const a of ['old', 'law']) await byHand(b, create(a))
+    await protect(b, 'law')
+    const merge = await waits(b, [{ op: 'merge', address: 'law', from: 'old', body: 'Both.', reason: 'So.' }])
+    const { list: l } = await list(b)
+    await byHand(b, create('late', { links: [{ kind: 'related', to: 'old' }] }))
+    assert.deepEqual(refused(await tryClean(b, { list: l.id, items: 'all' }), 409, 'list_changed').again, [
+      { kind: 'proposal', id: merge },
+    ])
+    // The correction of the page, or of an address with no page, says another thing.
+    const c = await brain()
+    for (const a of ['law', 'port']) await byHand(c, create(a))
+    await protect(c, 'law')
+    const [of, there] = [await correct(c, 'port'), await correct(c, 'new', 'Not that one.', true)]
+    const makes = await waits(c, [create('new'), edit('law', 1)])
+    const { list: m } = await list(c, ['port'])
+    for (const id of [of, there])
+      ok(
+        await w.callWeb(cora.web, 'PATCH', `/v1/entries/${id}`, {
+          content: 'It is quite another thing.',
+          baseRevision: 1,
+        }),
+      )
+    assert.deepEqual(refused(await tryClean(c, { list: m.id, items: 'all' }), 409, 'list_changed').again, [
+      { kind: 'proposal', id: makes },
+      { kind: 'page', id: await idOf(c, 'port') },
+    ])
+    // A mark taken off and made again.
+    const { b: d, sick } = await blocked()
+    await mark(d, 'sick', 'nowhere')
+    const { list: n } = await list(d, ['sick'])
+    w.advance(5000)
+    await mark(d, 'sick', 'nowhere', false)
+    await mark(d, 'sick', 'nowhere', true, 'Of another day.')
+    assert.deepEqual((ok(await tryClean(d, { list: n.id, items: 'all' })) as unknown as Opened).again, [
+      { kind: 'page', id: sick },
+    ])
+    // What an agent marked changes nothing, nor a part that applied already and went on.
+    const { b: e } = await blocked()
+    await different(e, 'sick', 'law', 'k')
+    const { list: q } = await list(e)
+    await w.db.query(
+      "UPDATE wiki_health_ok SET marked_at = marked_at + interval '1 day' WHERE brain_id = $1",
+      [e.id],
+    )
+    assert.deepEqual((ok(await tryClean(e, { list: q.id, items: 'all' })) as unknown as Opened).again, [])
+    const f = await brain()
+    for (const a of ['law', 'free']) await byHand(f, create(a))
+    await protect(f, 'law')
+    ok(await kit.propose(f, cole.key, [edit('free', 1), edit('law', 1)]))
+    const { list: g } = await list(f)
+    await byHand(f, edit('free', 2, 'By hand.'))
+    assert.deepEqual((ok(await tryClean(f, { list: g.id, items: 'all' })) as unknown as Opened).again, [])
+  })
+
+  it('500 characters of words are kept whole; and the event of one left half done calls it a cleanup', async () => {
+    const { b } = await blocked()
+    const o = await clean(b, 'all', { words: 'x'.repeat(500) })
+    assert.equal(String((await rowsOf(b))[0]?.words).length, 500)
+    ok(await end(o.sleep.id))
+    const event = await w.db.one(
+      "SELECT label FROM events WHERE kind = 'session.closed' AND target_id = $1",
+      [o.sleep.session],
+    )
+    assert.equal(event?.label, 'Cleanup left half done')
+  })
+
+  it('purging the summary of a cleanup takes its own title for no text', async () => {
+    for (const words of ['Cleanup', 'Yes, a "Cleanup" of all.']) {
+      const { b } = await blocked()
+      const o = await clean(b, 'all', { words })
+      await kit.done(o.sleep.id, cora.key, { summary: 'It went through some private matter of the gates.' })
+      const s = await w.db.one('SELECT summary_entry_id AS id FROM sessions WHERE id = $1', [o.sleep.session])
+      await purgeEntry(String(s?.id))
+      assert.equal((await rowsOf(b))[0]?.words, words)
+    }
   })
 
   it('whoever curates no more while it waits for its turn opens nothing', async () => {

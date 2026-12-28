@@ -161,7 +161,65 @@ describe('a cleanup is no Sleep', { skip: skipPg }, () => {
     assert.equal(await kit.revision(b, 'p/1'), 1)
     ok(await propose(b, cole.key, [edit('p/1', 1)]))
     refused(await propose(b, cole.key, [edit('p/2', 1)]), 409, 'sleep_full')
+    // Full, it may still undo each change it made.
+    const [last] = await w.db.query(
+      'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC',
+      [it.id],
+    )
+    ok(await kit.undoChange(String(last?.id), cole.key))
+    refused(await propose(b, cole.key, [edit('p/2', 1)]), 409, 'sleep_full')
     await w.db.query('DELETE FROM wiki_change_parts WHERE change_id = $1 AND part > 0', [undo])
     ok(await kit.undoChange(undo, cole.key))
+  })
+
+  it('what it writes by undoing an undo of its own counts as any change', async () => {
+    const b = await brain()
+    await pages(b, 3)
+    await kit.letWrite(b, cole.key)
+    const it = await cleanup(b)
+    const newest = async () =>
+      String(
+        (
+          await w.db.one(
+            'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1',
+            [it.id],
+          )
+        )?.id,
+      )
+    ok(await propose(b, cole.key, [edit('p/0', 1)]))
+    ok(await kit.undoChange(await newest(), cole.key))
+    ok(await kit.undoChange(await newest(), cole.key))
+    // As if doing it again had written in all the pages there may be but the first.
+    const redone = await newest()
+    const cols = (
+      await w.db.query(
+        "SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'wiki_change_parts' AND column_name NOT IN ('change_id', 'part')",
+      )
+    ).map((r) => String(r.c))
+    await w.db.query(
+      `INSERT INTO wiki_change_parts (change_id, part, ${cols.join(', ')})
+       SELECT x.change_id, i, ${cols.map((n) => `x.${n}`).join(', ')} FROM wiki_change_parts x, generate_series(1, $2::int) i WHERE x.change_id = $1`,
+      [redone, CLEANUP.writes - 2],
+    )
+    assert.match(refused(await propose(b, cole.key, [edit('p/1', 1)]), 409, 'sleep_full').message, /did 800/)
+    // And that redo it may undo, for it is of a change of its own.
+    await w.db.query('DELETE FROM wiki_change_parts WHERE change_id = $1 AND part > 0', [redone])
+    ok(await propose(b, cole.key, [edit('p/1', 1)]))
+  })
+
+  it('the correction of an undone cleanup, and what stands in its way, call it a cleanup', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const it = await cleanup(b)
+    ok(await propose(b, cole.key, [edit('p/0', 1)]))
+    await kit.byHand(b, edit('p/0', 2, 'By hand.'))
+    const no = refused(await undoSleep(it.id), 409, 'undo_conflict')
+    assert.match(no.message, /after this cleanup/)
+    assert.doesNotMatch(`${no.message} ${no.howToProceed}`, /Sleep/)
+    ok(await undoSleep(it.id, { overwrite: ['p/0'], comment: 'Not so.' }))
+    const said = await w.db.one("SELECT title FROM entries WHERE brain_id = $1 AND type = 'correction'", [
+      b.id,
+    ])
+    assert.equal(said?.title, 'Undone: Cleanup')
   })
 })

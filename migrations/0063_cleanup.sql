@@ -12,7 +12,7 @@ CREATE TABLE cleanup_lists (
   key_id      text NOT NULL,
   account_id  text NOT NULL REFERENCES accounts(id),
   made_at     timestamptz NOT NULL,
-  -- How many purges the wiki had: any since, and all of it is shown again.
+  -- How many purges the brain had, of its wiki and its journal: any since, and all of it is shown again.
   purges      integer NOT NULL,
   -- [{kind, id, version, pages}], as in cleanup_permit_items.
   items       jsonb NOT NULL,
@@ -34,8 +34,12 @@ CREATE TABLE cleanup_permits (
   sleep_id   text NOT NULL REFERENCES sleeps(id) ON DELETE CASCADE,
   account_id text NOT NULL REFERENCES accounts(id),
   key_id     text NOT NULL,
+  -- With which list (cleanup_lists), which is for one cleanup; and what was asked for of it, as a digest of ids: the same
+  -- request again is the same yes.
+  list_id    text NOT NULL,
+  request    text NOT NULL,
   at         timestamptz NOT NULL,
-  -- How many purges the wiki had when they were shown it: any since, and it covers nothing.
+  -- How many purges the brain had when they were shown it: any since, and it covers nothing.
   purges     integer NOT NULL,
   -- told: the agent says that the person did. asked: they answered the question that rsc-brain put to them.
   how        text NOT NULL CHECK (how IN ('asked', 'told')),
@@ -44,9 +48,10 @@ CREATE TABLE cleanup_permits (
   -- With which words. With room for the marks of a purge.
   words      text NOT NULL CHECK (length(words) <= 650),
   -- The entry or the page that says those same words, when the agent had read it.
-  seen_in    text
+  seen_in    text,
+  UNIQUE (sleep_id, list_id, request)
 );
-CREATE INDEX cleanup_permits_sleep ON cleanup_permits (sleep_id);
+CREATE INDEX cleanup_permits_list ON cleanup_permits (list_id);
 CREATE INDEX cleanup_permits_brain ON cleanup_permits (brain_id);
 
 -- What each yes covers, as it was shown.
@@ -65,5 +70,7 @@ CREATE TABLE cleanup_permit_items (
 );
 
 -- In v0.25.0 an account that lost its confirmed email because an administrator gave it to another was not left in doubt
--- (src/domain/accounts.ts, notOthers). Every person had one until then, so whoever has none lost it.
-UPDATE accounts SET email_unsure = true WHERE kind = 'person' AND confirmed_email IS NULL;
+-- (src/domain/accounts.ts, notOthers). Every person had one until then, so whoever has none lost it. Not those whose owner got
+-- the account back already, with a link for a new password: they sign in with an address of nobody (guards.ts, NOBODYS).
+UPDATE accounts SET email_unsure = true
+ WHERE kind = 'person' AND confirmed_email IS NULL AND email NOT LIKE '%@no-email.invalid';
