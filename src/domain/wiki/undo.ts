@@ -754,7 +754,7 @@ export async function undoParts(
 // The operations of the proposal behind the parts undone are «undone»; a part of it still waiting that needs one of them
 // (directly or through others) cannot apply any more, so it is discarded with the undo, «undone» too (review round 1,
 // U3). Returns the discarded parts.
-async function discardWith(
+export async function discardWith(
   ctx: Ctx,
   proposalId: string,
   todo: { opIndex?: number | null }[],
@@ -770,7 +770,8 @@ async function discardWith(
     [proposalId, [...undone]],
   )
   const deps = dependencies(rows.map((r) => r.op))
-  const gone = new Set(undone)
+  // Also one undone before, for a proposal that had been returned meanwhile (undo-sleep.ts).
+  const gone = new Set([...undone, ...rows.filter((r) => r.status === 'undone').map((r) => Number(r.idx))])
   const out: number[] = []
   let grew = true
   while (grew) {

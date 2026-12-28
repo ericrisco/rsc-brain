@@ -72,6 +72,8 @@ type Loaded = {
   // The permission of the cleanup, when it covers this proposal; and whether the key decides by it alone.
   allowed: Allowed | null
   only: boolean
+  // The permission of the cleanup covered it, and it changed since: a key that may decide by itself does, but where it may not.
+  changed: boolean
 }
 const loadToDecide = (ctx: Ctx, id: string): Promise<Loaded> => inTurn(ctx, (lock) => load(ctx, id, lock))
 async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise<Loaded> {
@@ -81,6 +83,7 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
   const web = ctx.who.credential.kind === 'web'
   const standing = web || (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock))
   let allowed: Allowed | null = null
+  let changed = false
   let reads = false
   if (!web && decide && !lock) {
     // Before the turn nothing of the cleanup is locked: whoever has the turn may be waiting for it.
@@ -90,6 +93,7 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
     const covers = all ? await coversProposal(ctx, brain.id, all, id) : null
     // One that was decided already goes on, for a retry to get its decision again, or to be told of it (stillAsSeen).
     const over = covers !== 'no' && !DECIDABLE.has(row.status)
+    changed = covers === 'changed' && DECIDABLE.has(row.status)
     if (all && covers === 'yes') allowed = all
     else if (!standing && !(all && over))
       throw all ? (covers === 'changed' ? changedSinceShown() : notCovered()) : notThisKey()
@@ -119,6 +123,7 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
     byKey,
     allowed,
     only: decide && !standing,
+    changed,
   }
 }
 
@@ -366,7 +371,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
   let failure: ApplyError | null = null
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey, curator, allowed, only } = await loadToDecide(c, id)
+    const { row, brainId, byKey, curator, allowed, only, changed } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, [
       'approve',
       id,
@@ -522,7 +527,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       // fail whole so the curator retries, instead of recording it on the proposal.
       const code = (err as { code?: string }).code
       // And what a key may not decide is no fault of the proposal, which goes on waiting for a person.
-      if (code === 'waits_for_person') throw err
+      if (code === 'waits_for_person') throw changed ? changedSinceShown() : err
       if (code === '40P01' || code === '55P03' || code === '40001') throw err
       const e =
         err instanceof ApplyError ? err : new ApplyError(undefined, 'the change could not be applied.')
@@ -627,11 +632,12 @@ export async function returnProposal(
   checkRequestKey(input.requestKey)
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey, curator, allowed, only } = await loadToDecide(c, id)
+    const { row, brainId, byKey, curator, allowed, only, changed } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
     // What goes back leaves a correction: said before any work, and not at the end of it (webCorrection). Not what a person
     // allowed their agent to return: its words are not theirs, so they stay in the proposal, where its author reads them.
+    if (changed) throw changedSinceShown()
     if (!allowed && !only)
       await refuseInSleep(c, brainId, 'write corrections, and what is returned leaves one')
     const ops = await stillAsSeen(c, row, input.fingerprint, curator)

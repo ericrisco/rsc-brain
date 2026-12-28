@@ -17,7 +17,7 @@
 //     again with their pages (cleanup-marks.ts). What it approved stays decided, as the proposals of a Sleep.
 //   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
 //     entry goes back to whatever superseded it before, if anything did.
-import { AppError, conflict, notFound } from '../../core/errors.ts'
+import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Brain, brainWith, type Ctx, ok, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
@@ -27,6 +27,7 @@ import { keptLinks, mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
 import { type Did, pagesNow } from './standing.ts'
 import { inTurn } from './turn.ts'
 import {
+  discardWith,
   type InGroup,
   onceFor,
   type Refusal,
@@ -188,7 +189,7 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
     // Its session is over, and nothing of this is of it.
     const { session, ...rest } = c
     const mine = session === undefined || session === sleep.session_id ? rest : c
-    const { out, did } = await undoAll(mine, brain, sleep, {
+    const { out, did } = await undoAll(mine, { brain, role }, sleep, {
       ...input,
       ...(comment === undefined ? {} : { comment }),
     })
@@ -223,7 +224,7 @@ async function mayUndoSleep(
 // joined by somebody else too.
 async function undoAll(
   c: Ctx,
-  brain: Brain,
+  { brain, role }: { brain: Brain; role: string },
   sleep: Row,
   input: UndoSleepInput,
 ): Promise<{ out: Kept; did: boolean }> {
@@ -325,6 +326,12 @@ async function undoAll(
   const untouched = ownUndos(changes, partsBy)
   const left = changes.filter((x) => !untouched.has(String(x.id)))
   const sentBack = await returnedIn(db, String(sleep.id))
+  // A curator allowed that it was returned, so only a curator makes it wait again.
+  if (sentBack.length > 0 && role !== 'curator')
+    throw denied(
+      `This ${named(sleep.kind)} returned ${sentBack.length} proposal${sentBack.length === 1 ? '' : 's'}, and only a curator makes them wait again. Nothing was undone.`,
+      'Leave it, and tell the person: a curator undoes it in the log of the wiki, in the web, or with their own key.',
+    )
   if (
     joined.length === 0 &&
     sentBack.length === 0 &&
@@ -357,6 +364,12 @@ async function undoAll(
   const discarded: { proposal: string; parts: number[] }[] = []
   const overwritten = new Map<string, { revisions: Set<number>; leftAsIs: Set<string> }>()
   const done: Row[] = []
+  // Before the changes are undone: a part that needs one that is taken back goes with it, as one that waited all the time.
+  await waitAgain(db, String(sleep.id), sentBack)
+  for (const id of sentBack) {
+    const gone = await discardWith(c, id, [])
+    if (gone.length > 0) discarded.push({ proposal: id, parts: gone })
+  }
   const looked: Before | null = personInWeb(c) ? await beforeUndo(c, brain.id, [...pages.keys()]) : null
 
   for (const change of left) {
@@ -437,7 +450,6 @@ async function undoAll(
     [...returned].filter((p) => stays.has(p.page)),
   )
   const { separated, still } = await separate(c, brain.id, joined)
-  await waitAgain(db, String(sleep.id), sentBack)
   if (looked && undone.size > 0)
     await broughtBack(c, brain.id, { ...looked, pages: new Set(undone.keys()) }, input.comment ?? '')
   const correction =
@@ -454,6 +466,14 @@ async function undoAll(
     "SELECT id FROM proposals WHERE sleep_id = $1 AND status IN ('pending', 'partially_applied') ORDER BY created_at, id",
     [sleep.id],
   )
+  // Not those of which nothing is left to decide.
+  const waitsAgain = await db.query<{ id: string }>(
+    "SELECT id FROM proposals WHERE id = ANY($1) AND status IN ('pending', 'partially_applied')",
+    [sentBack],
+  )
+  const again = sentBack.filter((id) => waitsAgain.some((p) => p.id === id))
+  const lost = new Map<string, number[]>()
+  for (const d of discarded) lost.set(d.proposal, [...(lost.get(d.proposal) ?? []), ...d.parts])
   const pair = (r: Row): Pair => ({ from: String(r.from_id), to: String(r.to_id) })
   // Where each page is now: undoing the last changes of one that stays may have moved it.
   const moved = new Map([...pages.values()].map((p) => [p.address, undone.get(p.id)?.address ?? p.address]))
@@ -484,9 +504,9 @@ async function undoAll(
               : 'person') as (typeof STILL)[number],
         })),
     ],
-    discarded,
+    discarded: [...lost].map(([proposal, its]) => ({ proposal, parts: its.sort((a, b) => a - b) })),
     waiting: waiting.map((p) => p.id),
-    ...(sentBack.length > 0 ? { waitingAgain: sentBack } : {}),
+    ...(again.length > 0 ? { waitingAgain: again } : {}),
     ...(correction ? { correction } : {}),
     ...(overwritten.size > 0
       ? {

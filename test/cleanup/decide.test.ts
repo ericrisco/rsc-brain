@@ -231,6 +231,33 @@ describe('deciding what waits, in a cleanup with permission', { skip: skipPg }, 
     ok(await decide(id, 'approve', o.sleep.session, { baseReviewed: [0] }))
   })
 
+  it('C7: with the permission to write, of one that was allowed and changed since it says to list it again', async () => {
+    const b = await law()
+    const id = await waits(b, [edit('law', 1)])
+    await kit.letWrite(b, cora.key)
+    const o = await clean(b)
+    w.advance(1000)
+    await correct(b, 'law')
+    const e = refused(await decide(id, 'return', o.sleep.session), 409, 'changed_since_shown')
+    assert.match(e.howToProceed, /List what is blocked again/)
+    assert.equal((await statusOf(id)).status, 'pending')
+    // It decides it by itself where it needs no permission of anybody, as before.
+    ok(await decide(id, 'approve', o.sleep.session))
+    // What a person marked is not its to take off: with the permission of the cleanup it was.
+    const c = await law()
+    await byHand(c, { op: 'link', address: 'law', kind: 'contradicts', to: 'free', reason: 'R.' })
+    await kit.debate(c, 'law', 'free')
+    await kit.letWrite(c, cora.key)
+    const drop = { op: 'unlink', address: 'law', kind: 'contradicts', to: 'free', reason: 'R.' }
+    const two = await waits(c, [drop])
+    const p = await clean(c)
+    w.advance(1000)
+    await correct(c, 'law')
+    refused(await decide(two, 'approve', p.sleep.session), 409, 'changed_since_shown')
+    await clean(c)
+    ok(await decide(two, 'approve', p.sleep.session))
+  })
+
   it('a retry gets the same decision; another decision is told that there is one', async () => {
     const b = await law()
     const [one, two] = [await waits(b, [edit('law', 1)]), await waits(b, [create('new'), edit('law', 1)])]

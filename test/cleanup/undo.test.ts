@@ -98,7 +98,11 @@ describe('undoing a cleanup with permission', { skip: skipPg }, () => {
     const o = await clean(b)
     for (const id of [one, two]) ok(await decide(id, 'return', o.sleep.session))
     await kit.done(o.sleep.id, cora.key)
-    // It changed no page: there is something to undo all the same.
+    // It changed no page: there is something to undo all the same, and it is told so.
+    const { sleeps } = ok(await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/wiki/log`)) as {
+      sleeps: Record<string, { undoable: boolean }>
+    }
+    assert.notEqual(sleeps[o.sleep.id]?.undoable, false)
     const out = ok(await undoSleep(o.sleep.id))
     assert.deepEqual([out.undone, out.waitingAgain], [[], [one, two]])
     assert.deepEqual([await proposal(one), await proposal(two)], was)
@@ -115,6 +119,81 @@ describe('undoing a cleanup with permission', { skip: skipPg }, () => {
     assert.equal((await proposal(one)).status, 'returned')
     assert.equal((await correctionsOf(b)).length, 1)
   })
+
+  it('only a curator makes what it returned wait again: the key of anybody else undoes nothing of it', async () => {
+    const b = await brain()
+    for (const a of ['law', 'free']) await byHand(b, create(a))
+    await protect(b, 'law')
+    const id = await waits(b, [edit('law', 1)])
+    const o = await clean(b)
+    ok(await decide(id, 'return', o.sleep.session))
+    ok(await inIt(b, o.sleep.session, [edit('free', 1)]))
+    await kit.done(o.sleep.id, cora.key)
+    await kit.letWrite(b, cole.key)
+    const undo = (key: string, more: Json = {}) => w.call(key, 'POST', `/v1/sleeps/${o.sleep.id}/undo`, more)
+    const undoable = async (key: string) => {
+      const { sleeps } = ok(await w.call(key, 'GET', `/v1/brains/${b.slug}/wiki/log`)) as {
+        sleeps: Record<string, { undoable: boolean }>
+      }
+      return sleeps[o.sleep.id]?.undoable
+    }
+    for (const more of [{}, { partial: true }]) {
+      const e = refused(await undo(cole.key, more), 403, 'forbidden')
+      assert.match(`${e.message} ${e.howToProceed}`, /returned 1 proposal.*a curator/s)
+    }
+    assert.deepEqual([(await proposal(id)).status, await revision(b, 'free')], ['returned', 2])
+    assert.equal((await kit.row(o.sleep.id)).undone_at, null)
+    // The key of a curator, with the permission to write, may.
+    await kit.letWrite(b, cora.key)
+    assert.equal(await undoable(cora.key), true)
+    assert.deepEqual(ok(await undo(cora.key)).waitingAgain, [id])
+    assert.deepEqual([(await proposal(id)).status, await revision(b, 'free')], ['pending', 3])
+  })
+
+  it('and once nothing of what it returned is left, the key of a contributor undoes it as any Sleep', async () => {
+    const b = await brain()
+    for (const a of ['law', 'free']) await byHand(b, create(a))
+    await protect(b, 'law')
+    const id = await waits(b, [edit('law', 1)])
+    const o = await clean(b)
+    ok(await decide(id, 'approve', o.sleep.session))
+    await kit.letWrite(b, cole.key)
+    ok(await w.call(cole.key, 'POST', `/v1/sleeps/${o.sleep.id}/undo`, {}))
+    assert.equal(await revision(b, 'law'), 3)
+  })
+
+  // T1. A proposal of the agent in the cleanup: the page it creates is there at once, and its link from a protected page waits.
+  for (const sent of ['in the cleanup', 'before it'] as const)
+    it(`a returned part that needs one that the undo takes back does not wait: ${sent}`, async () => {
+      const b = await brain()
+      for (const a of ['law', 'port']) await byHand(b, create(a))
+      for (const a of ['law', 'port']) await protect(b, a)
+      const link = { op: 'link', address: 'law', kind: 'related', to: 'n/1', reason: 'R.' }
+      const { list: l } = await list(b, ['port'])
+      const early = sent === 'before it' ? ok(await kit.propose(b, cole.key, [create('n/1'), link])) : null
+      const o = ok(await tryClean(b, { list: l.id, items: [await idOf(b, 'port')] })).sleep as {
+        session: string
+        id: string
+      }
+      const r = early ?? ok(await inIt(b, o.session, [create('n/1'), link]))
+      const id = (r.proposal as { id: string }).id
+      w.advance(1000)
+      ok(await tryClean(b, { list: (await list(b)).list.id, items: [id] }))
+      ok(await decide(id, 'return', o.session))
+      // Of the one sent before, somebody undoes the page by hand.
+      if (early) ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${early.undo}/undo`, {}))
+      const out = ok(await undoSleep(o.id))
+      assert.deepEqual(await proposal(id), {
+        ...(await proposal(id)),
+        status: 'applied',
+        ops: ['undone', 'undone'],
+      })
+      assert.deepEqual(
+        [out.discarded, out.waiting, out.waitingAgain],
+        [[{ proposal: id, parts: [1] }], [], undefined],
+      )
+      assert.deepEqual((await list(b)).proposals, [])
+    })
 
   it('one still open that only returned something ends with its undo', async () => {
     const b = await brain()

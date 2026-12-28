@@ -97,6 +97,17 @@ export async function tellSleeps(
       ORDER BY created_at, id`,
     [ids],
   )
+  // What it returned with the permission of a person, and is so still (undo-sleep.ts, returnedIn).
+  const returned = new Set(
+    (
+      await db.query<{ sleep: string }>(
+        `SELECT DISTINCT c.sleep_id AS sleep FROM cleanup_permits c JOIN cleanup_permit_items i ON i.permit_id = c.id
+           JOIN proposals p ON p.id = i.target_id
+          WHERE c.sleep_id = ANY($1) AND i.kind = 'proposal' AND i.outcome = 'returned' AND p.status = 'returned' AND p.purged_at IS NULL`,
+        [ids],
+      )
+    ).map((r) => r.sleep),
+  )
   const { undo } = await mayWithChanges(ctx, brain, role)
   const running = rows.some((r) => r.state === 'open') ? await runningIn(ctx, brain.id) : null
   return new Map(
@@ -128,7 +139,8 @@ export async function tellSleeps(
           waiting: waiting.filter((p) => p.sleep === id).map((p) => p.id),
           undoable:
             undo &&
-            ([...there.values()].some((x) => x.goes) ||
+            (returned.has(id) ||
+              [...there.values()].some((x) => x.goes) ||
               joined.some((p) => p.status === 'active' && !p.person)),
         },
       ]

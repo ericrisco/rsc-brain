@@ -86,9 +86,11 @@ export async function openCleanup(ctx: Ctx, slug: string, input: OpenInput): Pro
     const covered = things.filter((t) => sameNow(t, now))
     if (covered.length === 0) throw allChanged(things)
     const id = newId('prm')
+    // After the one before, also in the same moment: of two that cover the same thing, the last counts (permitFor).
     await db.query(
       `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'told', $8, $9, $10, $11)`,
+       VALUES ($1, $2, $3, $4, $5,
+               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, 'told', $8, $9, $10, $11)`,
       [
         id,
         brain.id,
