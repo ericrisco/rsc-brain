@@ -97,6 +97,17 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
       ok(await decide(id, 'approve', session))
       assert.deepEqual(heldOf(await inIt(b, session, [edit('law', 2)])), [])
     })
+    it('not when the agent itself makes it be about another correction, that nobody was shown', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'port', 'far')
+      await correct(b, 'law')
+      await correct(b, 'port')
+      const other = await correct(b, 'far', 'Nor this.')
+      const s = await covering(b, ['law', 'port'])
+      const cites = { ...edit('law', 1), sources: [{ entryId: other }] }
+      assert.deepEqual(heldOf(await inIt(b, s.session, [cites, merge('law', 'port')])), [])
+      assert.deepEqual(heldOf(await inIt(b, s.session, [edit('law', 3)])), [['correction', true]])
+    })
     it('not with another correction since, nor with one of them written again, of either', async () => {
       for (const which of ['another', 'one', 'two'] as const) {
         const { b, s, one, two } = await cleaning()
