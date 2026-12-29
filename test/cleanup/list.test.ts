@@ -407,6 +407,140 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     assert.equal((await list(b)).proposals.length, 100)
   })
 
+  const going = async (b: B) => {
+    const get = async (after?: string) =>
+      ok(
+        await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup${after ? `?after=${after}` : ''}`),
+      ) as unknown as Listed
+    let last = (await get()).list.id
+    return async () => {
+      const l = await get(last)
+      last = l.list.id
+      return l
+    }
+  }
+  const shownIn = (l: Listed) => [...l.proposals.map((p) => p.title), ...addresses(l)]
+
+  it('C3: going on, what changed since it was shown comes again, once; and what is the same does not', async () => {
+    const b = await brain()
+    for (const a of ['law', 'port', 'sick'])
+      await byHand(b, create(a, { title: `Of ${a}`, body: a === 'sick' ? 'See [[nowhere]].' : 'Nothing.' }))
+    for (const a of ['law', 'port', 'sick']) await protect(b, a)
+    await waits(b, [edit('law', 1)], { title: 'One' })
+    await waits(b, [edit('port', 1)], { title: 'Two' })
+    const next = await going(b)
+    assert.deepEqual(shownIn(await next()), [])
+    await byHand(b, edit('law', 1, 'By hand.'))
+    const l = await next()
+    assert.deepEqual([shownIn(l), l.list.remaining], [['One'], 0])
+    assert.deepEqual(l.proposals[0]?.parts[0]?.older, { base: 1, current: 2 })
+    assert.doesNotMatch(l.guide, /all of what is blocked was shown/)
+    const none = await next()
+    assert.deepEqual([shownIn(none), none.list.remaining], [[], 0])
+    assert.match(none.guide, /all of what is blocked was shown/)
+    await correct(b, 'sick')
+    assert.deepEqual(shownIn(await next()), ['sick'])
+    assert.deepEqual(shownIn(await next()), [])
+    // A purge: the person may have been shown a text that is gone.
+    await w.db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [b.id])
+    assert.deepEqual(shownIn(await next()).sort(), ['One', 'Two', 'sick'])
+  })
+
+  it('C3: what the cleanup itself changes makes it come again once, when it would replace the newer text', async () => {
+    const b = await brain()
+    await byHand(b, create('law', { title: 'Law' }))
+    await byHand(b, create('port', { title: 'Port' }))
+    await protect(b, 'law')
+    for (const title of ['One', 'Two']) {
+      await waits(b, [edit('law', 1)], { title })
+      w.advance(1000)
+    }
+    await waits(b, [{ op: 'link', address: 'law', kind: 'related', to: 'port', reason: 'So.' }], {
+      title: 'Link',
+    })
+    const l = await list(b, ['law'])
+    const o = ok(await tryClean(b, { list: l.list.id, items: 'all' })) as unknown as Opened
+    let last = l.list.id
+    const next = async () => {
+      const x = ok(
+        await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${last}`),
+      ) as unknown as Listed
+      last = x.list.id
+      return [shownIn(x), x.list.remaining]
+    }
+    assert.deepEqual(await next(), [[], 0])
+    // Its agent goes on writing in the page: the list ends all the same.
+    ok(await kit.inIt(b, o.sleep.session, [edit('law', 1, 'Mine 1.')]))
+    assert.deepEqual(await next(), [['One', 'Two'], 0])
+    for (let i = 2; i < 6; i++) {
+      ok(await kit.inIt(b, o.sleep.session, [edit('law', i, `Mine ${i}.`)]))
+      assert.deepEqual(await next(), [[], 0], `${i}`)
+    }
+    // Somebody else's change is another thing: all of it comes again.
+    await byHand(b, edit('law', 6, 'By hand.'))
+    assert.deepEqual(await next(), [['One', 'Two', 'Link'], 0])
+    assert.deepEqual(await next(), [[], 0])
+  })
+
+  it('C3: what was never shown goes before what changed', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const id = await waits(b, [edit('law', 1)], { title: 'P' })
+    for (const [table, key] of [
+      ['proposals', 'id'],
+      ['proposal_ops', 'proposal_id'],
+    ])
+      await w.db.query(
+        `INSERT INTO ${table} SELECT (jsonb_populate_record(x, jsonb_build_object('${key}', 'prp_y' || i))).* FROM ${table} x, generate_series(1, 149) i WHERE x.${key} = $1`,
+        [id],
+      )
+    const one = await list(b)
+    await byHand(b, edit('law', 1, 'By hand.'))
+    const get = async (after: string) =>
+      ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${after}`)) as unknown as Listed
+    const [two, was] = [await get(one.list.id), new Set(one.proposals.map((p) => p.id))]
+    const news = two.proposals.map((p) => !was.has(p.id))
+    assert.deepEqual([news.filter(Boolean).length, news.lastIndexOf(true), two.list.remaining], [50, 49, 50])
+    const three = await get(two.list.id)
+    assert.deepEqual([three.proposals.length, three.list.remaining], [50, 0])
+    assert.equal((await get(three.list.id)).proposals.length, 0)
+  })
+
+  it('C4: two pages that a person said are different, each merged into another since: the reason, and it can be allowed', async () => {
+    const b = await brain()
+    for (const [a, title] of [
+      ['a', 'Port hours'],
+      ['b', 'Port hours'],
+      ['c', 'Zeta'],
+      ['d', 'Omega'],
+    ] as const)
+      await byHand(b, create(a, { title }))
+    await different(b, 'a', 'b')
+    const merge = (address: string, from: string) => ({
+      op: 'merge',
+      address,
+      from,
+      body: 'Both.',
+      reason: 'So.',
+    })
+    await byHand(b, merge('c', 'a'))
+    await byHand(b, merge('d', 'b'))
+    const id = await waits(b, [merge('c', 'd')])
+    const l = await list(b, ['c', 'd'])
+    assert.deepEqual(l.proposals[0]?.parts, [
+      part(0, 'merge', 'c', { c: ['marked'], d: ['marked'] }, { from: 'd' }),
+    ])
+    assert.deepEqual([addresses(l).sort(), l.free], [['c', 'd'], []])
+    const o = ok(await tryClean(b, { list: l.list.id, items: 'all' })) as unknown as Opened
+    ok(await kit.decide(id, 'approve', o.sleep.session))
+    ok(await kit.undoSleep(o.sleep.id))
+    assert.deepEqual(
+      (await list(b, ['c', 'd'])).pages.map((p) => p.why),
+      [['marked'], ['marked']],
+    )
+  })
+
   it('C3: only after the last list of the key, and in its 2 hours', async () => {
     const b = await brain()
     await byHand(b, create('law'))

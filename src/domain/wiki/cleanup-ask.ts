@@ -199,12 +199,19 @@ async function messageOf(
   ].join(' ')
 }
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+// The marks that quote in any script, and those that look like them, for which Unicode has no class of its own.
+const QUOTES =
+  /[\p{QMark}\p{Pi}\p{Pf}\u02ba\u02dd\u02ee\u05f4\u2033\u2034\u2036\u2037\u2057\u275b-\u2760\u276e\u276f\u3003\u{1f676}-\u{1f678}]/gu
+// What a program may turn into a link.
+const LINKS = /(?:[a-z][a-z0-9+.-]*:\/\/|www\d*\.|(?:mailto|tel|sms|javascript|data):(?=\S))\S*/gi
 // Text that somebody wrote, inside a question of ours: in one line, cut, with no quotes to close these nor links to follow.
 const quoted = (text: string): string => {
   const plain = text
+    // Letters and signs that are others in another width, as those.
+    .normalize('NFKC')
     .replace(/[\p{C}\p{Z}\s]+/gu, ' ')
-    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, '(link)')
-    .replace(/["“”«»„‟]/g, "'")
+    .replace(LINKS, '(link)')
+    .replace(QUOTES, "'")
     .trim()
   return `“${plain.length > ASK.title ? `${plain.slice(0, ASK.title - 1).trimEnd()}…` : plain}”`
 }

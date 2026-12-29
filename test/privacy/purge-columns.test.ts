@@ -61,7 +61,7 @@ const NONE: Record<string, string> = {
   ...of('brains', 'pending_curator_email', PEOPLE),
   ...of('cleanup_lists', 'key_id', ID),
   ...of('cleanup_lists', 'items asked_for', 'ids, with the revision of each page, and digests'),
-  ...of('cleanup_lists', 'shown', ID),
+  ...of('cleanup_lists', 'shown', 'ids, each with a digest and numbers'),
   ...of('cleanup_lists', 'state_hash', SECRET),
   ...of('cleanup_permits', 'key_id seen_in list_id', ID),
   ...of('cleanup_permits', 'request', 'a digest of ids'),

@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
+import { nowAt } from './apply.ts'
 import { citedCorrections, correctionsOf } from './corrected.ts'
 import type { Op, Source } from './model.ts'
 import { declaresAgainst, givesAddress, writesTo } from './parts.ts'
@@ -112,13 +113,21 @@ export async function pagesNow(
   }
 }
 
+// The two pages that a person said are different, or are fine as they are, in a mark `m`: while it stands (apply.ts,
+// settledPairs), those that each was merged into since, if it was.
+const pairNow = () => `wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
+      CROSS JOIN LATERAL (SELECT ${nowAt('p')} AS a, ${nowAt('q')} AS b) at
+     WHERE m.brain_id = $1 AND m.key_name IS NULL AND at.a <> at.b AND (at.a = ANY($2) OR at.b = ANY($2))`
+
 // What people marked as fine of each of these pages: a problem of the health, or a known debate with another.
 async function marksOf(db: Db, brainId: string, ids: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>()
   if (ids.length === 0) return out
   const rows = await db.query<{ a: string; b: string | null; what: string }>(
-    `SELECT page_id AS a, other_page AS b, json_build_array(kind, page_id, other_page, to_address, entry_id, marked_at)::text AS what
-       FROM wiki_health_ok WHERE brain_id = $1 AND key_name IS NULL AND (page_id = ANY($2) OR other_page = ANY($2))
+    `SELECT page_id AS a, NULL AS b, json_build_array(kind, page_id, other_page, to_address, entry_id, marked_at)::text AS what
+       FROM wiki_health_ok WHERE brain_id = $1 AND key_name IS NULL AND other_page IS NULL AND page_id = ANY($2)
+     UNION ALL
+     SELECT at.a, at.b, json_build_array(m.kind, m.page_id, m.other_page, m.to_address, m.entry_id, m.marked_at)::text FROM ${pairNow()}
      UNION ALL
      SELECT page_a, page_b, json_build_array('conflicts', page_a, page_b, acknowledged_at)::text
        FROM wiki_debates WHERE brain_id = $1 AND key_name IS NULL AND (page_a = ANY($2) OR page_b = ANY($2))
@@ -323,8 +332,7 @@ async function markedWith(db: Db, brainId: string, ids: string[]): Promise<Map<s
   for (const r of await db.query<{ a: string; b: string }>(
     `SELECT page_a AS a, page_b AS b FROM wiki_debates
       WHERE brain_id = $1 AND key_name IS NULL AND (page_a = ANY($2) OR page_b = ANY($2))
-     UNION SELECT page_id, other_page FROM wiki_health_ok
-      WHERE brain_id = $1 AND key_name IS NULL AND other_page IS NOT NULL AND (page_id = ANY($2) OR other_page = ANY($2))`,
+     UNION SELECT at.a, at.b FROM ${pairNow()}`,
     [brainId, ids],
   ))
     for (const [x, y] of [

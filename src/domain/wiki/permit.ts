@@ -79,10 +79,8 @@ export async function openCleanup(
     throw invalid('"items" is empty.', 'Send "all", or the ids of what the person agreed to.')
   // Taken before anything else, and kept whatever comes of it: a yes that opens nothing is used too.
   const yes = ask?.state === undefined ? null : await answered(ctx, slug, input, ask)
-  // It takes a while, so before the turn, which the others wait for; and not for who may open none.
-  if (ask === undefined) await mayClean(ctx, slug)
-  const seen = ask === undefined ? await wordsSeen(ctx, words) : null
-  return ctx.db.tx(async (db) => {
+  let told: string | null = null
+  const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, purged } = await inTurn(c, (lock) => mayClean(c, slug, lock), { notes: true })
     if (ask === undefined) await wordCounts(c, brain.id)
@@ -117,9 +115,9 @@ export async function openCleanup(
     const id = newId('prm')
     // After the one before, also in the same moment: of two that cover the same thing, the last counts (permitFor).
     await db.query(
-      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request, seen_in)
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
        VALUES ($1, $2, $3, $4, $5,
-               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, $12, $8, $9, $10, $11, $13)`,
+               greatest($6::timestamptz, (SELECT max(at) + interval '1 ms' FROM cleanup_permits WHERE sleep_id = $3)), $7, $12, $8, $9, $10, $11)`,
       [
         id,
         brain.id,
@@ -133,7 +131,6 @@ export async function openCleanup(
         input.list,
         request,
         how,
-        seen,
       ],
     )
     await db.query(
@@ -151,8 +148,17 @@ export async function openCleanup(
       sleep.id,
       `${how}; ${proposals.length} proposals and ${pages.length} pages`,
     )
+    if (how === 'told') told = id
     return answerOf(c, sleep, resumed, id, things)
   })
+  // It takes a while, so out of the turn, which the others wait for; and only of what opened something, or anybody would make
+  // the server look. It refuses nothing: with no answer, there is no sign.
+  if (told !== null) {
+    const seen = await wordsSeen(ctx, words).catch(() => null)
+    if (seen !== null)
+      await ctx.db.query('UPDATE cleanup_permits SET seen_in = $2 WHERE id = $1', [told, seen])
+  }
+  return out
 }
 
 // What was allowed, and what of these things was not, from what is kept of it: the same for whoever asks again.
@@ -186,7 +192,7 @@ async function answerOf(
   }
 }
 
-const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. Read each proposal (brain_review), and then approve it whole, or return it whole and say why (brain_decide). Change pages with brain_propose. The permission covers only what is in "permit", as it was shown. What is in "again", what comes back in "held", and what is answered with not_covered or changed_since_shown, is not covered: list it again, show it to the person and ask. A page that takes in a protected one is protected too. What would take a person's correction out of the sources of a page always waits for a person. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
+const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. Read each proposal (brain_review), and then approve it whole, or return it whole and say why (brain_decide). Change pages with brain_propose. The permission covers only what is in "permit", as it was shown. What is in "again", what comes back in "held", and what is answered with not_covered or changed_since_shown, is not covered: list it again, show it to the person and ask. A page that takes the place of a protected one (merge, supersedes) is protected too. What would take a person's correction out of the sources of a page always waits for a person. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
 
 const ofKind = (things: Thing[], kind: Thing['kind']) =>
   things.filter((t) => t.kind === kind).map((t) => t.id)

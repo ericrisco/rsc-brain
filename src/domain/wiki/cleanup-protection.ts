@@ -36,10 +36,15 @@ export async function keepProtection(
 }
 
 // Once these pages of a change are put back. What a person said of their protection since holds. Says what it did, for when the
-// undo is a change too.
+// undo is a change too. A page that takes the place of another by that one's state (`status`) is no part of the change: it goes
+// by whether any of its pages is superseded by it now.
 export async function protectionBack(db: Db, changeId: string, pages: string[]): Promise<Guard[]> {
   const its = (on: boolean) =>
-    `(SELECT page_id, protected_by AS by, protected_at AS at FROM cleanup_protection WHERE change_id = $1 AND page_id = ANY($2) AND "on" = ${on}) x`
+    `(SELECT c.page_id, c.protected_by AS by, c.protected_at AS at FROM cleanup_protection c
+       WHERE c.change_id = $1 AND c."on" = ${on} AND (c.page_id = ANY($2)
+         OR (NOT EXISTS (SELECT 1 FROM wiki_change_parts w WHERE w.change_id = $1 AND w.page_id = c.page_id)
+             AND ${on ? 'NOT ' : ''}EXISTS (SELECT 1 FROM wiki_change_parts w JOIN pages p ON p.id = w.page_id
+                         WHERE w.change_id = $1 AND p.superseded_by = c.page_id)))) x`
   const off = await db.query<Omit<Guard, 'on'>>(
     `UPDATE pages p SET protected = false, protected_by = NULL, protected_at = NULL FROM ${its(true)}
       WHERE p.id = x.page_id AND ${AS_IT_WAS} RETURNING p.id AS "pageId", x.by, x.at::text AS at`,

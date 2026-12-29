@@ -5,6 +5,7 @@
 //
 // 100 things at most, which is what one yes covers, and as many as fit whole in the answer: what was not sent was not shown,
 // so it is not on the list. It says how many are left, and the next list goes on with those.
+import { createHash } from 'node:crypto'
 import { AppError, conflict, denied, invalid } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db } from '../../db/db.ts'
@@ -17,6 +18,7 @@ import {
   type ProposalNow,
   pagesNow,
   proposalsNow,
+  sameThing,
   type Thing,
 } from './blocked.ts'
 import { blockedPages } from './health.ts'
@@ -197,10 +199,26 @@ export async function listBlocked(ctx: Ctx, slug: string, asked: Asked = {}): Pr
   }
 }
 
-// By their ids, all that was shown until this list, which is the last one the key was given, and with it.
+// How a thing was when it was shown, in a line: its id, a digest of all that a permission goes by, and its parts that were
+// written before their page changed. With another purge it is another: a text they were shown may be gone.
+type Before = { line: string; digest: string; older: number[] }
+const lineOf = (t: Thing, purges: number): string => {
+  const pages = Object.entries(t.pages).sort(([a], [b]) => (a < b ? -1 : 1))
+  const digest = createHash('sha256')
+    .update(JSON.stringify([t.version, pages.map(([k, s]) => [k, s.r, s.c, s.m]), purges]))
+    .digest('base64url')
+    .slice(0, 16)
+  return `${t.id} ${digest} ${(t.older ?? []).join(',')}`.trim()
+}
+const readLine = (line: string): [string, Before] => {
+  const [id = '', digest = '', older = ''] = line.split(' ')
+  return [id, { line, digest, older: older ? older.split(',').map(Number) : [] }]
+}
+
+// All that was shown until this list, which is the last one the key was given, and with it, each as it was.
 async function shownBefore(ctx: Ctx, brainId: string, after: string): Promise<string[]> {
-  const row = await ctx.db.one<{ shown: string[]; items: Thing[] }>(
-    `SELECT shown, items FROM cleanup_lists WHERE id = $1 AND brain_id = $2 AND key_id = $3 AND account_id = $4
+  const row = await ctx.db.one<{ shown: string[]; items: Thing[]; purges: number }>(
+    `SELECT shown, items, purges FROM cleanup_lists WHERE id = $1 AND brain_id = $2 AND key_id = $3 AND account_id = $4
         AND made_at > $5::timestamptz - $6 * interval '1 ms'`,
     [after, brainId, sleeperOf(ctx.who.credential), ctx.who.accountId, ctx.clock(), LIST.ms],
   )
@@ -210,7 +228,30 @@ async function shownBefore(ctx: Ctx, brainId: string, after: string): Promise<st
       '"after" is not the last list your key was given in this brain, or it is more than 2 hours old.',
       'List what is blocked again without "after".',
     )
-  return [...row.shown, ...row.items.map((t) => t.id)]
+  return [...row.shown, ...row.items.map((t) => lineOf(t, row.purges))]
+}
+
+// What the cleanup that this key is doing covers, each as it was allowed and as the cleanup left it since (permit.ts, followed).
+async function coveredNow(ctx: Ctx, brainId: string, purges: number): Promise<Map<string, Thing>> {
+  const rows = await ctx.db.query(
+    `SELECT i.kind, i.target_id, i.version, i.pages, i.older FROM sleeps s JOIN cleanup_permits p ON p.sleep_id = s.id
+       JOIN cleanup_permit_items i ON i.permit_id = p.id
+      WHERE s.brain_id = $1 AND s.state = 'open' AND s.key_id = $2 AND s.account_id = $3 AND s.ends_at > $4 AND p.purges = $5
+      ORDER BY p.at, p.id`,
+    [brainId, sleeperOf(ctx.who.credential), ctx.who.accountId, ctx.clock(), purges],
+  )
+  return new Map(
+    rows.map((r) => [
+      String(r.target_id),
+      {
+        kind: r.kind as Thing['kind'],
+        id: String(r.target_id),
+        version: r.version == null ? null : String(r.version),
+        pages: r.pages as Thing['pages'],
+        older: r.older as number[],
+      },
+    ]),
+  )
 }
 
 async function blockedNow(
@@ -247,11 +288,36 @@ async function blockedNow(
   const named = ids.filter((id) => waits.has(id))
   // Those the person named, also if they were shown; then the proposals that were not, the oldest first; and then the pages. So
   // the first proposal of a list has all its room, and one that fits in no list beside others is shown in one of the next.
-  const old = new Set(before)
   const first = new Set([...named, ...wanted])
+  const old = new Map(before.map(readLine))
+  const shownIn = (ids: string[]) => ids.filter((id) => old.has(id))
+  const again = {
+    proposals: await proposalsNow(ctx, brainId, shownIn(waiting), purges),
+    pages: (await pagesNow(ctx, brainId, shownIn(sick.map((p) => p.id)))).pages,
+  }
+  // What was shown and is so still is not shown again; what changed is, or it would be left out for good. What the cleanup that
+  // is going on did itself is no change, for what it covers it still does, unless a part would replace a newer text by now and
+  // that was not said: so an agent that goes on writing in a page is not given the same things again and again.
+  const covered = old.size > 0 ? await coveredNow(ctx, brainId, purges) : new Map<string, Thing>()
+  const same = new Map<string, string>()
+  for (const t of [
+    ...[...again.proposals.values()].map((p) => p.thing),
+    ...[...again.pages.values()].map(thingOf),
+  ]) {
+    const [was, its] = [old.get(t.id) as Before, covered.get(t.id)]
+    const told = new Set([...was.older, ...(its?.older ?? [])])
+    if (
+      readLine(lineOf(t, purges))[1].digest === was.digest ||
+      (its && sameThing(its, t) && (t.older ?? []).every((i) => told.has(i)))
+    )
+      same.set(t.id, was.line)
+  }
   const isNew = (id: string) => !old.has(id) && !first.has(id)
-  const proposalIds = [...named, ...waiting.filter(isNew)].slice(0, LIST.things)
-  const pageIds = [...wanted, ...sick.map((p) => p.id).filter(isNew)].slice(0, LIST.things)
+  const isOther = (id: string) => old.has(id) && !same.has(id) && !first.has(id)
+  const [pending, ill] = [waiting, sick.map((p) => p.id)]
+  // What they never saw first: it is reached however much of the rest goes on changing.
+  const proposalIds = [...named, ...pending.filter(isNew), ...pending.filter(isOther)].slice(0, LIST.things)
+  const pageIds = [...wanted, ...ill.filter(isNew), ...ill.filter(isOther)].slice(0, LIST.things)
   const those = await proposalsNow(ctx, brainId, proposalIds, purges)
   const { pages } = await pagesNow(ctx, brainId, pageIds)
   let room = LIST.chars
@@ -289,19 +355,18 @@ async function blockedNow(
   const shownPages = ofPages.filter((x) => fit.has(x.shown.id))
   const blocked = new Set([...waiting, ...wanted, ...sick.map((p) => p.id)])
   // Told apart, once: they are of no list.
-  const shown = [...new Set([...before, ...never])]
-  const seen = new Set([...shown, ...fit])
+  const apart = all.filter((x) => never.has(x.shown.id)).map((x) => lineOf(x.p.thing, purges))
+  // Of what is on this list, how it is now takes the place of how it was.
+  const shown = [...new Map([...same.values(), ...apart].map((line) => [readLine(line)[0], line]))]
+    .filter(([id]) => !fit.has(id))
+    .map(([, line]) => line)
+  const seen = new Set([...same.keys(), ...never, ...fit])
   return {
     total: blocked.size,
     remaining: [...blocked].filter((id) => !seen.has(id)).length,
     purges,
     shown,
-    things: [
-      ...shownProposals.map((x) => x.p.thing),
-      ...shownPages.map(
-        ({ p }): Thing => ({ kind: 'page', id: p.id, version: null, pages: { [p.id]: p.state } }),
-      ),
-    ],
+    things: [...shownProposals.map((x) => x.p.thing), ...shownPages.map(({ p }) => thingOf(p))],
     proposals: shownProposals.map((x) => x.shown),
     pages: shownPages.map((x) => x.shown),
     ...(tooLong.length ? { tooLong } : {}),
@@ -309,6 +374,8 @@ async function blockedNow(
     free: addresses.filter(isFree),
   }
 }
+
+const thingOf = (p: PageNow): Thing => ({ kind: 'page', id: p.id, version: null, pages: { [p.id]: p.state } })
 
 // Why no cleanup can do a proposal: it does not fit in a list, or it writes more than a cleanup may (sleep.ts).
 function tooMuch(p: ProposalNow, shown: BlockedProposal): TooLong['why'] | null {

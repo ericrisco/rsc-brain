@@ -206,18 +206,19 @@ export const settledWords = (m: Settled): string =>
 // are two (a merge makes one of them). With other titles the mark lapses for the list of the health; whoever said that the
 // two are different goes on having said it, until a person merges them or takes the mark off.
 type Pair = Settled & { key: string; pages: string[] }
+// Which page the one of a mark is by now, in SQL (`$1`: the brain): the one it was merged into, else itself.
+export const nowAt = (p: string) =>
+  `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
 const covered = (granted: ReadonlySet<string> | undefined, m: { pages: string[] }) =>
   granted !== undefined && m.pages.every((p) => granted.has(p))
 async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
-  const nowAt = (p: string) =>
-    `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
   return (
     await db.query(
-      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b
+      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b, ARRAY[p.id, q.id] AS pages
          FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
         WHERE d.brain_id = $1 AND d.key_name IS NULL
        UNION ALL
-       SELECT m.kind, m.page_id, m.other_page, p.address, q.address
+       SELECT m.kind, m.page_id, m.other_page, p.address, q.address, ARRAY[${nowAt('p')}, ${nowAt('q')}]
          FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
         WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND m.key_name IS NULL AND ${nowAt('p')} <> ${nowAt('q')}`,
       [brainId],
@@ -227,7 +228,7 @@ async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
     a: String(r.a),
     b: String(r.b),
     key: `${r.kind} ${r.x} ${r.y}`,
-    pages: [String(r.x), String(r.y)],
+    pages: r.pages as string[],
   }))
 }
 // What a change made lapse, as the database writes it down (migration 0051).
@@ -583,6 +584,12 @@ export async function applyOps(
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
+    // What a person protected is not open to every key because another page takes its place with their permission: that one is
+    // protected as it was, a page it is merged into or one that supersedes it.
+    const pass = async (from: Row, into: string) => {
+      const passed = meta.granted && (await passProtection(db, String(from.id), into))
+      if (passed) guards.push(passed)
+    }
     for (const { it } of group) {
       const o = it.op
       const went =
@@ -697,7 +704,10 @@ export async function applyOps(
           await bump(String(p.id), '', [])
           await revise(it, String(p.id))
           // "supersedes": this page replaces that one, which becomes superseded (spec B2 «Enlaces»).
-          if (o.kind === 'supersedes') await setStatus(it, t, 'superseded', String(p.id))
+          if (o.kind === 'supersedes') {
+            await pass(t, String(p.id))
+            await setStatus(it, t, 'superseded', String(p.id))
+          }
           break
         }
         case 'unlink': {
@@ -717,6 +727,7 @@ export async function applyOps(
           const by =
             o.status === 'superseded' && o.supersededBy ? String((await page(it, o.supersededBy)).id) : null
           if (by === p.id) fail(it, 'a page cannot supersede itself.')
+          if (by !== null) await pass(p, by)
           await setStatus(it, p, o.status, by)
           break
         }
@@ -811,9 +822,7 @@ export async function applyOps(
           await db.query("SELECT set_config('rsc.wiki_merging', '', true)")
           await bump(String(x.id), 'body = $3', [o.body])
           await setMentions({ id: String(x.id), address: String(x.address) }, o.body)
-          // What a person protected is not open to every key because it was merged with their permission.
-          const passed = meta.granted && (await passProtection(db, String(y.id), String(x.id)))
-          if (passed) guards.push(passed)
+          await pass(y, String(x.id))
           merged.push({ from: String(y.id), into: String(x.id) })
           await revise(it, String(x.id), `merged "${y.address}" into it`)
           await setStatus(it, y, 'superseded', String(x.id))
@@ -1072,7 +1081,9 @@ export async function applyOps(
     }
 
     for (const effect of supersedes) {
-      await setStatus(effect.it, await page(effect.it, effect.to), 'superseded', effect.from)
+      const old = await page(effect.it, effect.to)
+      await pass(old, effect.from)
+      await setStatus(effect.it, old, 'superseded', effect.from)
     }
     deferred.clear()
   }

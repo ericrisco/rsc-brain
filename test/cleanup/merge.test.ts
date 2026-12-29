@@ -254,6 +254,64 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
       })
     }
 
+    for (const [how, at, op] of [
+      [
+        'a new page that takes its place',
+        'new',
+        create('new', { links: [{ kind: 'supersedes', to: 'law' }] }),
+      ],
+      [
+        'a link that says so',
+        'open',
+        { op: 'link', address: 'open', to: 'law', kind: 'supersedes', reason: 'So.' },
+      ],
+      [
+        'its state',
+        'open',
+        { op: 'status', address: 'law', status: 'superseded', supersededBy: 'open', reason: 'So.' },
+      ],
+    ] as [string, string, Json][])
+      it(`N1: ${how} is protected as it was, and undoing it gives that back`, async () => {
+        const b = await brain()
+        await pages(b, 'law', 'open')
+        await protect(b, 'law')
+        const was = await guards(b)
+        const s = await covering(b, ['law'])
+        const r = ok(await inIt(b, s.session, [op]))
+        assert.deepEqual([r.held, await guards(b)], [[], { law: was.law, [at]: was.law }])
+        assert.deepEqual(heldOf(await kit.propose(b, cole.key, [edit(at, await revision(b, at))])), [
+          ['protected', false],
+        ])
+        await kit.letWrite(b, cora.key)
+        await kit.done(s.id, cora.key)
+        ok(await kit.undoChange(r.undo, cora.key))
+        assert.deepEqual(await guards(b), was)
+      })
+    it('N1: also of two new ones that link each other; and outside a cleanup nothing is, as before', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'open')
+      await protect(b, 'law')
+      const was = await guards(b)
+      const s = await covering(b, ['law'])
+      ok(
+        await inIt(b, s.session, [
+          create('index', { links: [{ kind: 'related', to: 'part' }] }),
+          create('part', {
+            links: [
+              { kind: 'part-of', to: 'index' },
+              { kind: 'supersedes', to: 'law' },
+            ],
+          }),
+        ]),
+      )
+      assert.deepEqual(Object.keys(await guards(b)), ['law', 'part'])
+      ok(await kit.undoSleep(s.id))
+      assert.deepEqual(await guards(b), was)
+      await kit.letWrite(b, cora.key)
+      ok(await kit.propose(b, cora.key, [create('later', { links: [{ kind: 'supersedes', to: 'law' }] })]))
+      assert.deepEqual(await guards(b), was)
+    })
+
     it('one after the other, also in one change: each that stays is', async () => {
       const b = await brain()
       await pages(b, 'law', 'open', 'end')
