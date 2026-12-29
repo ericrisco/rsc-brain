@@ -347,6 +347,8 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
       WHERE brain_id = $2 AND session_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1) RETURNING id`,
     [id, brainId],
   )
+  // The words of a cleanup that were also in this text, in any brain.
+  await c.db.query("UPDATE cleanup_permits SET words = '[purged]' WHERE seen_in = $1", [id])
   // Its events, and the searches that found it (they carry the text searched).
   await c.db.query('DELETE FROM events WHERE target_id = $1 OR (brain_id = $2 AND $1 = ANY(result_ids))', [
     id,

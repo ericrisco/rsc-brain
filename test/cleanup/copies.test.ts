@@ -163,6 +163,33 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
     assert.equal(await wordsOf(other.permit), 'clean what is blocked too')
   })
 
+  it('purging what the words are also in empties them, of a cleanup in any brain', async () => {
+    const [far, near] = [await kit.brain(), await cleaned('Clean what is blocked too, all of it')]
+    const id = await kit.entry(far, kit.cole.key, 'A note', { content: 'Nothing like that.' })
+    await kit.byHand(far, kit.create('note'))
+    const page = String(
+      (await w.db.one("SELECT id FROM pages WHERE brain_id = $1 AND address = 'note'", [far.id]))?.id,
+    )
+    const other = await cleaned('Clean what is blocked too, please')
+    const mark = (permit: string, seen: string) =>
+      w.db.query('UPDATE cleanup_permits SET seen_in = $2 WHERE id = $1', [permit, seen])
+    await mark(near.permit, id)
+    await mark(other.permit, page)
+    kit.ok(await w.callWeb(boss, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' }))
+    assert.deepEqual(
+      [await wordsOf(near.permit), await wordsOf(other.permit)],
+      ['[purged]', 'Clean what is blocked too, please'],
+    )
+    const r = await w.callWeb(boss, 'POST', `/v1/brains/${far.slug}/wiki/purge`, {
+      address: 'note',
+      revision: 1,
+      text: ['Text of note'],
+      reason: 'Private.',
+    })
+    assert.equal(r.status, 200, r.text)
+    assert.equal(await wordsOf(other.permit), '[purged]')
+  })
+
   it('purging a text of the wiki takes it out of the words, however many times they say it', async () => {
     const { b, permit } = await cleaned(`Clean. ${'Zoe '.repeat(60)}Zoe`)
     await kit.byHand(b, kit.create('about', { body: 'Zoe wrote it.' }))

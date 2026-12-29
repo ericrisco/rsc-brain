@@ -155,10 +155,27 @@ export async function openCleanup(
   // the server look. It refuses nothing: with no answer, there is no sign.
   if (told !== null) {
     const seen = await wordsSeen(ctx, words).catch(() => null)
-    if (seen !== null)
-      await ctx.db.query('UPDATE cleanup_permits SET seen_in = $2 WHERE id = $1', [told, seen])
+    if (seen !== null) await seenIn(ctx, told, seen)
   }
   return out
+}
+
+// The words are also in this entry or page, maybe of another brain. Whoever purges it empties them (curation.ts and purge.ts):
+// here, if it was purged while it was being read. Its row is held first, as they do, so one of the two sees the other.
+async function seenIn(ctx: Ctx, permit: string, seen: string): Promise<void> {
+  await ctx.db.tx(async (db) => {
+    await db.query('SELECT 1 FROM entries WHERE id = $1 FOR SHARE', [seen])
+    await db.query('SELECT 1 FROM pages WHERE id = $1 FOR SHARE', [seen])
+    // A purge is dated when it starts, which may be some time before.
+    await db.query(
+      `UPDATE cleanup_permits p SET seen_in = $2, words = CASE
+           WHEN EXISTS (SELECT 1 FROM entries WHERE id = $2 AND state = 'purged')
+             OR EXISTS (SELECT 1 FROM page_revisions r WHERE r.page_id = $2 AND r.purged_at > p.at - interval '1 minute')
+           THEN '[purged]' ELSE p.words END
+        WHERE p.id = $1`,
+      [permit, seen],
+    )
+  })
 }
 
 // What was allowed, and what of these things was not, from what is kept of it: the same for whoever asks again.

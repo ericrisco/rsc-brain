@@ -971,6 +971,9 @@ page that the agent had read: check that you said them. The warning refuses noth
 - all but the newest that the agent read: it stops at a million characters or half a second, whichever is first. An agent that
   read many long texts after the one with those words gets no warning.
 
+A purge cleans its own brain only, with one exception: purging the entry or the page where those words are also empties them on
+the card, whichever brain the cleanup was in.
+
 If those words are in a brain that you cannot see, you are not told that there is a warning. It is not looked for when the
 question was answered.
 

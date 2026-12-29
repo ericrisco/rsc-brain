@@ -13,7 +13,8 @@ import { kept, plain } from '../search-words.ts'
 import { sleeperOf } from '../sessions.ts'
 
 const HOURS = 24
-// The newest it was shown; how much text of them, as it is compared (one letter may be eighteen); and for how long.
+// The newest it was shown; how many characters of them, as they are written (one may be eighteen letters to compare: then it
+// is the time that ends it); and for how long.
 const ITEMS = 2000
 export const LOOK = { chars: 1_000_000, ms: 500 }
 // Of so many at once, those whose texts add up to this.
@@ -55,7 +56,7 @@ function politely(): () => Promise<void> {
 }
 
 // The id of the last one that says them, or null.
-export async function wordsSeen(ctx: Ctx, words: string): Promise<string | null> {
+export async function wordsSeen(ctx: Ctx, words: string, limits = LOOK): Promise<string | null> {
   const wanted = lookedFor(words)
   if (!wanted) return null
   const { db, who } = ctx
@@ -75,7 +76,7 @@ export async function wordsSeen(ctx: Ctx, words: string): Promise<string | null>
   ).map((r) => r.id)
   const turn = politely()
   const starts = new Set([...wanted.all].map((x) => x.split(' ')[0] as string))
-  let left = LOOK.chars
+  let left = limits.chars
   let until = Number.POSITIVE_INFINITY
   // Whether a text says any of them, word by word: no text makes that take longer than its length.
   const says = async (text: string): Promise<boolean> => {
@@ -84,9 +85,10 @@ export async function wordsSeen(ctx: Ctx, words: string): Promise<string | null>
       // A letter of two halves is not cut.
       const cut = /[\uD800-\uDBFF]/.test(text.charAt(at + PIECE_OF_TEXT - 1)) ? 1 : 0
       const over = at >= text.length
-      const piece = over ? ' ' : read(text.slice(at, at + PIECE_OF_TEXT + cut))
+      const some = text.slice(at, at + PIECE_OF_TEXT + cut)
+      const piece = over ? ' ' : read(some)
       at += PIECE_OF_TEXT + cut
-      left -= over ? 0 : piece.length
+      left -= some.length
       const next = (rest + piece).split(' ')
       rest = over ? '' : (next.pop() ?? '')
       words = [...words.slice(1 - wanted.size), ...next.filter(Boolean)]
@@ -112,7 +114,7 @@ export async function wordsSeen(ctx: Ctx, words: string): Promise<string | null>
       [...reach, some, BATCH.chars],
     )
     // Counted once there is something to read: a server with a lot to do looks at the last ones all the same.
-    if (until === Number.POSITIVE_INFINITY) until = performance.now() + LOOK.ms
+    if (until === Number.POSITIVE_INFINITY) until = performance.now() + limits.ms
     await turn()
     // What did not fit with the others comes with the next.
     const later = texts.find((t) => t.text === null)?.id

@@ -718,6 +718,8 @@ export async function purgePageRevisions(
         'Tell the administration of this installation; this should not happen.',
       )
     }
+    // The words of a cleanup that were also in this page, in any brain.
+    await db.query("UPDATE cleanup_permits SET words = '[purged]' WHERE seen_in = $1", [page.id])
     // The mark of two titles keeps a digest of them (migration 0051): of titles that are nowhere any more, it goes.
     await db.query(
       `UPDATE wiki_health_ok m SET titles = '' WHERE m.brain_id = $1 AND m.titles <> ''
