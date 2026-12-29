@@ -179,8 +179,9 @@ describe('a cleanup, as the web tells it', () => {
       'slp_1',
     ])
     assert.deepEqual(order(c, []), ['slp_1'])
-    // A Sleep of which no line is here is not told.
+    // A Sleep of which no line is here is not told, unless it was given a permission.
     assert.deepEqual(order(sleep()), ['1', '2'])
+    assert.deepEqual(order(sleep({ permits: [permit()] })), ['1', 'slp_1', '2'])
   })
 
   it('the sentence for the agent names the brain and asks to see it first; what is no slug is left out', () => {

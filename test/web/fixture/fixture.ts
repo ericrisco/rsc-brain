@@ -3251,6 +3251,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           running,
           ...('current' in body ? { current: L.cleanupTold(c.s.cleanup as L.FxCleanup) } : {}),
         })
+      // The last Sleep, given a permission.
+      if (b.slug === 'growth' && c.s.cleanup?.state === 'sleep' && 'last' in body)
+        Object.assign(body, { last: L.cleanupTold(c.s.cleanup) })
       return { status: 200, body }
     },
   },

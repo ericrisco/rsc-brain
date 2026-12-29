@@ -8,10 +8,10 @@ import { inSight } from './invisible.ts'
 // A yes of a person, as the curators are told of it. A title or an address that is gone is null.
 export type PermitProposal = {
   id: string
-  title?: string | null
+  title: string | null
   outcome: 'approved' | 'returned' | 'waits' | null
 }
-export type PermitPage = { address?: string | null; title?: string | null; outcome: 'changed' | null }
+export type PermitPage = { address: string; title: string | null; outcome: 'changed' | null }
 export type Permit = {
   id: string
   at: string
@@ -22,8 +22,8 @@ export type Permit = {
   words: string
   proposals: PermitProposal[]
   pages: PermitPage[]
-  // What the agent had read that says those same words. With no title, whoever looks may not see it.
-  seenIn?: { kind: 'entry' | 'page'; id: string; title?: string | null; address?: string | null }
+  // What the agent had read that says those same words. With no title, it was purged, or whoever looks may not read it.
+  seenIn?: { kind: 'entry' | 'page'; id: string; title?: string; address?: string }
 }
 export type SleepTold = {
   id: string
@@ -31,8 +31,8 @@ export type SleepTold = {
   kind?: 'cleanup'
   // A Sleep that was given a permission has it too.
   permits?: Permit[]
-  // The pages that a merge of it protected, as the one that went into them was, and who had protected that one.
-  protectedPages?: { address: string; title: string; by: { id: string; name: string } | null }[]
+  // The pages it left protected, as the one whose place each took was, and who had protected that one.
+  protectedPages?: { address: string; title: string | null; by: { id: string; name: string } | null }[]
   session: string
   state: 'open' | 'closed' | 'left'
   by: { id: string; name: string }
@@ -199,7 +199,8 @@ export function startOf(text: string, most = 600): { text: string; cut: boolean 
 export type LogItem<L> = { line: L } | { sleep: SleepTold; at: string; lines: L[] }
 
 // The lines of the log with those of each Sleep together, where the last of them is. A line of a Sleep that is not told
-// stays alone. A cleanup may have no line, as one that only returned proposals: it is where it ended.
+// stays alone. A cleanup may have no line, as one that only returned proposals, and so may a Sleep that was given a permission:
+// it is where it ended.
 export function bySleep<L extends { at: string; sleep?: string | null }>(
   lines: L[],
   sleeps: Record<string, SleepTold>,
@@ -221,7 +222,7 @@ export function bySleep<L extends { at: string; sleep?: string | null }>(
     }
   }
   for (const sleep of Object.values(sleeps)) {
-    if (sleep.kind !== 'cleanup' || found.has(sleep.id)) continue
+    if ((sleep.kind !== 'cleanup' && !sleep.permits?.length) || found.has(sleep.id)) continue
     const at = sleep.endedAt ?? sleep.openedAt
     const older = out.findIndex((x) => Date.parse('line' in x ? x.line.at : x.at) < Date.parse(at))
     out.splice(older < 0 ? out.length : older, 0, { sleep, at, lines: [] })

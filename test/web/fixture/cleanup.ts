@@ -16,8 +16,10 @@ export const CLEANUP_STATES = [
   'nothing',
   // A hundred things and as many words as there may be.
   'much',
-  // The words and the titles were purged.
+  // The words and the titles were purged, also that of a page it protected.
   'gone',
+  // A Sleep that was given a permission, and only returned a proposal: it has no line in the log either.
+  'sleep',
   // Somebody else changed a page after it.
   'conflict',
   // Whoever undoes it does not cure the brain any more.
@@ -57,7 +59,7 @@ const PAGES: Page[] = [
   { address: 'audience/intros', title: 'Writing intros', outcome: 'changed' },
   { address: 'product/pricing', title: 'Annual plans', outcome: null },
 ]
-const wrote = (x: FxCleanup) => !['returned', 'nothing'].includes(x.state)
+const wrote = (x: FxCleanup) => !['returned', 'nothing', 'sleep'].includes(x.state)
 
 function permitsOf(x: FxCleanup): Json[] {
   // What it returned waits again once it is undone.
@@ -89,6 +91,7 @@ function permitsOf(x: FxCleanup): Json[] {
           PAGES,
         ),
       ]
+    case 'sleep':
     case 'returned':
       return [
         one(
@@ -173,7 +176,7 @@ export function cleanupTold(x: FxCleanup): Json {
   const returned = ['doing', 'nothing'].includes(x.state) ? 0 : 1
   return {
     id: CLEANUP_ID,
-    kind: 'cleanup',
+    ...(x.state === 'sleep' ? {} : { kind: 'cleanup' }),
     session: 'ses_c1ea0b1c2d3e',
     state: open ? 'open' : x.state === 'doing' ? 'left' : 'closed',
     by: COLE,
@@ -193,10 +196,14 @@ export function cleanupTold(x: FxCleanup): Json {
     waiting: [],
     undoable: pages.some((p) => !x.undone.has(p.address)) || (returned > 0 && !back),
     permits: permitsOf(x),
-    ...(['asked', 'much'].includes(x.state) && !back
+    ...(['asked', 'much', 'gone'].includes(x.state) && !back
       ? {
-          protectedPages: (x.state === 'much' ? pages.slice(0, 12) : pages.slice(2)).map((p, i) => ({
+          protectedPages: (x.state === 'much'
+            ? pages.slice(0, 12)
+            : pages.slice(x.state === 'gone' ? 1 : 2)
+          ).map((p, i) => ({
             ...p,
+            ...(x.state === 'gone' ? { title: null } : {}),
             by: i % 2 ? null : ERIC,
           })),
         }

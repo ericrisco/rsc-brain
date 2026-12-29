@@ -988,6 +988,8 @@
     "Changes": "Cambios",
     "You are offline: more lines load once the connection is back.": "No tienes conexión: se cargarán más líneas cuando vuelva la conexión.",
     "Nothing has changed in this wiki yet": "Todavía no ha cambiado nada en esta wiki",
+    "This could not be shown.": "Esto no se ha podido mostrar.",
+    "This could not be shown. The rest of the log is as it should be.": "Esto no se ha podido mostrar. El resto del registro está bien.",
     "Each change to the wiki, by an agent or by hand, adds a line here.": "Cada cambio en la wiki, de un agente o a mano, añade una línea aquí.",
     "Apply": "Aplicar",
     "Every page of the wiki and how they link. Retired pages are not drawn; the list shows them with the Retired status.": "Todas las páginas de la wiki y cómo se enlazan. Las páginas retiradas no se dibujan; la lista las muestra con el estado Retirada.",
@@ -2583,7 +2585,6 @@
     "It did nothing with this permission.": "No hizo nada con este permiso.",
     "It has done nothing with this permission yet.": "Todavía no ha hecho nada con este permiso.",
     "A proposal that was purged": "Una propuesta que se eliminó para siempre",
-    "A page that is not there any more": "Una página que ya no está",
     "What it approved is not in the wiki any more, and does not wait again.": "Lo que aprobó ya no está en la wiki, y no vuelve a esperar.",
     "Cleaning what is blocked": "Limpiar lo bloqueado",
     "Blocked is what waits for a person: the proposals that wait, and the pages that somebody protected or corrected.": "Bloqueado es lo que espera a una persona: las propuestas que esperan y las páginas que alguien protegió o corrigió.",
@@ -10994,8 +10995,8 @@
       "args": ["title", "who"],
       "entries": [
         {
-          "from": "“⟦a0⟧” is protected now: ⟦a1⟧ had protected a page that was merged into it.",
-          "to": "«⟦a0⟧» ahora está protegida: ⟦a1⟧ había protegido una página que se unió a ella."
+          "from": "“⟦a0⟧” is protected now: ⟦a1⟧ had protected a page whose place it took.",
+          "to": "«⟦a0⟧» ahora está protegida: ⟦a1⟧ había protegido la página a la que sustituye."
         }
       ]
     },
@@ -11003,8 +11004,8 @@
       "args": ["title"],
       "entries": [
         {
-          "from": "“⟦a0⟧” is protected now: a person had protected a page that was merged into it.",
-          "to": "«⟦a0⟧» ahora está protegida: una persona había protegido una página que se unió a ella."
+          "from": "“⟦a0⟧” is protected now: a person had protected a page whose place it took.",
+          "to": "«⟦a0⟧» ahora está protegida: una persona había protegido la página a la que sustituye."
         }
       ]
     },
@@ -11012,12 +11013,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "1 pages are protected now, as each took in a protected one",
-          "to": "1 página ahora está protegida, porque se le unió una protegida"
+          "from": "1 pages are protected now, as each took the place of a protected one",
+          "to": "1 página ahora está protegida, porque sustituye a una protegida"
         },
         {
-          "from": "⟦a0⟧ pages are protected now, as each took in a protected one",
-          "to": "⟦a0⟧ páginas ahora están protegidas, porque a cada una se le unió una protegida"
+          "from": "⟦a0⟧ pages are protected now, as each took the place of a protected one",
+          "to": "⟦a0⟧ páginas ahora están protegidas, porque cada una sustituye a una protegida"
         }
       ]
     },

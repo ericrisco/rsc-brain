@@ -774,7 +774,7 @@ describe('the fixture API', () => {
           sleeps: Record<string, Told>
         }
       const [told] = Object.values((await log()).sleeps)
-      assert.equal(told?.kind, 'cleanup', state)
+      assert.equal(told?.kind, state === 'sleep' ? undefined : 'cleanup', state)
       const now = (await call('GET', '/v1/brains/growth/sleep', at)).body as {
         running: { kind?: string } | null
         current: Told | null

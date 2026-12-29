@@ -18,7 +18,7 @@ import { proposalHref } from '../proposals/data.ts'
 import { pageHref } from '../wiki/common.tsx'
 
 const c = T.cleanup
-// More pages than these that a merge protected are folded.
+// More pages than these that it left protected are folded.
 const NAMED = 3
 
 export function Permits({ slug, sleep }: { slug: string; sleep: SleepTold }) {
@@ -57,7 +57,7 @@ function One({ slug, p, open, undone }: { slug: string; p: Permit; open: boolean
   const page = (x: PermitPage) => (
     <>
       <Page slug={slug} x={x} />
-      {x.address && undone.has(x.address) ? (
+      {undone.has(x.address) ? (
         <>
           {' '}
           <span class="tag">{T.sleep.pageUndone}</span>
@@ -130,13 +130,15 @@ function Proposal({ slug, x }: { slug: string; x: PermitProposal }) {
   )
 }
 function Page({ slug, x }: { slug: string; x: PermitPage }) {
-  if (!x.title || !x.address) return <span class="muted">{c.gonePage}</span>
   return (
     <a href={pageHref(slug, x.address)}>
-      <bdi>{inSight(x.title)}</bdi>
+      <bdi>{named(x)}</bdi>
     </a>
   )
 }
+
+// A page whose title was purged goes by its address.
+const named = (x: { title: string | null; address: string }) => (x.title ? inSight(x.title) : x.address)
 
 // The agent had read a text with those same words. It proves nothing: a person may say what a note says.
 function Seen({ slug, seen, who }: { slug: string; seen: NonNullable<Permit['seenIn']>; who: string }) {
@@ -158,7 +160,8 @@ function Seen({ slug, seen, who }: { slug: string; seen: NonNullable<Permit['see
   )
 }
 
-// A page that a merge left protected: nobody protected that one, so it says who protected the other.
+// A page that took the place of a protected one and is protected since: nobody protected that one, so it says who protected the
+// other.
 export function Protected({ slug, sleep }: { slug: string; sleep: SleepTold }) {
   const pages = sleep.protectedPages ?? []
   if (pages.length === 0) return null
@@ -166,10 +169,8 @@ export function Protected({ slug, sleep }: { slug: string; sleep: SleepTold }) {
     <ul class="plain protected-pages">
       {pages.map((p) => (
         <li key={p.address}>
-          {p.by
-            ? c.protectedBy(inSight(p.title), inSight(p.by.name))
-            : c.protectedBySomebody(inSight(p.title))}{' '}
-          <a href={pageHref(slug, p.address)} aria-label={c.openNamed(inSight(p.title))}>
+          {p.by ? c.protectedBy(named(p), inSight(p.by.name)) : c.protectedBySomebody(named(p))}{' '}
+          <a href={pageHref(slug, p.address)} aria-label={c.openNamed(named(p))}>
             {c.openPage}
           </a>
         </li>

@@ -15,6 +15,7 @@ import {
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { CopyButton } from '../../ui/CopyButton.tsx'
+import { Guard } from '../../ui/Guard.tsx'
 import { SectionHead } from '../../ui/Section.tsx'
 import { viewState } from '../../ui/state.ts'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
@@ -29,7 +30,7 @@ import {
   SleepUndone,
   SleepWaiting,
 } from './Last.tsx'
-import { Permits } from './Permit.tsx'
+import { Permits, Protected } from './Permit.tsx'
 import { UndoSleep } from './Undo.tsx'
 
 const z = T.sleep
@@ -177,6 +178,10 @@ function Last({
           </p>
           <SleepSummary slug={slug} sleep={sleep} />
           <SleepPages slug={slug} sleep={sleep} />
+          <Guard instead={<p class="muted">{T.wiki.notShown}</p>}>
+            <Permits slug={slug} sleep={sleep} />
+            <Protected slug={slug} sleep={sleep} />
+          </Guard>
           <SleepUndone sleep={sleep} />
           {leftOf(sleep.left).length || sleep.waiting.length ? (
             <div class="sleep-left">

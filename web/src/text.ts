@@ -2416,6 +2416,8 @@ const english = {
     loadingMore: 'Loading…',
     noLogTitle: 'Nothing has changed in this wiki yet',
     noLogLead: 'Each change to the wiki, by an agent or by hand, adds a line here.',
+    notShown: 'This could not be shown.',
+    cardNotShown: 'This could not be shown. The rest of the log is as it should be.',
     apply: 'Apply',
   },
 
@@ -4029,13 +4031,13 @@ const english = {
     nothing: 'It did nothing with this permission.',
     nothingYet: 'It has done nothing with this permission yet.',
     goneProposal: 'A proposal that was purged',
-    gonePage: 'A page that is not there any more',
     approvedGone: 'What it approved is not in the wiki any more, and does not wait again.',
     protectedBy: (title: string, who: string) =>
-      `“${title}” is protected now: ${who} had protected a page that was merged into it.`,
+      `“${title}” is protected now: ${who} had protected a page whose place it took.`,
     protectedBySomebody: (title: string) =>
-      `“${title}” is protected now: a person had protected a page that was merged into it.`,
-    protectedMany: (n: number) => `${fmt(n)} pages are protected now, as each took in a protected one`,
+      `“${title}” is protected now: a person had protected a page whose place it took.`,
+    protectedMany: (n: number) =>
+      `${fmt(n)} pages are protected now, as each took the place of a protected one`,
 
     // Its switch, in the settings of the brain.
     settings: 'Cleaning what is blocked',

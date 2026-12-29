@@ -79,7 +79,7 @@ test.describe('its card in the log', () => {
       permits.getByText(/^rsc-brain asked in the program that Cole uses, and the answer was yes/),
     ).toHaveCount(2)
     await expect(
-      card(page).getByText('“Hooks” is protected now: Eric had protected a page that was merged into it.'),
+      card(page).getByText('“Hooks” is protected now: Eric had protected a page whose place it took.'),
     ).toBeVisible()
   })
 
@@ -145,7 +145,55 @@ test.describe('its card in the log', () => {
     await expect(c.getByRole('note').getByRole('link')).toHaveCount(0)
     await c.getByText('2 proposals approved').click()
     await expect(c.getByText('A proposal that was purged').first()).toBeVisible()
+    // Of a page that is there, its address; and what it left protected too.
+    await c.getByText('2 pages changed with this permission').click()
+    await expect(c.locator('.permits').getByRole('link', { name: 'audience/retention' })).toHaveAttribute(
+      'href',
+      '/b/growth/pages/audience/retention',
+    )
+    const kept = c.locator('.protected-pages > li')
+    await expect(kept).toHaveCount(2)
+    await expect(kept.first()).toContainText('“audience/intros” is protected now: Eric had protected')
+    await expect(kept.last()).toContainText('“guides/hooks” is protected now: a person had protected')
     await expect(c).not.toContainText(/null|undefined/)
+  })
+
+  test('a Sleep that was given a permission is there too, though it wrote no page, and is undone', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await go(page, context, baseURL, 'sleep')
+    const c = card(page)
+    await expect(c).toHaveCount(1)
+    await expect(c.getByText('1 proposal returned')).toBeVisible()
+    await expect(c.locator('blockquote')).toBeVisible()
+    await page.goto('/b/growth/memory')
+    const last = page.locator('.sleep-last')
+    await expect(last.locator('blockquote')).toHaveText('clean what is blocked too, you have my permission')
+    await expect(last.getByText('1 proposal returned')).toBeVisible()
+    await page.goto(LOG)
+    await card(page).getByRole('button', { name: /^Undo/ }).click()
+    await dialog(page).locator('button[type="submit"]').click()
+    await expect(card(page).getByText('1 returned proposal waits again')).toBeVisible()
+  })
+
+  test('one card that cannot be drawn says so, and the rest of the log is there', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.route('**/wiki/log?*', async (r) => {
+      const response = await r.fetch()
+      const body = await response.json()
+      for (const s of Object.values(body.sleeps) as Record<string, unknown>[]) s.permits = [{ id: 'x' }]
+      await r.fulfill({ response, json: body })
+    })
+    await go(page, context, baseURL, 'returned')
+    await expect(
+      page.getByText('This could not be shown. The rest of the log is as it should be.'),
+    ).toBeVisible()
+    expect(await page.locator('.log-day .log > li').count()).toBeGreaterThan(3)
   })
 
   test('something changed after it: asked in words of a cleanup, and the rest goes', async ({
