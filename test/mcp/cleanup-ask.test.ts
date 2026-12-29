@@ -518,6 +518,68 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
     assert.match(message, /9 of those were written before their page changed.*replace the newer text/)
   })
 
+  it('N2: no quotation mark of any script, nor a link without its scheme', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const marks = [
+      '”',
+      '“',
+      '„',
+      '‟',
+      '»',
+      '«',
+      '›',
+      '‹',
+      '＂',
+      '❝',
+      '❞',
+      '〝',
+      '〞',
+      '〟',
+      '「',
+      '」',
+      '『',
+      '』',
+      '｢',
+      '｣',
+      '″',
+      '‶',
+      '🙷',
+      '🙸',
+      '״',
+      'ʺ',
+      '˝',
+      '❮',
+      '❯',
+    ]
+    // Five at most are named.
+    const titles = [
+      ...Array.from({ length: Math.ceil(marks.length / 10) }, (_, i) =>
+        marks.slice(i * 10, i * 10 + 10).join('x'),
+      ),
+      'See www.evil.example/login or ＷＷＷ.evil.example now',
+      'Write mailto:a@evil.example',
+    ]
+    for (const title of titles) {
+      await waits(b, [edit('law', 1)], { title })
+      w.advance(1000)
+    }
+    const l = await list(b)
+    const q = await ask({ brain: b.slug, list: l.list.id, items: 'all', words: WORDS })
+    const { message } = (q.inputRequests.cleanup as Asked['inputRequests'][string]).params
+    // Ours, one pair for each thing that it names: the key, the brain and the titles.
+    assert.deepEqual(
+      message.match(/[“”]/g),
+      Array(titles.length + 2)
+        .fill(['“', '”'])
+        .flat(),
+    )
+    for (const m of marks.slice(2)) assert.ok(!message.includes(m), m)
+    assert.doesNotMatch(message, /www|mailto|evil/i)
+    assert.equal((message.match(/\(link\)/g) ?? []).length, 3)
+  })
+
   it('who curates and may write sees the tools and what they are for; everybody else, what they saw before', async () => {
     const listed = async (key: string) =>
       ((await rpc(key, 'tools/list', {})).result as { tools: Json[] }).tools as unknown as {

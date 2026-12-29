@@ -291,6 +291,40 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     assert.match(found.text, /Hooks under 5s/)
   })
 
+  it('every tool that is used once a session is open takes it, as the instructions ask', async () => {
+    // Before there is one, or that open none: which brain it is, and to make one.
+    const none = ['brain_list', 'brain_resolve', 'mem_session_start', 'brain_create']
+    const { TOOLS } = await import('../../src/mcp/tools.ts')
+    assert.deepEqual(
+      TOOLS.filter((t) => !(t.inputSchema as { properties: Record<string, unknown> }).properties.session).map(
+        (t) => t.name,
+      ),
+      none,
+    )
+  })
+
+  it('a search made in a session is of it; it does not limit the brains, and one that is not yours is none', async () => {
+    const { session } = (await call(eric.key, 'mem_session_start', { brain: 'beta', purpose: 'Looking' }))
+      .structuredContent as { session: { id: string } }
+    const found = await call(eric.key, 'mem_search', { q: 'harbour', session: session.id })
+    assert.equal(found.isError, false, found.text)
+    const lines = await w.db.query(
+      "SELECT b.slug, l.session_id FROM trail l JOIN brains b ON b.id = l.brain_id WHERE l.kind = 'search' AND l.query = 'harbour' ORDER BY 1",
+    )
+    assert.deepEqual(
+      lines.map((l) => [l.slug, l.session_id === session.id]),
+      [
+        ['alpha', false],
+        ['beta', true],
+      ],
+    )
+    for (const more of [{}, { brains: ['alpha'] }]) {
+      const none = await call(eric.key, 'mem_search', { q: 'harbour', session: 'ses_none', ...more })
+      assert.equal(none.isError, true)
+      assert.match(none.text, /session/)
+    }
+  })
+
   it('CA7: a short key writes to its brain without naming it; a session sets the default for a token', async () => {
     const svc = await w.service('Factory')
     await w.member('alpha', svc.id, 'contributor')

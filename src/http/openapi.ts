@@ -567,7 +567,7 @@ const SLEEP_TOLD = obj(
             {
               kind: s('What it is.', { enum: ['entry', 'page'] }),
               id: s('Its id.'),
-              title: s('Its title; absent when you do not see it, or it was purged.'),
+              title: s('Its title; absent when it was purged, or forgotten and you do not curate its brain.'),
               address: s('The address of a page, with its title.'),
             },
             ['title', 'address'],
@@ -575,7 +575,7 @@ const SLEEP_TOLD = obj(
         },
         ['seenIn'],
       ),
-      'The permissions of a person that it was given to change what is blocked, the oldest first; absent with none. "seenIn": the agent had read a text that says the same words, so they may not be of the person.',
+      'The permissions of a person that it was given to change what is blocked, the oldest first; absent with none. "seenIn": the agent had read a text that says the same words, so they may not be of the person; absent too when it is in a brain that you do not see.',
     ),
     protectedPages: list(
       obj({
@@ -586,7 +586,7 @@ const SLEEP_TOLD = obj(
           description: 'Who had protected the page it took in.',
         },
       }),
-      'The pages it left protected, for it merged a protected one into them; absent with none.',
+      'The pages it left protected, for they took the place of a protected one: merged into them, or superseded by them; absent with none.',
     ),
   },
   ['kind', 'permits', 'protectedPages'],
@@ -3444,6 +3444,8 @@ const HAND: Record<string, Op> = {
     query: {
       q: 'What to look for (required).',
       brains: 'Comma-separated brains.',
+      inSession:
+        'Your session: what is found in its brain is of it, in the trail and in what it used. It limits nothing.',
       in: 'entries, pages or both.',
       types: 'Comma-separated entry types.',
       tags: 'Comma-separated tags.',

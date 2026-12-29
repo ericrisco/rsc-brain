@@ -30,6 +30,7 @@ import {
   textIndexOnly,
 } from './rarity.ts'
 import { kept, partsOf, plain, readAs, searchWords, withSigns, wordsOf } from './search-words.ts'
+import { ownSession } from './sessions.ts'
 import { originOf, type Served, track } from './trail.ts'
 import { entryFactors, type Factors, most, pageFactors, short, VALUED } from './value.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
@@ -59,6 +60,8 @@ export type SearchRequest = {
   author?: string // account id
   client?: string // credential id
   session?: string // entries only
+  // The session of whoever searches, when they name it: what they are shown in its brain is of it. It limits nothing.
+  inSession?: string
   ref?: string // entries only
   limit?: number
   offset?: number
@@ -209,6 +212,12 @@ async function targetsOf(ctx: Ctx, slugs: string[] | undefined): Promise<Target[
   return targets
 }
 
+// A session that is not theirs, or of a brain they do not see, is as one that does not exist.
+async function sessionOfOwn(ctx: Ctx, id: string): Promise<{ id: string; brainId: string }> {
+  const { brain } = await ownSession(ctx, id, false)
+  return { id, brainId: brain.id }
+}
+
 export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> {
   if (r.q.length > MAX_QUERY) {
     throw invalid(`A search has at most ${MAX_QUERY} characters.`, 'Search with the key words only.')
@@ -227,6 +236,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   const limit = r.limit ?? 10
   const offset = r.offset ?? 0
   const targets = await targetsOf(ctx, r.brains)
+  const named = r.inSession === undefined ? null : await sessionOfOwn(ctx, r.inSession)
   if (targets.length === 0) return { items: [], next: null, note: noteFor(r, include) }
 
   const query = parseQuery(r.q)
@@ -301,6 +311,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         brainId: t.id,
         kind: 'search',
         query: r.q,
+        ...(named?.brainId === t.id ? { session: named.id } : {}),
         resultIds: mine.map((h) => h.id),
         // Every result is shown (spec learning-memory C1); found by words, meaning, both, as recent, or by a link.
         items: mine.map(

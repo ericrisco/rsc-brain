@@ -410,6 +410,10 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         q: str('What to look for.'),
+        session: str(
+          'A session id from mem_session_start: what you find is of that session. It does not limit the brains; "brains" does.',
+          { maxLength: 40 },
+        ),
         brains: {
           type: 'array',
           items: { type: 'string' },
@@ -460,6 +464,7 @@ export const TOOLS: Tool[] = [
         order: 'order',
         limit: 'limit',
         offset: 'offset',
+        session: 'inSession',
       }),
     }),
   },
@@ -1129,7 +1134,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_withdraw',
     title: 'Withdraw a proposal',
     description: 'Withdraws a pending proposal of yours.',
-    inputSchema: obj({ id: str('The proposal id.') }, ['id']),
+    inputSchema: obj({ id: str('The proposal id.'), session: SESSION }, ['id']),
     writes: true,
     annotations: { readOnlyHint: false },
     call: async (a) => ({
