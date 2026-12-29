@@ -372,6 +372,12 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
           const s = await covering(b, ['law', 'port', 'open'])
           const undos: unknown[] = []
           for (const a of ['law', 'port']) undos.push(ok(await inIt(b, s.session, [into(a)])).undo)
+          // A change of one that is under it already does not put it there.
+          if (how === 'its state' && !order.includes('all')) {
+            const [law, port] = [await kit.revision(b, 'law'), await kit.revision(b, 'port')]
+            ok(await inIt(b, s.session, [edit('law', Number(law))]))
+            ok(await inIt(b, s.session, [edit('port', Number(port))]))
+          }
           await kit.done(s.id, cora.key)
           assert.deepEqual(Object.keys(await guards(b)), ['law', 'open', 'port'])
           const undo = async (x: unknown) =>

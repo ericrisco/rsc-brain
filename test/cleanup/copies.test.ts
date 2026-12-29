@@ -157,6 +157,8 @@ describe('a cleanup with permission in copies, exports, purges and deletions', {
   it('purging an entry empties the words that quote it, and no others', async () => {
     const quotes = await cleaned('yes: the gates of the harbour stay shut from nine in the evening')
     const other = await cleaned('clean what is blocked too')
+    // Not those that were also in it, which go with it.
+    await w.db.query('UPDATE cleanup_permits SET seen_in = NULL')
     for (const x of [quotes, other])
       kit.ok(await w.callWeb(boss, 'POST', `/v1/entries/${x.one}/purge`, { reason: 'Private.' }))
     assert.equal(await wordsOf(quotes.permit), '[purged]')

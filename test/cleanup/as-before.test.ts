@@ -218,8 +218,10 @@ describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg
         return r.body as Json
       }
       await play(b, did)
-      // With no ids, which are others each time.
-      const told = JSON.stringify({ calls, wiki: await wikiOf(b) }).replace(/_[0-9a-f]{12}/g, '_id')
+      // With no ids, which are others each time; nor in the order of them, as the two pages of a mark are named.
+      const told = JSON.stringify({ calls, wiki: await wikiOf(b) })
+        .replace(/_[0-9a-f]{12}/g, '_id')
+        .replaceAll('\\"x\\" and \\"y\\"', '\\"y\\" and \\"x\\"')
       now[name] = JSON.parse(told) as Scene
       if (process.env.AS_BEFORE === 'write') return
       const was = (JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, Scene>)[name] as Scene
