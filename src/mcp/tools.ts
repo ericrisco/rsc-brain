@@ -805,6 +805,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         brain: BRAIN,
+        session: SESSION,
         list: str('The id of the list that you showed them (lst_…).', { maxLength: 40 }),
         items: {
           oneOf: [
@@ -1044,6 +1045,8 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         id: str('The proposal id.'),
+        // The guide of a cleanup says to name it in every call.
+        session: SESSION,
         full: { type: 'boolean', description: 'Send the whole pages instead of diffs and changed fields.' },
         ...chunkArgs('review'),
       },

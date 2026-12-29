@@ -151,7 +151,10 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
 
     // And with the tools, to the end.
     const { session } = o.sleep
-    const review = data(await call(cora.key, 'brain_review', { id }))
+    // The guide says to name the session in every call: each of them takes it.
+    const review = data(await call(cora.key, 'brain_review', { id, session }))
+    const more = { ...args, list: (await list(b)).list.id, session }
+    assert.equal((data(await call(cora.key, 'brain_cleanup', more)).sleep as Json).session, session)
     const decided = data(
       await call(cora.key, 'brain_decide', {
         id,
