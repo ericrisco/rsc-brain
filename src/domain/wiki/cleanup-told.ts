@@ -15,7 +15,8 @@ export type PermitTold = {
   words: string
   proposals: { id: string; title: string | null; outcome: 'approved' | 'returned' | 'waits' | null }[]
   pages: { address: string; title: string | null; outcome: 'changed' | null }[]
-  // What the agent had read that says those words (seen-in.ts). Without a title, this reader may not see it, or it is gone.
+  // What the agent had read that says those words (seen-in.ts). Without a title, it is gone, or forgotten and this reader does
+  // not curate its brain. Of a brain they do not see there is no sign at all: it would tell them that there is something.
   seenIn?: { kind: 'entry' | 'page'; id: string; title?: string; address?: string }
 }
 export type ProtectedTold = { address: string; title: string | null; by: Who | null }
@@ -80,27 +81,25 @@ async function seenTold(ctx: Ctx, ids: string[]): Promise<Map<string, NonNullabl
   const reach = curates(ctx.who)
   const rows = reach
     ? await ctx.db.query(
-        `SELECT x.id, x.title, x.address FROM (
+        `SELECT x.id, CASE WHEN NOT x.hidden OR m.role = 'curator' THEN x.title END AS title, x.address FROM (
              SELECT e.id, e.brain_id, e.title, NULL AS address, e.state = 'forgotten' AS hidden FROM entries e
-              WHERE e.id = ANY($1) AND e.state <> 'purged'
+              WHERE e.id = ANY($1)
              UNION ALL SELECT p.id, p.brain_id, p.title, p.address, false FROM pages p WHERE p.id = ANY($1)
            ) x JOIN memberships m ON m.brain_id = x.brain_id AND m.account_id = $2
-         WHERE ($3 OR x.brain_id = ANY($4)) AND (NOT x.hidden OR m.role = 'curator')`,
+         WHERE $3 OR x.brain_id = ANY($4)`,
         [ids, ctx.who.accountId, reach.all, reach.brainIds],
       )
     : []
-  const there = new Map(rows.map((r) => [String(r.id), r]))
   return new Map(
-    ids.map((id) => {
-      const r = there.get(id)
-      const title = titleOf(r?.title)
+    rows.map((r) => {
+      const [id, title] = [String(r.id), titleOf(r.title)]
       return [
         id,
         {
           kind: id.startsWith('pg_') ? 'page' : 'entry',
           id,
           ...(title === null ? {} : { title }),
-          ...(title === null || r?.address == null ? {} : { address: String(r.address) }),
+          ...(title === null || r.address == null ? {} : { address: String(r.address) }),
         },
       ]
     }),

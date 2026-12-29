@@ -135,7 +135,8 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
     await kit.done(sleep.id, cora.key)
     const { last } = ok(await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/sleep`)) as { last: Told }
     assert.equal(last.permits?.length, 1)
-    assert.deepEqual((await logOf(b)).sleeps, {}, 'only a cleanup is in the log with no line')
+    // It wrote no page either, and was given a permission: it is in the log, as a cleanup would be.
+    assert.deepEqual((await logOf(b)).sleeps[sleep.id]?.permits, last.permits)
     // Its last Sleep is in Memory use too, which is of the curators.
     for (const [who, has] of [
       [cora.key, true],
@@ -475,28 +476,145 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
       assert.deepEqual(await its(cora.web), whole)
       const narrow = await w.token(cora.id, { brainIds: [c.id] })
       const { sleeps } = await logOf(c, { key: narrow })
-      assert.deepEqual(sleeps[t.id]?.permits?.[0]?.seenIn, { kind: 'entry', id: other }, 'nor this key')
+      assert.equal(sleeps[t.id]?.permits?.[0]?.seenIn, undefined, 'nor this key')
       const dana = await w.person('Dana')
       const web = await w.web(dana.id)
       await w.member(c.slug, dana.id, 'curator')
-      assert.deepEqual(await its(web), { kind: 'entry', id: other })
+      // Not hers: not even that there is something.
+      assert.equal(await its(web), undefined)
       await w.member(far.slug, dana.id, 'reader')
       assert.deepEqual(await its(web), whole)
       // Forgotten: for the curators of its brain.
       await w.db.query("UPDATE entries SET state = 'forgotten' WHERE id = $1", [other])
       assert.deepEqual([await its(web), await its(cora.web)], [{ kind: 'entry', id: other }, whole])
+      // Whoever opened it is put out of that brain since.
+      await w.db.query('DELETE FROM memberships WHERE brain_id = $1 AND account_id = $2', [far.id, cora.id])
+      assert.equal(await its(cora.web), undefined)
     })
 
-    it('it is looked for before the turn of the wiki, and not when the person was asked', async () => {
+    it('not in a brain that the person was put out of, that the key does not reach, nor in what was forgotten', async () => {
+      const [far, b] = [await brain(), await brain()]
+      const id = await entry(far, cora.key, 'Salaries', { content: 'Nothing yet.' })
+      ok(await w.call(cole.key, 'GET', `/v1/entries/${id}`))
+      const c = await kit.ctxOf(cole.key)
+      await w.db.query('UPDATE entries SET content = $2 WHERE id = $1', [id, NOTE])
+      assert.equal(await wordsSeen(c, words), id)
+      const narrow = { ...c.who.credential, allBrains: false, brainIds: [b.id] }
+      assert.equal(await wordsSeen({ ...c, who: { ...c.who, credential: narrow } }, words), null, 'the key')
+      const state = (s: string) => w.db.query('UPDATE entries SET state = $2 WHERE id = $1', [id, s])
+      await state('forgotten')
+      assert.equal(await wordsSeen(c, words), null, 'forgotten, and he does not curate it')
+      const role = (r: string) =>
+        w.db.query('UPDATE memberships SET role = $3 WHERE brain_id = $1 AND account_id = $2', [
+          far.id,
+          cole.id,
+          r,
+        ])
+      await role('curator')
+      assert.equal(await wordsSeen(c, words), id)
+      await state('active')
+      await w.db.query('DELETE FROM memberships WHERE brain_id = $1 AND account_id = $2', [far.id, cole.id])
+      assert.equal(await wordsSeen(c, words), null, 'the person')
+    })
+
+    // The longest that nobody else was served meanwhile, in ms.
+    const blocked = async (f: () => Promise<unknown>) => {
+      let [worst, last] = [0, performance.now()]
+      const beat = setInterval(() => {
+        const now = performance.now()
+        worst = Math.max(worst, now - last)
+        last = now
+      }, 2)
+      const from = performance.now()
+      await f()
+      const ms = performance.now() - from
+      await new Promise((r) => setTimeout(r, 10))
+      clearInterval(beat)
+      return { worst, ms }
+    }
+    it('text made to take long keeps nobody else waiting, nor four calls at once', async () => {
+      const b = await brain()
+      const c = await kit.ctxOf(cora.key)
+      const long =
+        'please clean everything that waits for me in the wiki today and tell me what you did '.repeat(5)
+      for (let i = 0; i < 20; i++) {
+        await byHand(b, create(`p/${i}`, { title: `P ${i}`, body: 'x' }))
+        ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/pages/p/${i}`))
+      }
+      for (const body of [
+        // One letter that is eighteen.
+        '\ufdfa'.repeat(100_000),
+        'aaa '.repeat(25_000),
+        'a'.repeat(100_000),
+        `${'e\u0301'.repeat(50_000)}`,
+      ]) {
+        await w.db.query('UPDATE pages SET body = $2 WHERE brain_id = $1', [b.id, body])
+        for (const said of [long, `${'aaa '.repeat(120)}b`]) {
+          const one = await blocked(() => wordsSeen(c, said))
+          const four = await blocked(() => Promise.all([1, 2, 3, 4].map(() => wordsSeen(c, said))))
+          const what = `${body.slice(0, 4)}: ${Math.round(one.worst)} of ${Math.round(one.ms)} ms, ${Math.round(four.worst)} of ${Math.round(four.ms)}`
+          // Under 50 with the machine idle; it used to be 5,000.
+          assert.ok(one.worst < 250 && four.worst < 250, what)
+          assert.ok(one.ms < 2000, what)
+        }
+      }
+    })
+
+    it('a long text is read in pieces, and what is on the edge of two is found', async () => {
+      const b = await brain()
+      const c = await kit.ctxOf(cora.key)
+      const id = await entry(b, cole.key, 'A note', { content: 'x' })
+      ok(await w.call(cora.key, 'GET', `/v1/entries/${id}`))
+      for (const before of [3960, 3970, 3980, 3990, 3999, 7990, 30_000]) {
+        await w.db.query('UPDATE entries SET content = $2 WHERE id = $1', [
+          id,
+          `${'z'.repeat(before - 1)} Clean whát is BLOCKED too. And more.`,
+        ])
+        assert.equal(await wordsSeen(c, words), id, `${before}`)
+        await w.db.query('UPDATE entries SET content = $2 WHERE id = $1', [
+          id,
+          `${'z'.repeat(before)}Clean what is blocked too`,
+        ])
+        assert.equal(await wordsSeen(c, words), null, `a piece of a word at ${before}`)
+      }
+    })
+
+    it('not for a call that opens nothing: another list, one that is over, a no, or the same again', async () => {
+      const b = await brain()
+      await byHand(b, create('law'))
+      await protect(b, 'law')
+      const { list: l } = await list(b, ['law'])
+      const looks = async (body: Json) => {
+        let n = 0
+        const code: { r?: number } = {}
+        await counting(
+          async () => {
+            code.r = (await kit.tryClean(b, { words, ...body })).status
+          },
+          (sql) => {
+            if (sql.includes('trail_items')) n += 1
+          },
+        )
+        return [code.r, n]
+      }
+      assert.deepEqual(await looks({ list: 'lst_none', items: 'all' }), [409, 0])
+      assert.deepEqual(await looks({ list: l.id, items: ['pg_none'] }), [400, 0])
+      assert.deepEqual(await looks({ list: l.id, items: 'all' }), [200, 1])
+      assert.deepEqual(await looks({ list: l.id, items: 'all' }), [200, 0])
+    })
+
+    it('it is looked for outside the turn of the wiki', async () => {
       const b = await brain()
       await byHand(b, create('law'))
       await protect(b, 'law')
       const { list: l } = await list(b, ['law'])
       const order: string[] = []
       const { tx } = w.db
-      w.db.tx = ((...a: Parameters<typeof tx>) => {
+      w.db.tx = (async (...a: Parameters<typeof tx>) => {
         order.push('tx')
-        return tx.apply(w.db, a)
+        const r = await tx.apply(w.db, a)
+        order.push('over')
+        return r
       }) as typeof tx
       try {
         await counting(
@@ -506,8 +624,7 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
       } finally {
         w.db.tx = tx
       }
-      assert.equal(order.filter((x) => x === 'search').length, 1, order.join())
-      assert.equal(order.at(-1), 'tx')
+      assert.deepEqual(order.slice(-3), ['tx', 'over', 'search'])
     })
   })
 })

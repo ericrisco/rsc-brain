@@ -656,8 +656,8 @@ async function titlesAt(db: Db, brainId: string, addresses: string[]) {
   return new Map(rows.map((r) => [String(r.asked), { address: String(r.address), title: String(r.title) }]))
 }
 
-// The cleanups that no line of the log names, for they changed no page, as one that only returned proposals: by when they ended,
-// or were opened while they go on, among the lines of a page of the log. Each is in one page and in no other: from its cursor
+// The cleanups that no line of the log names, for they changed no page, as one that only returned proposals, and the Sleeps
+// with the permission of a person that did the same: by when they ended, or were opened while they go on, among the lines of a page of the log. Each is in one page and in no other: from its cursor
 // (`from`, null in the first) to its last line (`to`, null in the last), in the order of the lines.
 async function cleanupsWithNoLine(
   db: Db,
@@ -667,7 +667,7 @@ async function cleanupsWithNoLine(
 ): Promise<string[]> {
   const rows = await db.query<{ id: string }>(
     `SELECT s.id FROM sleeps s
-      WHERE s.brain_id = $1 AND s.kind = 'cleanup'
+      WHERE s.brain_id = $1 AND (s.kind = 'cleanup' OR EXISTS (SELECT 1 FROM cleanup_permits p WHERE p.sleep_id = s.id))
         AND ($2::timestamptz IS NULL OR (coalesce(s.ended_at, s.opened_at), s.id) < ($2, $3))
         AND ($4::timestamptz IS NULL OR (coalesce(s.ended_at, s.opened_at), s.id) >= ($4, $5))
         AND NOT EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_log l ON l.change_id = c.id WHERE c.sleep_id = s.id)
