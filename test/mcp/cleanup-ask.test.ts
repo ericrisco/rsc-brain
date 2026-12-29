@@ -183,7 +183,10 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
       assert.match(said, /Nothing was opened.*tell the person.*To review/s)
       assert.match(said, action === 'decline' ? /said no/ : /did not answer/)
       // It is no reason to refuse the person who thinks better of it: a real agent took it for 24 hours with no way back.
-      assert.match(said, /If they ask you for it again.*also today.*brain_cleanup.*asked again.*their yes opens it/s)
+      assert.match(
+        said,
+        /If they ask you for it again.*also today.*brain_cleanup.*asked again.*their yes opens it/s,
+      )
       assert.deepEqual([await sleeps(b), await opened(b)], [0, 0])
       // The word of the agent: by a program that cannot show it, by an old one and over HTTP; also with another list.
       no(await call(cora.key, 'brain_cleanup', args), 'permission_refused')
