@@ -84,7 +84,6 @@ function permitsOf(x: FxCleanup): Json[] {
             at: ago(END + 0.2),
             how: 'asked',
             words: 'and the pages too',
-            seenIn: { kind: 'page', id: 'pag_fx_1', title: 'Weekly review', address: 'guides/weekly-review' },
           },
           [],
           PAGES,
@@ -131,7 +130,16 @@ function permitsOf(x: FxCleanup): Json[] {
         ),
       ]
     case 'doing':
-      return [one({}, [DONE[0] as Proposal, { ...(DONE[1] as Proposal), outcome: null }], PAGES)]
+      return [
+        one(
+          // Looked for only where the agent told it: whoever answers the question answers it themselves.
+          {
+            seenIn: { kind: 'page', id: 'pg_fx_1', title: 'Weekly review', address: 'guides/weekly-review' },
+          },
+          [DONE[0] as Proposal, { ...(DONE[1] as Proposal), outcome: null }],
+          PAGES,
+        ),
+      ]
     default:
       return [
         one(

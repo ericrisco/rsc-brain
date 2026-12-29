@@ -78,10 +78,6 @@ test.describe('its card in the log', () => {
     await expect(
       permits.getByText(/^rsc-brain asked in the program that Cole uses, and the answer was yes/),
     ).toHaveCount(2)
-    await expect(permits.getByRole('link', { name: 'Open the page' })).toHaveAttribute(
-      'href',
-      '/b/growth/pages/guides/weekly-review',
-    )
     await expect(
       card(page).getByText('“Hooks” is protected now: Eric had protected a page that was merged into it.'),
     ).toBeVisible()
@@ -207,6 +203,10 @@ test('under way: Memory use says that it is a cleanup, until when, and stops it'
   await expect(p.getByText('Cleanup under way')).toBeVisible()
   await expect(p.getByText(/^Cole is doing a cleanup with permission.*No Sleep can start/)).toBeVisible()
   await expect(p.getByText('2 things still to do')).toBeVisible()
+  await expect(p.getByRole('note').getByRole('link', { name: 'Open the page' })).toHaveAttribute(
+    'href',
+    '/b/growth/pages/guides/weekly-review',
+  )
   await p.getByRole('button', { name: 'Stop and undo this cleanup…' }).click()
   await dialog(page).getByRole('button', { name: 'Stop the cleanup and undo all of it' }).click()
   await expect(p.getByRole('status').first()).toContainText('Undone: 3 pages')
