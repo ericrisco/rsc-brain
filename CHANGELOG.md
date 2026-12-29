@@ -19,12 +19,12 @@ Say «clean what is blocked too», and your agent also does what waits for a per
   keys. If you change your mind, ask your agent again. In `claude -p` nobody can answer, so nothing is opened.
 - **If the program cannot ask, the word of your agent counts**, and the log says that it was so. The server cannot know whether you
   said it. A warning shows when those words are also in an entry or a page that the agent had read. It does not find
-  everything.
+  everything. And a program that holds your key can also answer the question by itself.
 - **You see it in the log and undo it whole.** One card has who gave the permission, the words and what became of each thing. One
   button puts the pages back, with their protection, and what was returned waits again. What was approved does not wait again.
 - **What it never does**: purge, take the protection off a page, give permissions or invite. It writes no correction in your name,
-  and a change that would take a person's correction out of the sources of a page still waits for you. If it merges a protected
-  page into another, the one that stays is protected.
+  and a change that would take a person's correction out of the sources of a page still waits for you. If another
+  page takes the place of a protected one, that one is protected too.
 - **It has limits**: 100 things for each yes, and 100 pages with 100 changes in each cleanup. While a very large one is undone,
   somebody else who writes to that wiki may wait, and get `busy` after 15 seconds.
 - **It is on from the start.** Any curator can turn it off for their brain, in Settings → Health.
@@ -72,7 +72,8 @@ API and MCP:
   `elicitation`.
 - `sleeps` in the log of the wiki has `kind: "cleanup"`, `permits` and `protectedPages`, for the curators. The settings of the wiki have
   `cleanupEnabled`.
-- `brain_review` takes `session`.
+- `brain_review`, `mem_search` and `brain_withdraw` take `session`, as the instructions ask. A search with it is of that session,
+  and still looks in all your brains (`inSession` in `GET /v1/search`).
 - New codes: `cleanup_off`, `permission_refused` and `not_covered` (403), `whole_only` (400), and `cleanup_open`, `list_over`,
   `list_changed`, `question_over`, `changed_since_shown` and `older_not_shown` (409).
 

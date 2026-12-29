@@ -926,6 +926,9 @@ the same.
 counts, not what the agent says. It names the key, the brain, how many things and the first titles, and it is in English. Claude
 Code shows it, with **Decline** chosen until you change it. Your answer is good for 10 minutes.
 
+rsc-brain gets the answer from that program, and not from you: a program that holds your key can answer by itself, without
+showing you anything. So “asked” in the log means that the program answered yes, and no more.
+
 - **You say no.** Nothing is opened. For 24 hours what an agent says of you opens nothing in that brain, with any of your keys.
   If you change your mind, ask your agent again: you are asked again, and your yes opens it.
 - **You do not answer**, or close the question. The same, for that key only.
@@ -949,8 +952,8 @@ when the agent closes it, or after 2 hours.
 no corrections and forgets no entry. A change that would take a person's correction out of the sources of a page always waits
 for a person.
 
-**Merging protects.** If the agent merges a protected page into one that is not, the one that stays is protected too, by the
-same person. Undoing it takes that back.
+**Taking the place of a protected page protects.** If the agent merges a protected page into one that is not, or puts another
+in its place (`supersedes`), the one that stays is protected too, by the same person. Undoing it takes that back.
 
 **Its limits.** Each yes covers 100 things at most, or as many as fit in one answer. If there are more, the agent does those,
 lists the next ones and asks again. A cleanup changes 100 pages at most, with 100 changes, and writes pages 800 times in all;
@@ -960,11 +963,16 @@ past that a change is refused whole (`409 sleep_full`). In a brain, one cleanup 
 the words, and what became of each thing. Nobody else sees the words. A warning says when those words are also in an entry or a
 page that the agent had read: check that you said them. The warning refuses nothing, and it misses things:
 
-- the same said in other words, or in fewer than 4 words;
+- the same said in other words, or in fewer than 4 words; of more than 8 words, 8 in a row have to be there;
 - the titles and reasons of proposals;
-- a text that was changed since, or read more than 24 hours before, or with another key.
+- a text that was changed since, or read more than 24 hours before, or with another key;
+- a text in a brain that whoever opened the cleanup cannot read any more, and an entry that was forgotten, unless they curate its
+  brain;
+- all but the newest that the agent read: it stops at a million characters or half a second, whichever is first. An agent that
+  read many long texts after the one with those words gets no warning.
 
-It is not looked for when you answered the question yourself.
+If those words are in a brain that you cannot see, you are not told that there is a warning. It is not looked for when the
+question was answered.
 
 **To undo it**, a curator uses the button on its card. All its pages go back, the protected ones too, with their protection and
 the marks of people. What it returned waits again. What it approved leaves the wiki and does not wait again. If it returned
@@ -984,7 +992,9 @@ For agents and programs:
   wait, each with `why`. It changes nothing. Only the key of a person who curates the brain, read + write, gets it: not a
   service, a contributor or a reader. `pages` and `proposals` name some that go first, 20 of each at most. The list is good for
   2 hours, until the next one, and for one cleanup.
-  - `list.remaining` says how many are left. `after`, with the id of the list, goes on with those.
+  - `list.remaining` says how many are left. `after`, with the id of the list, goes on with those. What was shown and changed
+    since comes again, after what was never shown. What the open cleanup itself changed does not, unless approving a proposal
+    would replace the newer text by now; that is said once.
   - `older` in a part: it was written before its page changed, and approving it replaces the newer text. To approve it, send
     `baseReviewed`. It is refused if the list did not say so (`409 older_not_shown`).
   - `drops_correction` in `why`: it would take a person's correction out of the sources. It can only be returned.
@@ -997,7 +1007,8 @@ For agents and programs:
   is not asked. `403 permission_refused`: there was no yes. `409 list_over` or `list_changed`: list it again.
 - Then `brain_review` and `brain_decide` for each proposal, `brain_propose` for the pages and `brain_sleep_done` to close it, all
   with that `session`. While it is open, `brain_sleep` with that key answers `409 cleanup_open`.
-- In `GET /v1/brains/:slug/wiki/log`, `sleeps` tells it with `kind: "cleanup"`, and `permits` for the curators.
+- In `GET /v1/brains/:slug/wiki/log`, `sleeps` tells it with `kind: "cleanup"`, and `permits` for the curators. A Sleep that was
+  given a permission has `permits` too, and is there also when it changed no page.
 
 ### Keeping a copy of the wiki
 

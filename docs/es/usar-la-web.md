@@ -50,10 +50,10 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Limpiar lo bloqueado.** Si curas el cerebro, tu agente también puede decidir lo que espera en **Por revisar** y
   arreglar páginas protegidas, solo por esa vez. Dile: «Limpia también lo bloqueado en el cerebro "x". Enséñamelo
   antes.» **Por revisar** tiene la frase para copiar. Vale para lo que te enseñó, 100 cosas como mucho por cada sí, y
-  2 horas como mucho. Si el programa de tu agente sabe hacerlo, rsc-brain te pregunta ahí, en inglés, y vale tu
-  respuesta. Si dices que no, durante 24 horas ningún agente tuyo puede abrirla en ese cerebro sin que contestes que
-  sí a esa pregunta. Si te lo piensas mejor, pídeselo otra vez. Si el programa no sabe preguntar, vale lo que dice tu
-  agente. El **Registro** guarda quién dio el permiso, con qué palabras y qué se hizo, y un curador lo deshace entero
+  2 horas como mucho. Si el programa de tu agente sabe hacerlo, rsc-brain te pregunta ahí, en inglés, y vale lo
+  que se conteste: un programa que tiene tu clave también puede contestar él solo. Si dices que no, durante 24 horas
+  ningún agente tuyo puede abrirla en ese cerebro sin que contestes que sí a esa pregunta. Si te lo piensas mejor,
+  pídeselo otra vez. Si el programa no sabe preguntar, vale lo que dice tu agente. El **Registro** guarda quién dio el permiso, con qué palabras y qué se hizo, y un curador lo deshace entero
   con un botón. Nunca purga ni quita la protección de una página. Se apaga en **Ajustes** → Salud.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
   repositorios vinculados al cerebro, cuánto duran las entradas, importar
