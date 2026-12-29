@@ -130,6 +130,8 @@ export type SettingsRead = {
   sleepEnabled: boolean
   sleepHours: number
   sleepEntries: number
+  // Spec rsc-brain-cleanup-with-permission.
+  cleanupEnabled: boolean
 }
 type Edit = Partial<{
   guide: string
@@ -141,6 +143,7 @@ type Edit = Partial<{
   sleepEnabled: boolean
   sleepHours: number
   sleepEntries: number
+  cleanupEnabled: boolean
 }>
 // The days a person typed for a type of entry: whole days from 1 to 3650, or empty for never (null). Undefined when
 // it is neither.
@@ -205,6 +208,7 @@ export function settingsSave(read: SettingsRead, edit: Edit): SettingsBody {
     'sleepEnabled',
     'sleepHours',
     'sleepEntries',
+    'cleanupEnabled',
   ] as const) {
     if (edit[k] === undefined) continue
     out.base[k] = read[k]

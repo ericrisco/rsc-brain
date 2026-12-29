@@ -59,6 +59,16 @@ const NONE: Record<string, string> = {
     'what a brain is called and is for: its curators change it',
   ),
   ...of('brains', 'pending_curator_email', PEOPLE),
+  ...of('cleanup_lists', 'key_id', ID),
+  ...of('cleanup_lists', 'items asked_for', 'ids, with the revision of each page, and digests'),
+  ...of('cleanup_lists', 'shown', 'ids, each with a digest and numbers'),
+  ...of('cleanup_lists', 'state_hash', SECRET),
+  ...of('cleanup_permits', 'key_id seen_in list_id', ID),
+  ...of('cleanup_permits', 'request', 'a digest of ids'),
+  ...of('cleanup_permit_items', 'target_id', ID),
+  ...of('cleanup_permit_items', 'version', 'a digest'),
+  ...of('cleanup_permit_items', 'older', 'numbers of parts'),
+  ...of('cleanup_permit_items', 'pages', 'pages by their ids, with the revision of each, and digests'),
   ...of('credentials', 'name', KEY),
   ...of('credentials', 'secret_hash last4', SECRET),
   ...of('credentials', 'brain_ids read_brain_ids', ID),
@@ -149,6 +159,7 @@ const NONE: Record<string, string> = {
   ...of('wiki_cleanup', 'key_name', KEY),
   ...of('wiki_cleanup', 'left_keys', 'problems, as digests'),
   ...of('wiki_debates', 'key_name', KEY),
+  ...of('cleanup_marks', 'key_name', KEY),
   ...of('wiki_health_ended', 'kind', OURS),
   ...of('wiki_health_ended', 'key_name ended_key', KEY),
   ...of('wiki_health_ok', 'key_name', KEY),
@@ -282,9 +293,19 @@ describe('every column with words is reached by a purge, or says why not', { ski
       [...at, other],
     )
     await w.db.query(
+      `INSERT INTO cleanup_marks (brain_id, change_id, gone, goes, page_a, page_b, acknowledged_by, acknowledged_at, reason)
+       VALUES ($1, $6, true, 0, $2, $5, $3, $4, 'x')`,
+      [...at, other, gone.undo],
+    )
+    await w.db.query(
       `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, note) VALUES ($1, $3, $2, 'x')
        ON CONFLICT (brain_id) DO UPDATE SET looked_at = $3, looked_by = $2, note = 'x'`,
       [b.id, cora.id, w.clock()],
+    )
+    await w.db.query(
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, purges, how, scope, words, list_id, request)
+       VALUES ('prm_1', $1, $2, $3, 'x', $4, 0, 'told', 'all', 'x', 'lst_x', 'r')`,
+      [b.id, sleep.id, cora.id, w.clock()],
     )
     await w.db.query('INSERT INTO wiki_settings (brain_id) VALUES ($1) ON CONFLICT DO NOTHING', [b.id])
     await w.db.query(

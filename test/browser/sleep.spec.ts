@@ -518,10 +518,11 @@ test.describe('undoing one', () => {
       baseURL,
     }) => {
       // The only page it changed was corrected by hand, and it joined nothing.
-      let [joined, pages] = [0, 1]
+      let [joined, separated, pages] = [0, 0, 1]
       await but(page, (b) => {
         const now = b.current as Told['last']
         now.joined = joined
+        now.separated = separated
         now.changedPages = now.changedPages.slice(0, pages)
       })
       const ask = await stopping(page, context, baseURL)
@@ -531,8 +532,14 @@ test.describe('undoing one', () => {
       await ask.getByRole('checkbox').check()
       expect((await buttons(ask)).slice(0, 2)).toEqual([t.leave, t.all])
 
-      // Entries it joined are something to undo, and no page: it says which.
+      // Entries it joined that are apart again already are nothing to undo.
       joined = 2
+      separated = 2
+      const again = await stopping(page, context, baseURL)
+      expect((await buttons(again)).slice(0, 2)).toEqual([t.leave, t.ticked])
+
+      // Entries it joined are something to undo, and no page: it says which.
+      separated = 0
       pages = 2
       const apart = await stopping(page, context, baseURL, ['audience/retention', 'audience/intros'])
       expect((await buttons(apart)).slice(0, 2)).toEqual([t.apart, t.leave])
@@ -560,6 +567,56 @@ test.describe('undoing one', () => {
       await leave.click()
       await expect(ask).toHaveCount(0)
       expect(sent, 'no correction for the agent: nothing was undone').toEqual([{}])
+
+      // Nothing stands in the way yet, or there is no leaving it as it is, for one that is over: the comment goes.
+      await page.unroute('**/v1/sleeps/*/undo')
+      for (const state of ['doing', 'conflict'] as const) {
+        await go(page, context, baseURL, state)
+        await panel(page)
+          .getByRole('button', { name: /^(Stop|Undo|Parar|Deshacer) / })
+          .click()
+        const now = page.locator('dialog[open]')
+        await now.getByRole('textbox').fill('Do not touch the prices.')
+        if (state === 'conflict') {
+          await now.locator('button[type="submit"]').click()
+          await expect(now.getByRole('alert')).toBeVisible()
+        }
+        await expect(now.getByRole('textbox')).toHaveValue('Do not touch the prices.')
+        await expect(now).not.toContainText(t.lost)
+      }
+    })
+
+    test(`stopped, and what was undone of it was undone before or meanwhile: ${lang}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      const before = '2026-10-29T09:00:00.000Z'
+      const ends = (undoneAt: string) =>
+        page.route('**/v1/sleeps/*/end', async (r) => {
+          const response = await r.fetch()
+          const json = await response.json()
+          Object.assign(json.sleep, { undoneAt })
+          await r.fulfill({ response, json })
+        })
+      // Somebody undid part of it before the person looked: what is left stays, and nobody did anything meanwhile.
+      await but(page, (b) => {
+        if (b.current) Object.assign(b.current, { undoneAt: before })
+      })
+      const ask = await stopping(page, context, baseURL)
+      await ends(before)
+      await ask.getByRole('button', { name: t.leave }).click()
+      await expect(panel(page).getByRole('status').filter({ hasText: t.stays })).toBeFocused()
+      await expect(panel(page).getByRole('status').filter({ hasText: t.meanwhile })).toHaveCount(0)
+      await page.unrouteAll({ behavior: 'wait' })
+      // One that had nothing to undo, only to stop: somebody undid what it did since.
+      await ends(new Date().toISOString())
+      await go(page, context, baseURL, 'running')
+      await panel(page)
+        .getByRole('button', { name: /^(Stop|Parar)/ })
+        .click()
+      await page.locator('dialog[open] button[type="submit"]').click()
+      await expect(panel(page).getByRole('status').filter({ hasText: t.meanwhile })).toBeFocused()
     })
 
     test(`left as it is, and somebody had undone it meanwhile: it does not say that the changes stay: ${lang}`, async ({

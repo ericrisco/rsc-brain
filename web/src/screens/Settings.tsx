@@ -49,7 +49,7 @@ import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { TextArea } from '../ui/TextArea.tsx'
 import { brainResource, overviewResource } from './Brain.tsx'
 import { curatorNames } from './journal/data.ts'
-import { useArrival } from './sleep/data.ts'
+import { settingsResource, useArrival } from './sleep/data.ts'
 import { SleepKeeper } from './sleep/Settings.tsx'
 
 const S = T.settings
@@ -59,8 +59,6 @@ type Repo = { repo: string; linkedAt: string }
 type BrainInfo = { slug: string; name: string; role: string; status: string }
 export type SettingsTab = 'agents' | 'memory' | 'health' | 'import' | 'archive'
 
-const settingsResource = (slug: string) =>
-  resource<Settings>(`brain:${slug}:settings`, () => api.call<Settings>('wikiSettings', { path: { slug } }))
 const reposResource = (slug: string) =>
   resource<{ repos: Repo[] }>(`brain:${slug}:repos`, () =>
     api.call<{ repos: Repo[] }>('repos', { path: { slug } }),
@@ -1083,6 +1081,85 @@ function SleepPart({ slug, archived, account }: { slug: string; archived: boolea
   )
 }
 
+// Whether the agent of a curator may clean what is blocked when they say so (spec rsc-brain-cleanup-with-permission, L10).
+function CleanupPart({ slug, archived, account }: { slug: string; archived: boolean; account: string }) {
+  const C = T.cleanup
+  const { r, base, pending, error, said, theirs, save, follow } = usePart(slug)
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (base && on === null) {
+      const kept = fieldDrafts.get(account, slug, 'cleanupEnabled')
+      setOn(kept === undefined ? base.cleanupEnabled : kept === 'true')
+    } else
+      follow(
+        (x) => x.cleanupEnabled,
+        (f) => setOn((prev) => (prev === null ? prev : f(prev))),
+      )
+  }, [base])
+  useArrival('cleanup-title', on !== null)
+  return (
+    <Part id="cleanup" title={C.settings} lead={C.settingsLead}>
+      <PartBody r={r} rows={1} ready={base !== null && on !== null}>
+        {on === null ? null : (
+          <form
+            class="settings-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save({ cleanupEnabled: on }).then((done) => {
+                if (done) fieldDrafts.clear(account, slug, 'cleanupEnabled')
+              })
+            }}
+          >
+            {archived ? <p class="note">{S.archivedNote}</p> : null}
+            <FormAlert error={error} />
+            {theirs ? (
+              <Conflict>
+                <ul class="theirs-values">
+                  <li>
+                    {C.enabled}:{' '}
+                    <strong>{theirs.cleanupEnabled ? T.sleep.theirsOn : T.sleep.theirsOff}</strong>
+                  </li>
+                </ul>
+              </Conflict>
+            ) : null}
+            <div class="pick">
+              <input
+                type="checkbox"
+                id="cleanup-enabled"
+                checked={on}
+                aria-describedby="cleanup-enabled-hint"
+                onChange={(e) => {
+                  const x = e.currentTarget.checked
+                  setOn(x)
+                  if (base && x === base.cleanupEnabled) fieldDrafts.clear(account, slug, 'cleanupEnabled')
+                  else fieldDrafts.set(account, slug, 'cleanupEnabled', String(x))
+                  said.say(null)
+                }}
+              />
+              <label for="cleanup-enabled">{C.enabled}</label>
+            </div>
+            <p class="hint" id="cleanup-enabled-hint">
+              {C.enabledHint}
+            </p>
+            <Said text={said.said} id="cleanup-said" focus={said.focus} />
+            <div class="actions">
+              <Button
+                type="submit"
+                pending={pending}
+                pendingLabel={S.saving}
+                blocked={archived ? S.archivedNote : blocked()}
+              >
+                {S.save}
+              </Button>
+            </div>
+          </form>
+        )}
+      </PartBody>
+    </Part>
+  )
+}
+
 function Archive({ brain }: { brain: BrainInfo }) {
   const [asking, setAsking] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1630,6 +1707,7 @@ export function BrainSettings({ slug, tab }: { slug: string; tab: SettingsTab })
           <>
             <Health slug={brain.slug} archived={archived} account={who.account.id} />
             <SleepPart slug={brain.slug} archived={archived} account={who.account.id} />
+            <CleanupPart slug={brain.slug} archived={archived} account={who.account.id} />
           </>
         ) : null}
         {tab === 'import' ? (

@@ -166,6 +166,7 @@ export const recallRoutes: Route[] = [
               author: q(r.query.get('author')),
               client: q(r.query.get('client')),
               session: q(r.query.get('session')),
+              inSession: q(r.query.get('inSession')),
               ref: q(r.query.get('ref')),
               neighbours: flag(r.query.get('neighbours')),
               order: order as SearchRequest['order'],

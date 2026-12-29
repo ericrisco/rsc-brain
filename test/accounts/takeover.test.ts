@@ -285,6 +285,15 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
       await signIn(next, OWNERS)
     })
 
+    it('an administrator who makes one for themselves is told what it does: it puts no email back', async () => {
+      const boss = await person('Hol', { isAdmin: true })
+      await changed(await w.web(boss.id), 'hol.moved@example.com')
+      const r = await w.callWeb(await w.web(boss.id), 'POST', `/v1/admin/accounts/${boss.id}/reset-link`)
+      const says = { email: 'hol.moved@example.com', emailBack: false, secondFactorOff: false }
+      assert.deepEqual([r.status, r.body.recovery], [201, says], r.text)
+      assert.deepEqual(await recoveryOf(tokenIn(String(r.body.link))), says, 'and its page says the same')
+    })
+
     it('the link they ask for themselves changes no email nor second factor, before or after', async () => {
       await w.setUpMail()
       try {
@@ -767,8 +776,10 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
               all_brains: 'on',
             }),
           })
+          said = await r.text()
           return r.status
         }
+        let said = ''
         const used = async () => (await use(link)).status
         const coming: Array<Promise<number>> = []
         if (held) {
@@ -781,6 +792,9 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
             await behind(db, 2)
           })
           assert.deepEqual(await Promise.all(coming), [200, 401])
+          // A page for the person who pressed the button, not the answer of an API.
+          assert.match(said, /^<!doctype html>/i)
+          assert.ok(said.includes('Your session ended'), said)
         } else assert.equal((await Promise.all([used(), consent()]))[0], 200)
         const open = await w.db.query('SELECT 1 FROM oauth_codes WHERE account_id = $1 AND used_at IS NULL', [
           vic.id,

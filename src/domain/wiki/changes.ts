@@ -11,8 +11,10 @@ import { allow, type Brain, brainWith, type Ctx, curatorInWeb, inBrain, personIn
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { countInSleep } from '../sleep.ts'
-import type { PageBefore, Revised } from './apply.ts'
+import type { Merged, PageBefore, Revised } from './apply.ts'
 import { changesInNotes } from './chain.ts'
+import { keepMarks, type Mark } from './cleanup-marks.ts'
+import { type Guard, keepProtection } from './cleanup-protection.ts'
 import type { Op, Source } from './model.ts'
 import {
   bodyDiff,
@@ -36,6 +38,9 @@ export async function recordChange(
     proposalId?: string | null
     before: PageBefore[]
     revised: Revised[]
+    marks: Mark[] | null
+    guards: Guard[]
+    merged: Merged[]
     // An undo, and the change it undoes: a page it puts in force again has all its sources from it, as when it was made.
     undo?: Row
   },
@@ -62,6 +67,12 @@ export async function recordChange(
       sleepId,
     ],
   )
+  if (sleepId !== null && c.marks)
+    await keepMarks(db, c.brainId, sleepId, id, c.marks, now, {
+      merged: c.merged,
+      undid: c.undo ? String(c.undo.id) : null,
+    })
+  await keepProtection(db, c.brainId, id, c.guards)
   const last = new Map<string, Revised>()
   const first = new Map<string, Revised>()
   for (const r of c.revised) {

@@ -197,7 +197,7 @@ export const FILES: Record<string, Spec> = {
     table: 'wiki_settings',
     columns:
       `guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-      entry_lifetimes sleep_enabled sleep_hours sleep_entries`.split(/\s+/),
+      entry_lifetimes sleep_enabled sleep_hours sleep_entries cleanup_enabled`.split(/\s+/),
     people: {},
     refs: {},
     // Every wiki applies at once (D8), also one whose export says «ask_first».

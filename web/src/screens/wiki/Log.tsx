@@ -14,6 +14,7 @@ import { bySleep, type LogItem, type SleepTold } from '../../lib/sleep.ts'
 import { online } from '../../session.ts'
 import { localizeMessage, T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
+import { Guard } from '../../ui/Guard.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { changeHref } from '../review/data.ts'
 import { SleepCard } from '../sleep/Card.tsx'
@@ -219,7 +220,7 @@ export function WikiLog({ slug }: { slug: string }) {
         <ErrorState error={error} onRetry={() => setTries(tries + 1)} />
       ) : !lines ? (
         <Skeleton rows={4} />
-      ) : lines.length === 0 ? (
+      ) : lines.length === 0 && Object.keys(sleeps).length === 0 ? (
         f.active ? (
           <Empty title={w.noLogTitle} filtered onClear={f.clear} />
         ) : (
@@ -233,27 +234,36 @@ export function WikiLog({ slug }: { slug: string }) {
             <section key={day} class="card pad log-day">
               <h2 class="sec-title">{day}</h2>
               <ul class="log" aria-label={`${w.changesList}, ${day}`}>
-                {some.map((x) =>
-                  'line' in x ? (
-                    <Line key={x.line.id} slug={slug} l={x.line} />
-                  ) : (
-                    <SleepCard
-                      key={x.sleep.id}
-                      slug={slug}
-                      sleep={x.sleep}
-                      time={x.at}
-                      here={x.lines.filter((l) => l.own).length}
-                      onSaid={(text) => {
-                        setSaid({ text })
-                        void again()
-                      }}
-                    >
-                      {x.lines.map((l) => (
-                        <Line key={l.id} slug={slug} l={l} />
-                      ))}
-                    </SleepCard>
-                  ),
-                )}
+                {some.map((x) => (
+                  <Guard
+                    key={'line' in x ? x.line.id : x.sleep.id}
+                    instead={
+                      <li>
+                        <p class="muted">{w.cardNotShown}</p>
+                      </li>
+                    }
+                  >
+                    {'line' in x ? (
+                      <Line slug={slug} l={x.line} />
+                    ) : (
+                      <SleepCard
+                        slug={slug}
+                        sleep={x.sleep}
+                        time={x.at}
+                        here={x.lines.filter((l) => l.own).length}
+                        lines={x.lines.length}
+                        onSaid={(text) => {
+                          setSaid({ text })
+                          void again()
+                        }}
+                      >
+                        {x.lines.map((l) => (
+                          <Line key={l.id} slug={slug} l={l} />
+                        ))}
+                      </SleepCard>
+                    )}
+                  </Guard>
+                ))}
               </ul>
             </section>
           ))}

@@ -988,6 +988,8 @@
     "Changes": "Cambios",
     "You are offline: more lines load once the connection is back.": "No tienes conexión: se cargarán más líneas cuando vuelva la conexión.",
     "Nothing has changed in this wiki yet": "Todavía no ha cambiado nada en esta wiki",
+    "This could not be shown.": "Esto no se ha podido mostrar.",
+    "This could not be shown. The rest of the log is as it should be.": "Esto no se ha podido mostrar. El resto del registro está bien.",
     "Each change to the wiki, by an agent or by hand, adds a line here.": "Cada cambio en la wiki, de un agente o a mano, añade una línea aquí.",
     "Apply": "Aplicar",
     "Every page of the wiki and how they link. Retired pages are not drawn; the list shows them with the Retired status.": "Todas las páginas de la wiki y cómo se enlazan. Las páginas retiradas no se dibujan; la lista las muestra con el estado Retirada.",
@@ -2356,6 +2358,7 @@
     "Sending it again makes a new link: the one before stops working.": "Al volver a enviarla se crea un enlace nuevo: el anterior deja de funcionar.",
     "Make a new link": "Crear un enlace nuevo",
     "Send again": "Volver a enviar",
+    "rsc-brain has no address saved, so this link is only its last part. Whoever gets it opens it at the address you all use for rsc-brain, with this part after it.": "rsc-brain no tiene dirección guardada, así que este enlace es solo la parte final. Quien lo reciba abre la dirección que usáis para rsc-brain y le añade detrás esta parte.",
     "Shown only now. It works once, for 1 hour.": "Solo se muestra ahora. Funciona una vez, durante 1 hora.",
     "Copy all the links": "Copiar todos los enlaces",
     "Add someone": "Añadir a alguien",
@@ -2384,7 +2387,6 @@
     "Today it finds words only. With search by meaning it also finds what says the same in other words, or in another language. It is off, and nothing leaves this installation until you accept it.": "Hoy solo encuentra palabras. Con la búsqueda por significado encuentra también lo que dice lo mismo con otras palabras o en otro idioma. Está desactivada, y nada sale de esta instalación hasta que lo aceptes.",
     "See how to turn it on": "Ver cómo activarla",
     "The text of entries and pages, and of what is searched for, will be sent to this provider to compute its meaning. What is sent cannot be taken back.": "El texto de las entradas y las páginas, y el de lo que se busca, se enviará a este proveedor para calcular su significado. Lo enviado no se puede recuperar.",
-    "Without this, what its agent sends for a protected page waits for a curator. With it, that applies at once too. It also decides what waits in Proposals, and undoes changes to the wiki.": "Sin esto, lo que su agente envía a una página protegida espera a un curador. Con esto, también se aplica al momento. Además decide lo que espera en Propuestas y deshace cambios de la wiki.",
     "What waits for a curator: changes to a protected page, against a person’s correction, or that would take off what a person marked as fine. A curator approves them, in full or in part, or returns them with a comment the agent learns from.": "Lo que espera a un curador: cambios en una página protegida, contra la corrección de una persona o que quitarían lo que una persona marcó «está bien así». Un curador los aprueba, enteros o en parte, o los devuelve con un comentario del que el agente aprende.",
     "As a contributor, your text is saved in the journal as a note of yours and the page applies at once.": "Como colaborador, tu texto se guarda en el diario como una nota tuya y la página se aplica al momento.",
     "← Log": "← Registro",
@@ -2493,7 +2495,7 @@
     "That name has characters nobody can see. Type it again by hand, without pasting it.": "Ese nombre tiene caracteres que no se ven. Escríbelo a mano, sin pegarlo.",
     "The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.": "El correo nuevo empieza sin confirmar: si alguien le da acceso, lo aceptas con el enlace de la invitación.",
     "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla.",
-    "To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra.",
+    "To confirm it, ask an administrator. They do it in People.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas.",
     "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
     "Email not confirmed": "Correo sin confirmar",
     "An administrator can confirm it.": "Quien administra puede confirmarlo.",
@@ -2545,7 +2547,58 @@
     "Put the entries it joined apart again": "Volver a separar las entradas que unió",
     "Undo the ticked ones and the rest": "Deshacer las marcadas y el resto",
     "Another administrator can confirm it.": "Otra persona que administre puede confirmarlo.",
-    "They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.": "Administra: si entró otra persona, mira también la dirección (Administración › Marca), el servidor de correo de salida (Administración › Correo electrónico), los servicios y sus claves (Administración › Cuentas de servicio), y quién administra y las invitaciones abiertas, en Personas."
+    "They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.": "Administra: si entró otra persona, mira también la dirección (Administración › Marca), el servidor de correo de salida (Administración › Correo electrónico), los servicios y sus claves (Administración › Cuentas de servicio), y quién administra y las invitaciones abiertas, en Personas.",
+    "You rarely need this. To clean what is blocked once, tell your agent: “clean what is blocked too”. Tick this only if this key should always write protected pages without waiting. It also decides what waits in Proposals, and undoes changes to the wiki.": "Casi nunca lo necesitas. Para limpiar una vez lo que está bloqueado, dile a tu agente: «limpia también lo bloqueado». Marca esto solo si esta clave debe escribir siempre en las páginas protegidas sin esperar. También decide lo que espera en Propuestas y deshace cambios de la wiki.",
+    "Cleanup with permission": "Limpieza con permiso",
+    "Cleanup under way": "Limpieza en marcha",
+    "No Sleep can start until the cleanup ends.": "Ningún Sleep puede empezar hasta que acabe la limpieza.",
+    "It ended before the agent closed it. What it did stays, and you can undo it.": "Acabó antes de que el agente la cerrara. Lo que hizo se queda, y puedes deshacerlo.",
+    "It ended before the agent closed it.": "Acabó antes de que el agente la cerrara.",
+    "Undo this cleanup…": "Deshacer esta limpieza…",
+    "Undo this cleanup": "Deshacer esta limpieza",
+    "Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.": "Sus páginas vuelven a como estaban antes de la limpieza. Las propuestas que devolvió esperan otra vez. Lo que aprobó también sale de la wiki, y no vuelve a esperar. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "Stop and undo this cleanup…": "Parar y deshacer la limpieza…",
+    "Stop this cleanup and undo it": "Parar esta limpieza y deshacerla",
+    "The agent is still doing it. The cleanup and its permission end here, and it is told that you stopped it. Its pages go back to how they were before the cleanup. The proposals it returned wait again. What it approved leaves the wiki too, and does not wait again. If somebody changed one of those pages after, you are asked first.": "El agente todavía la está haciendo. La limpieza y su permiso acaban aquí, y se le dice que la has parado. Sus páginas vuelven a como estaban antes de la limpieza. Las propuestas que devolvió esperan otra vez. Lo que aprobó también sale de la wiki, y no vuelve a esperar. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "Stop the cleanup and undo all of it": "Parar la limpieza y deshacerla entera",
+    "Stop this cleanup…": "Parar esta limpieza…",
+    "Stop this cleanup": "Parar esta limpieza",
+    "The agent is still doing it, and there is nothing of it to undo now. The cleanup and its permission end here, and it is told that you stopped it.": "El agente todavía la está haciendo, y ahora no hay nada suyo que deshacer. La limpieza y su permiso acaban aquí, y se le dice que la has parado.",
+    "Stop the cleanup": "Parar la limpieza",
+    "The agent is still doing the cleanup. You can stop it and leave its pages as they are now.": "El agente todavía está haciendo la limpieza. Puedes pararla y dejar sus páginas como están ahora.",
+    "Stop the cleanup and leave it as it is": "Parar la limpieza y dejarla como está",
+    "If you leave the cleanup as it is, your comment is not kept: it is for what is undone.": "Si dejas la limpieza como está, tu comentario no se guarda: es para lo que se deshace.",
+    "The cleanup is stopped.": "La limpieza está parada.",
+    "The cleanup is stopped, and what it did stays as it is.": "La limpieza está parada, y lo que hizo se queda como está.",
+    "The agent had finished the cleanup already.": "El agente ya había terminado la limpieza.",
+    "The cleanup is over: somebody undid it meanwhile.": "La limpieza ha terminado: alguien la ha deshecho mientras tanto.",
+    "These pages changed after the cleanup. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.": "Estas páginas cambiaron después de la limpieza. Marca las que quieras deshacer de todos modos: lo que vino después desaparece de la página y queda en su historial.",
+    "It changed after the cleanup.": "Cambió después de la limpieza.",
+    "Only make what it returned wait again": "Solo hacer que lo devuelto espere otra vez",
+    "The cleanup is undone.": "La limpieza está deshecha.",
+    "The permission": "El permiso",
+    "The words of the permission, as the agent sent them:": "Las palabras del permiso, como las envió el agente:",
+    "The words of the permission were purged.": "Las palabras del permiso se eliminaron para siempre.",
+    "Open the entry": "Abrir la entrada",
+    "It covered all that was on the list:": "Cubría todo lo que había en la lista:",
+    "It covered a part of the list:": "Cubría una parte de la lista:",
+    "It did nothing with this permission.": "No hizo nada con este permiso.",
+    "It has done nothing with this permission yet.": "Todavía no ha hecho nada con este permiso.",
+    "A proposal that was purged": "Una propuesta que se eliminó para siempre",
+    "What it approved is not in the wiki any more, and does not wait again.": "Lo que aprobó ya no está en la wiki, y no vuelve a esperar.",
+    "Cleaning what is blocked": "Limpiar lo bloqueado",
+    "Blocked is what waits for a person: the proposals that wait, and the pages that somebody protected or corrected.": "Bloqueado es lo que espera a una persona: las propuestas que esperan y las páginas que alguien protegió o corrigió.",
+    "Let a curator’s agent clean what is blocked, when they say so": "Dejar que el agente de un curador limpie lo bloqueado cuando este se lo diga",
+    "For one cleanup, 2 hours at most. All of it can be undone.": "Para una sola limpieza, de 2 horas como mucho. Todo se puede deshacer.",
+    "Your agent can clean this for you. Say to it:": "Tu agente puede limpiar esto por ti. Dile:",
+    "Clean what is blocked too in this brain. Show it to me first.": "Limpia también lo bloqueado en este cerebro. Enséñamelo antes.",
+    "Copy the sentence for your agent": "Copiar la frase para tu agente",
+    "Leave it, and tell the person: a curator undoes it in the log of the wiki, in the web, or with their own key.": "Pide a un curador que la deshaga en el registro de la wiki.",
+    "Look at the cleanup as it is now and undo it again, with the comment written anew.": "Mira la limpieza como está ahora y vuelve a deshacerla, con el comentario escrito de nuevo.",
+    "Look at the Sleep as it is now and undo it again, with the comment written anew.": "Mira el Sleep como está ahora y vuelve a deshacerlo, con el comentario escrito de nuevo.",
+    "Text was purged from this brain while your undo waited; nothing was undone.": "Se eliminó texto de este cerebro mientras tu orden de deshacer esperaba. No se deshizo nada.",
+    "The proposals it returned wait again.": "Las propuestas que devolvió esperan otra vez.",
+    "Ask a curator of this brain to undo it, in the log of the wiki.": "Pide a un curador de este cerebro que la deshaga, en el registro de la wiki."
   },
   "functions": {
     "people.toConfirmLead": {
@@ -2605,7 +2658,10 @@
     "reset.doneEmail": {
       "args": ["email"],
       "entries": [
-        { "from": "Sign in with ⟦a0⟧ and the new password.", "to": "Entra con ⟦a0⟧ y la contraseña nueva." }
+        {
+          "from": "Sign in with ⟦a0⟧ and the new password.",
+          "to": "Entra con ⟦a0⟧ y la contraseña nueva."
+        }
       ]
     },
     "people.linkBack": {
@@ -2628,7 +2684,12 @@
     },
     "people.linkSame": {
       "args": ["name", "email"],
-      "entries": [{ "from": "⟦a0⟧ goes on signing in with ⟦a1⟧.", "to": "⟦a0⟧ sigue entrando con ⟦a1⟧." }]
+      "entries": [
+        {
+          "from": "⟦a0⟧ goes on signing in with ⟦a1⟧.",
+          "to": "⟦a0⟧ sigue entrando con ⟦a1⟧."
+        }
+      ]
     },
     "people.inviteStays": {
       "args": ["email", "name"],
@@ -8635,6 +8696,22 @@
         {
           "from": "⟦a0⟧ took the email ⟦a1⟧ off your account, because nobody had confirmed it is yours. You sign in with ⟦a2⟧ now, with the same password. You can change it in your profile.",
           "to": "⟦a0⟧ ha quitado el correo ⟦a1⟧ de tu cuenta, porque nadie había confirmado que fuera tuyo. Ahora entras con ⟦a2⟧ y la misma contraseña. Puedes cambiarlo en tu perfil."
+        },
+        {
+          "from": "This cleanup returned ⟦a0⟧ proposal, and only a curator makes them wait again. Nothing was undone.",
+          "to": "Esta limpieza devolvió ⟦a0⟧ propuesta, y solo un curador puede hacer que espere otra vez. No se ha deshecho nada."
+        },
+        {
+          "from": "This cleanup returned ⟦a0⟧ proposals, and only a curator makes them wait again. Nothing was undone.",
+          "to": "Esta limpieza devolvió ⟦a0⟧ propuestas, y solo un curador puede hacer que esperen otra vez. No se ha deshecho nada."
+        },
+        {
+          "from": "This Sleep returned ⟦a0⟧ proposal, and only a curator makes them wait again. Nothing was undone.",
+          "to": "Este Sleep devolvió ⟦a0⟧ propuesta, y solo un curador puede hacer que espere otra vez. No se ha deshecho nada."
+        },
+        {
+          "from": "This Sleep returned ⟦a0⟧ proposals, and only a curator makes them wait again. Nothing was undone.",
+          "to": "Este Sleep devolvió ⟦a0⟧ propuestas, y solo un curador puede hacer que esperen otra vez. No se ha deshecho nada."
         }
       ]
     },
@@ -10523,8 +10600,8 @@
       "args": ["admins"],
       "entries": [
         {
-          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People. Accepting an invitation that one of them sent confirms it too.",
-          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra."
+          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People.",
+          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas."
         }
       ]
     },
@@ -10660,6 +10737,332 @@
         {
           "from": "⟦a0⟧ signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.",
           "to": "⟦a0⟧ entra con este, que creó rsc-brain y que no lee nadie. Dáselo: puede poner el suyo en su perfil."
+        }
+      ]
+    },
+    "cleanup.running": {
+      "args": ["who", "key", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is doing a cleanup with permission, with the key “⟦a1⟧”, since ⟦a2⟧.",
+          "to": "⟦a0⟧ está haciendo una limpieza con permiso, con la clave «⟦a1⟧», desde el ⟦a2⟧."
+        }
+      ]
+    },
+    "cleanup.runningUntil": {
+      "args": ["until"],
+      "entries": [
+        {
+          "from": "Its permission ends on ⟦a0⟧, or before if the agent finishes.",
+          "to": "Su permiso acaba el ⟦a0⟧, o antes si el agente termina."
+        }
+      ]
+    },
+    "cleanup.doing": {
+      "args": ["who", "key", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is doing the cleanup now, with the key “⟦a1⟧”, since ⟦a2⟧.",
+          "to": "⟦a0⟧ está haciendo la limpieza ahora, con la clave «⟦a1⟧», desde el ⟦a2⟧."
+        }
+      ]
+    },
+    "cleanup.undoneAll": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ undid the cleanup, ⟦a1⟧. Everything it changed is as it was before.",
+          "to": "⟦a0⟧ deshizo la limpieza, ⟦a1⟧. Todo lo que cambió está como antes."
+        }
+      ]
+    },
+    "cleanup.undoneBy": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ undid a part of the cleanup, ⟦a1⟧.",
+          "to": "⟦a0⟧ deshizo una parte de la limpieza, ⟦a1⟧."
+        }
+      ]
+    },
+    "cleanup.stoppedChanged": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The cleanup is stopped. It had changed 1 page: you can undo it in the log.",
+          "to": "La limpieza está parada. Había cambiado 1 página: puedes deshacerlo en el registro."
+        },
+        {
+          "from": "The cleanup is stopped. It had changed ⟦a0⟧ pages: you can undo them in the log.",
+          "to": "La limpieza está parada. Había cambiado ⟦a0⟧ páginas: puedes deshacerlo en el registro."
+        }
+      ]
+    },
+    "cleanup.doneStays": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page stays as the cleanup left it.",
+          "to": "1 página se queda como la dejó la limpieza."
+        },
+        {
+          "from": "⟦a0⟧ pages stay as the cleanup left them.",
+          "to": "⟦a0⟧ páginas se quedan como las dejó la limpieza."
+        }
+      ]
+    },
+    "cleanup.doneAgain": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 proposal that it had returned waits again.",
+          "to": "1 propuesta que había devuelto espera otra vez."
+        },
+        {
+          "from": "⟦a0⟧ proposals that it had returned wait again.",
+          "to": "⟦a0⟧ propuestas que había devuelto esperan otra vez."
+        }
+      ]
+    },
+    "cleanup.doneDiscarded": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 part of a proposal that waited was discarded, as it needed what was undone.",
+          "to": "Se descartó 1 parte de una propuesta que esperaba, porque necesitaba lo que se ha deshecho."
+        },
+        {
+          "from": "⟦a0⟧ parts of proposals that waited were discarded, as they needed what was undone.",
+          "to": "Se descartaron ⟦a0⟧ partes de propuestas que esperaban, porque necesitaban lo que se ha deshecho."
+        }
+      ]
+    },
+    "cleanup.permitOf": {
+      "args": ["n", "of"],
+      "entries": [
+        {
+          "from": "Permission ⟦a0⟧ of ⟦a1⟧",
+          "to": "Permiso ⟦a0⟧ de ⟦a1⟧"
+        }
+      ]
+    },
+    "cleanup.asked": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "rsc-brain asked in the program that ⟦a0⟧ uses, and the answer was yes, ⟦a1⟧.",
+          "to": "rsc-brain preguntó en el programa que usa ⟦a0⟧, y la respuesta fue sí, el ⟦a1⟧."
+        }
+      ]
+    },
+    "cleanup.told": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "The agent of ⟦a0⟧ said that ⟦a0⟧ gave permission, ⟦a1⟧. rsc-brain could not ask ⟦a0⟧.",
+          "to": "El agente de ⟦a0⟧ dijo que ⟦a0⟧ había dado permiso, el ⟦a1⟧. rsc-brain no pudo preguntar a ⟦a0⟧."
+        }
+      ]
+    },
+    "cleanup.seenEntry": {
+      "args": ["title", "who"],
+      "entries": [
+        {
+          "from": "Those words are also in the entry “⟦a0⟧”, which the agent had read. Check that ⟦a1⟧ said them.",
+          "to": "Esas palabras también están en la entrada «⟦a0⟧», que el agente había leído. Comprueba que las dijo ⟦a1⟧."
+        }
+      ]
+    },
+    "cleanup.seenPage": {
+      "args": ["title", "who"],
+      "entries": [
+        {
+          "from": "Those words are also in the page “⟦a0⟧”, which the agent had read. Check that ⟦a1⟧ said them.",
+          "to": "Esas palabras también están en la página «⟦a0⟧», que el agente había leído. Comprueba que las dijo ⟦a1⟧."
+        }
+      ]
+    },
+    "cleanup.seenEntryHidden": {
+      "args": ["who"],
+      "entries": [
+        {
+          "from": "Those words are also in an entry that you cannot see, which the agent had read. Check that ⟦a0⟧ said them.",
+          "to": "Esas palabras también están en una entrada que no puedes ver y que el agente había leído. Comprueba que las dijo ⟦a0⟧."
+        }
+      ]
+    },
+    "cleanup.seenPageHidden": {
+      "args": ["who"],
+      "entries": [
+        {
+          "from": "Those words are also in a page that you cannot see, which the agent had read. Check that ⟦a0⟧ said them.",
+          "to": "Esas palabras también están en una página que no puedes ver y que el agente había leído. Comprueba que las dijo ⟦a0⟧."
+        }
+      ]
+    },
+    "cleanup.proposals": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 proposal",
+          "to": "1 propuesta"
+        },
+        {
+          "from": "⟦a0⟧ proposals",
+          "to": "⟦a0⟧ propuestas"
+        }
+      ]
+    },
+    "cleanup.approved": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 proposal approved",
+          "to": "1 propuesta aprobada"
+        },
+        {
+          "from": "⟦a0⟧ proposals approved",
+          "to": "⟦a0⟧ propuestas aprobadas"
+        }
+      ]
+    },
+    "cleanup.returned": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 proposal returned",
+          "to": "1 propuesta devuelta"
+        },
+        {
+          "from": "⟦a0⟧ proposals returned",
+          "to": "⟦a0⟧ propuestas devueltas"
+        }
+      ]
+    },
+    "cleanup.again": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 returned proposal waits again",
+          "to": "1 propuesta devuelta espera otra vez"
+        },
+        {
+          "from": "⟦a0⟧ returned proposals wait again",
+          "to": "⟦a0⟧ propuestas devueltas esperan otra vez"
+        }
+      ]
+    },
+    "cleanup.changed": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page changed with this permission",
+          "to": "1 página cambiada con este permiso"
+        },
+        {
+          "from": "⟦a0⟧ pages changed with this permission",
+          "to": "⟦a0⟧ páginas cambiadas con este permiso"
+        }
+      ]
+    },
+    "cleanup.untouched": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 thing it did nothing with",
+          "to": "1 cosa con la que no hizo nada"
+        },
+        {
+          "from": "⟦a0⟧ things it did nothing with",
+          "to": "⟦a0⟧ cosas con las que no hizo nada"
+        }
+      ]
+    },
+    "cleanup.untouchedYet": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 thing still to do",
+          "to": "1 cosa por hacer"
+        },
+        {
+          "from": "⟦a0⟧ things still to do",
+          "to": "⟦a0⟧ cosas por hacer"
+        }
+      ]
+    },
+    "cleanup.protectedBy": {
+      "args": ["title", "who"],
+      "entries": [
+        {
+          "from": "“⟦a0⟧” is protected now: ⟦a1⟧ had protected a page whose place it took.",
+          "to": "«⟦a0⟧» ahora está protegida: ⟦a1⟧ había protegido la página a la que sustituye."
+        }
+      ]
+    },
+    "cleanup.protectedBySomebody": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "“⟦a0⟧” is protected now: a person had protected a page whose place it took.",
+          "to": "«⟦a0⟧» ahora está protegida: una persona había protegido la página a la que sustituye."
+        }
+      ]
+    },
+    "cleanup.protectedMany": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 pages are protected now, as each took the place of a protected one",
+          "to": "1 página ahora está protegida, porque sustituye a una protegida"
+        },
+        {
+          "from": "⟦a0⟧ pages are protected now, as each took the place of a protected one",
+          "to": "⟦a0⟧ páginas ahora están protegidas, porque cada una sustituye a una protegida"
+        }
+      ]
+    },
+    "cleanup.askText": {
+      "args": ["brain"],
+      "entries": [
+        {
+          "from": "Clean what is blocked too in the brain \"⟦a0⟧\". Show it to me first.",
+          "to": "Limpia también lo bloqueado en el cerebro \"⟦a0⟧\". Enséñamelo antes."
+        }
+      ]
+    },
+    "cleanup.pagesOf": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page",
+          "to": "1 página"
+        },
+        {
+          "from": "⟦a0⟧ pages",
+          "to": "⟦a0⟧ páginas"
+        }
+      ]
+    },
+    "cleanup.openNamed": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "Open the page “⟦a0⟧”",
+          "to": "Abrir la página «⟦a0⟧»"
+        }
+      ]
+    },
+    "cleanup.undoneTag": {
+      "args": ["all"],
+      "entries": [
+        {
+          "from": "Undone",
+          "to": "Deshecha"
+        },
+        {
+          "from": "Partly undone",
+          "to": "Deshecha en parte"
         }
       ]
     }

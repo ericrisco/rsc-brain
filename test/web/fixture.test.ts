@@ -9,6 +9,7 @@ import { ROUTES } from '../../src/http/app.ts'
 import { openapi } from '../../src/http/openapi.ts'
 import { generate } from '../../web/test/data/generate.ts'
 import { filesOf } from '../helpers/unzip.ts'
+import { CLEANUP_STATES } from './fixture/cleanup.ts'
 import { type Fixture, startFixture } from './fixture/fixture.ts'
 import { validate, validateSchema } from './fixture/schema.ts'
 import { SLEEP_STATES } from './fixture/sleep.ts'
@@ -752,6 +753,44 @@ describe('the fixture API', () => {
     const seen = (await call('GET', '/v1/brains/growth/sleep', { scenario: ana.id, cookie: ana.cookie }))
       .body as object
     assert.ok(!('last' in seen) && !('counts' in seen))
+  })
+
+  it('a cleanup with permission, in every state the web shows: in the log, under way, and undone', async () => {
+    for (const state of CLEANUP_STATES) {
+      const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ preset: 'signed-in', cleanup: state }),
+      })
+      const at = { scenario: ((await res.json()) as { id: string }).id, cookie: 'rscb_session=fx.acc_eric' }
+      type Told = {
+        id: string
+        kind: string
+        undoable: boolean
+        permits: { proposals: { outcome: string }[] }[]
+      }
+      const log = async (query = '') =>
+        (await call('GET', `/v1/brains/growth/wiki/log${query}`, at)).body as {
+          sleeps: Record<string, Told>
+        }
+      const [told] = Object.values((await log()).sleeps)
+      assert.equal(told?.kind, state === 'sleep' ? undefined : 'cleanup', state)
+      const now = (await call('GET', '/v1/brains/growth/sleep', at)).body as {
+        running: { kind?: string } | null
+        current: Told | null
+      }
+      assert.equal(now.running?.kind, state === 'doing' ? 'cleanup' : undefined, state)
+      assert.equal(now.current?.kind, now.running?.kind, state)
+      const undo = (body: unknown) => call('POST', `/v1/sleeps/${told?.id}/undo`, { ...at, body })
+      if (state === 'refused') assert.equal((await undo({})).status, 403)
+      else {
+        assert.equal((await undo({})).status, state === 'conflict' ? 409 : 200)
+        if (state === 'conflict') await undo({ partial: true })
+        const [after] = Object.values((await log()).sleeps)
+        const outcomes = after?.permits.flatMap((p) => p.proposals.map((x) => x.outcome)) ?? []
+        assert.ok(!outcomes.includes('returned'), state)
+      }
+    }
   })
 
   it('the wiki: map, pages, a page with its links, sources, history and readers, decisions and the log', async () => {

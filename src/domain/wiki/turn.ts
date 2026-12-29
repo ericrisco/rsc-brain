@@ -91,14 +91,13 @@ export async function sharedTurn<T extends { brain: Brain }>(
 }
 
 // The same with the entries purged from its journal.
-async function allPurges(db: Db, brainId: string): Promise<string | undefined> {
-  return (
-    await db.one<{ n: string }>(
-      `SELECT wiki_purges + (SELECT count(*) FROM entries WHERE brain_id = $1 AND state = 'purged') AS n
-         FROM brains WHERE id = $1`,
-      [brainId],
-    )
-  )?.n
+export async function allPurges(db: Db, brainId: string): Promise<number> {
+  const r = await db.one<{ n: string }>(
+    `SELECT wiki_purges + (SELECT count(*) FROM entries WHERE brain_id = $1 AND state = 'purged') AS n
+       FROM brains WHERE id = $1`,
+    [brainId],
+  )
+  return Number(r?.n ?? 0)
 }
 
 // How many times text was purged from a brain's wiki, a page or a proposal: whoever wrote something before one of them

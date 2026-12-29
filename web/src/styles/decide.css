@@ -955,3 +955,78 @@ section + section:has(> .section-title) {
     padding: 10px 0;
   }
 }
+
+/* The permission of a person (spec rsc-brain-cleanup-with-permission), in the card of what was done with it. */
+.permits,
+.permit {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.permits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permit {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border-radius: var(--radius-control);
+}
+
+.permit p {
+  margin: 0;
+  text-wrap: pretty;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.permit-words {
+  max-width: 72ch;
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.permit .alert,
+.protected-pages {
+  overflow-wrap: anywhere;
+}
+
+/* A long button takes two lines at 390 px, and does not push the card out. */
+.log-cleanup > div {
+  min-width: 0;
+}
+
+.log-cleanup .actions .button {
+  max-width: 100%;
+  line-height: var(--lh-body);
+  white-space: normal;
+}
+
+.sleep-undo > p + .alert {
+  margin-top: var(--space-4);
+}
+
+/* What to say to an agent, over what waits. */
+.ask-agent:lang(es) q {
+  quotes: "«" "»";
+}
+
+.ask-agent {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  margin-bottom: var(--gap);
+}
+
+.ask-agent p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

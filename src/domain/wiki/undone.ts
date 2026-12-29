@@ -5,8 +5,9 @@
 // pages, or of one linked with them when the problem is about links. The list of titles alike is cut, so any change may
 // let others in. They wait for a person until one changes a page of theirs or marks them (health.ts, UNDONE).
 import type { Ctx } from '../context.ts'
-import { type Case, casesOf, PAIRED } from './health.ts'
+import { type Case, casesOf, factsFor, PAIRED } from './health.ts'
 import { HEALTH_KINDS, type HealthKind } from './health-todo.ts'
+import { settingsOf } from './pages.ts'
 
 // A page just written is not behind the journal: whether it is again, after the undo, is asked apart (`behindAgain`).
 const KINDS = HEALTH_KINDS.filter((k) => k !== 'stale')
@@ -84,10 +85,11 @@ async function behindAgain(c: Ctx, brainId: string, pages: string[], comment: st
      SELECT $1, 'stale', page_id, $3, $4, $5, created_at FROM said WHERE restores IS NULL AND created_at < $5`,
     [brainId, pages, comment, c.who.accountId, c.clock()],
   )
-  // Marked as fine or not: the mark may go.
+  // Marked as fine or not: the mark may go. What the journal says is read once for both: it goes through all of it.
+  const facts = await factsFor(c, brainId, await settingsOf(c.db, brainId))
   const behind = new Set<string>()
   for (const marked of [false, true])
-    for (const x of await casesOf(c, brainId, 'stale', { marked, pages })) behind.add(x.id)
+    for (const x of await casesOf(c, brainId, 'stale', { marked, pages, facts })) behind.add(x.id)
   const not = pages.filter((id) => !behind.has(id))
   await forgetUndone(
     c,

@@ -8,6 +8,7 @@ import { allow, type Ctx, inBrain } from '../context.ts'
 import { DEFAULT_LIFETIMES, type Lifetimes, lifetimesOf } from '../lapse.ts'
 import { lockMeaning } from '../meaning.ts'
 import { applyOps, type Revised } from './apply.ts'
+import { holdSetting } from './cleanup-list.ts'
 import { type Problem, readOp } from './model.ts'
 import { DEFAULT_GUIDE, getPage, type PageReading, settingsOf, type WikiSettings } from './pages.ts'
 import { problemsOf } from './proposals.ts'
@@ -84,6 +85,8 @@ export type SettingsInput = {
   sleepEnabled?: boolean
   sleepHours?: number
   sleepEntries?: number
+  // Whether a curator's agent may clean what is blocked when they say so (spec rsc-brain-cleanup-with-permission).
+  cleanupEnabled?: boolean
   // Only «auto», which it always is (spec rsc-brain-trust-valid-keys, D8).
   writeMode?: string
 }
@@ -101,6 +104,7 @@ export const SETTINGS_FIELDS = [
   'sleepEnabled',
   'sleepHours',
   'sleepEntries',
+  'cleanupEnabled',
   'writeMode',
 ] as const
 export type SettingsField = (typeof SETTINGS_FIELDS)[number]
@@ -181,6 +185,8 @@ export async function setWikiSettings(
     const { brain, role } = await inBrain(c, { slug }, 'share')
     webOnly(c)
     await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
+    // It waits for a write that a cleanup is doing, and the next one finds it as it is left.
+    if (s.cleanupEnabled !== undefined) await holdSetting(db, brain.id)
     await db.query('INSERT INTO wiki_settings (brain_id) VALUES ($1) ON CONFLICT (brain_id) DO NOTHING', [
       brain.id,
     ])
@@ -218,6 +224,7 @@ export async function setWikiSettings(
     set('sleep_enabled', s.sleepEnabled)
     set('sleep_hours', s.sleepHours)
     set('sleep_entries', s.sleepEntries)
+    set('cleanup_enabled', s.cleanupEnabled)
     set('write_mode', s.writeMode)
     // The types sent replace their value; the others keep theirs.
     if (s.entryLifetimes !== undefined) {
@@ -230,7 +237,7 @@ export async function setWikiSettings(
     if (sets.length === 0)
       throw invalid(
         'Nothing to change.',
-        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery, entryLifetimes, sleepEnabled, sleepHours or sleepEntries.',
+        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery, entryLifetimes, sleepEnabled, sleepHours, sleepEntries or cleanupEnabled.',
       )
     // Waits for any vector being stored for this brain, so none lands after the exclusion.
     if (s.meaningExcluded !== undefined) await lockMeaning(db, brain.id)

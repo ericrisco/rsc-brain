@@ -150,12 +150,30 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // With which words a person allowed a cleanup.
+  {
+    table: 'cleanup_permits',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { words: 650 },
+    arrays: [],
+    json: [],
+  },
   // What a Sleep left for a person.
   { table: 'sleeps', scope: 'brain_id = $1', key: ['id'], text: { left_note: 2600 }, arrays: [], json: [] },
   {
     table: 'wiki_debates',
     scope: 'brain_id = $1',
     key: ['page_a', 'page_b'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  // Of a mark that a cleanup took off, for when it comes back.
+  {
+    table: 'cleanup_marks',
+    scope: 'brain_id = $1',
+    key: ['change_id', 'gone', 'page_a', 'page_b'],
     text: { reason: 650 },
     arrays: [],
     json: [],
@@ -700,6 +718,8 @@ export async function purgePageRevisions(
         'Tell the administration of this installation; this should not happen.',
       )
     }
+    // The words of a cleanup that were also in this page, in any brain.
+    await db.query("UPDATE cleanup_permits SET words = '[purged]' WHERE seen_in = $1", [page.id])
     // The mark of two titles keeps a digest of them (migration 0051): of titles that are nowhere any more, it goes.
     await db.query(
       `UPDATE wiki_health_ok m SET titles = '' WHERE m.brain_id = $1 AND m.titles <> ''

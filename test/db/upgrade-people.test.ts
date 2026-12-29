@@ -80,6 +80,7 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
       '0060_undone_sources',
       '0061_sleep',
       '0062_confirmed_email',
+      '0063_cleanup',
     ])
     const n = await w.db.one(
       'SELECT (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM invitations) AS invitations',

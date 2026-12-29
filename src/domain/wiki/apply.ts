@@ -10,6 +10,9 @@ import { emit } from '../events.ts'
 import { errorsBroughtBack, lockItems, takeBackErrors } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import { type Before, lift, marksByHand } from '../undone-sources.ts'
+import { type Mark, marksNow } from './cleanup-marks.ts'
+import { type Guard, passProtection } from './cleanup-protection.ts'
+import { citedCorrections } from './corrected.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -81,7 +84,15 @@ export type ApplyMeta = {
   // Only to see what it would do: it is undone right after. `taken`: the operations that take off what a person marked.
   check?: true
   taken?: Set<number | undefined>
+  // The pages, by their ids, that the permission of a person covers in a cleanup (wiki/permit.ts): what somebody marked of them
+  // may go, when all the pages of the mark are of these.
+  granted?: ReadonlySet<string>
+  // With it, no page stops citing the correction of a person that it cites: it would be about that page no more, and nobody was
+  // asked that. `dropped`: only to see, the operations that would do it. `mayDrop`: whoever approves may, without the permission.
+  dropped?: Set<number | undefined>
+  mayDrop?: boolean
 }
+export type Merged = { from: string; into: string }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
 // What a page was before a call changed it, taken the first time the call locks it (spec learning-memory A2, plan §2.4):
@@ -194,17 +205,20 @@ export const settledWords = (m: Settled): string =>
 // The pairs: a contradiction that is fine, while the two are linked; and two titles almost the same, while the two pages
 // are two (a merge makes one of them). With other titles the mark lapses for the list of the health; whoever said that the
 // two are different goes on having said it, until a person merges them or takes the mark off.
-type Pair = Settled & { key: string }
+type Pair = Settled & { key: string; pages: string[] }
+// Which page the one of a mark is by now, in SQL (`$1`: the brain): the one it was merged into, else itself.
+export const nowAt = (p: string) =>
+  `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
+const covered = (granted: ReadonlySet<string> | undefined, m: { pages: string[] }) =>
+  granted !== undefined && m.pages.every((p) => granted.has(p))
 async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
-  const nowAt = (p: string) =>
-    `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
   return (
     await db.query(
-      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b
+      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b, ARRAY[p.id, q.id] AS pages
          FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
         WHERE d.brain_id = $1 AND d.key_name IS NULL
        UNION ALL
-       SELECT m.kind, m.page_id, m.other_page, p.address, q.address
+       SELECT m.kind, m.page_id, m.other_page, p.address, q.address, ARRAY[${nowAt('p')}, ${nowAt('q')}]
          FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
         WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND m.key_name IS NULL AND ${nowAt('p')} <> ${nowAt('q')}`,
       [brainId],
@@ -214,13 +228,14 @@ async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
     a: String(r.a),
     b: String(r.b),
     key: `${r.kind} ${r.x} ${r.y}`,
+    pages: r.pages as string[],
   }))
 }
 // What a change made lapse, as the database writes it down (migration 0051).
-async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string })[]> {
+async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string; pages: string[] })[]> {
   return (
     await db.query(
-      `SELECT t.id, t.kind, p.address AS a, q.address AS b
+      `SELECT t.id, t.kind, p.address AS a, q.address AS b, array_remove(ARRAY[p.id, q.id], NULL) AS pages
          FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
         WHERE t.brain_id = $1 AND t.why = 'changed' AND t.key_name IS NULL`,
       [brainId],
@@ -230,6 +245,7 @@ async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: stri
     kind: r.kind as HealthKind,
     a: String(r.a),
     b: r.b == null ? null : String(r.b),
+    pages: r.pages as string[],
   }))
 }
 const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
@@ -245,18 +261,28 @@ const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
 // These bring back what was, and write nothing new: what a person marked does not lapse with them (D2 is of what is written).
 const GOES_BACK = new Set<string>(['revert', 'restore'])
 
-// Which of these operations would take off what a person marked, as far as they can be applied: tried, and undone.
-export async function marksTakenBy(
+// Which of these operations would take off what a person marked, and, with the permission of a person (`granted`), a correction
+// from the sources of a page, as far as they can be applied: tried, and undone.
+export async function takenBy(
   ctx: Ctx,
   db: Db,
   brainId: string,
   items: { op: Op; index: number }[],
-): Promise<number[]> {
-  if (!(await anyOfPeople(db, brainId))) return []
+  granted?: ReadonlySet<string>,
+): Promise<{ marks: number[]; corrections: number[] }> {
+  const cites = granted !== undefined && (await citedCorrections(db, brainId, ctx.clock())).size > 0
+  if (!cites && !(await anyOfPeople(db, brainId))) return { marks: [], corrections: [] }
   const taken = new Set<number | undefined>()
+  const dropped = new Set<number | undefined>()
   await db.query('SAVEPOINT brain_marks')
   try {
-    await applyOps(ctx, db, brainId, items, { kind: 'proposal', summary: 'check', check: true, taken })
+    await applyOps(ctx, db, brainId, items, {
+      kind: 'proposal',
+      summary: 'check',
+      check: true,
+      taken,
+      ...(granted === undefined ? {} : { granted, dropped }),
+    })
   } catch (e) {
     // What cannot be applied says so when it is. A lock not had, or a deadlock, is the database's.
     if (!(e instanceof ApplyError)) throw e
@@ -264,7 +290,8 @@ export async function marksTakenBy(
     await db.query('ROLLBACK TO SAVEPOINT brain_marks')
     await db.query('RELEASE SAVEPOINT brain_marks')
   }
-  return [...taken].filter((i): i is number => i !== undefined)
+  const some = (x: Set<number | undefined>) => [...x].filter((i): i is number => i !== undefined)
+  return { marks: some(taken), corrections: some(dropped) }
 }
 
 export const inForceBefore = (before: PageBefore[]): Before =>
@@ -279,7 +306,18 @@ export async function applyOps(
   brainId: string,
   items: ApplyItem[],
   meta: ApplyMeta,
-): Promise<{ revised: Revised[]; pages: string[]; logId: string; before: PageBefore[] }> {
+): Promise<{
+  revised: Revised[]
+  pages: string[]
+  logId: string
+  before: PageBefore[]
+  // The known debates there were, for a change of a key (recordChange).
+  marks: Mark[] | null
+  // What it did to the protection of its pages.
+  guards: Guard[]
+  // The pages it merged into others, in order.
+  merged: Merged[]
+}> {
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
   const now = ctx.clock()
@@ -291,10 +329,19 @@ export async function applyOps(
   )
   // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
   const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
-  const settled = watches ? await settledPairs(db, brainId) : []
+  const marks = byKey && !meta.check ? await marksNow(db, brainId) : null
+  const settled = watches ? (await settledPairs(db, brainId)).filter((m) => !covered(meta.granted, m)) : []
   let left = settled
+  // The corrections that each page cites, for a change with the permission of a person: «page entry».
+  const citesNow = async () =>
+    new Set(
+      [...(await citedCorrections(db, brainId, now))].flatMap(([p, ids]) => [...ids].map((c) => `${p} ${c}`)),
+    )
+  let cites = meta.granted && !meta.mayDrop ? await citesNow() : new Set<string>()
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
+  const guards: Guard[] = []
+  const merged: Merged[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
     group.map((i) => ({ it: items[i] as ApplyItem })),
@@ -310,9 +357,9 @@ export async function applyOps(
     links_out: PageBefore['linksOut']
     mentions: string[]
   }
-  const snapshot = async (r: Row) => {
-    const id = String(r.id)
-    const x = (await db.one<Around>(
+  // What there is around a page now: its addresses, its links in and out, and the addresses its text names.
+  const aroundOf = async (id: string) =>
+    (await db.one<Around>(
       `SELECT ARRAY(SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address) AS addresses,
               coalesce((SELECT json_agg(json_build_object('fromPage', from_page, 'kind', kind) ORDER BY from_page, kind)
                           FROM page_links WHERE to_page = $1), '[]') AS links_in,
@@ -321,6 +368,9 @@ export async function applyOps(
               ARRAY(SELECT to_address FROM page_links WHERE from_page = $1 AND to_address IS NOT NULL ORDER BY 1) AS mentions`,
       [id],
     )) as Around
+  const snapshot = async (r: Row) => {
+    const id = String(r.id)
+    const x = await aroundOf(id)
     before.push({
       pageId: id,
       revision: Number(r.revision),
@@ -372,6 +422,12 @@ export async function applyOps(
   // row it writes for nothing is one more that the next has to pass over.
   const setSources = async (pageId: string, all: Source[]) => {
     const sources = [...new Map([...all].reverse().map((s) => [sourceKey(s), s])).values()].reverse()
+    // Most pages of a wiki cite nothing, before or after.
+    if (
+      sources.length === 0 &&
+      !(await db.one('SELECT 1 FROM page_sources WHERE page_id = $1 LIMIT 1', [pageId]))
+    )
+      return
     await db.query(
       `DELETE FROM page_sources WHERE page_id = $1 AND NOT coalesce(entry_id = ANY($2::text[]), false)
           AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::text[]) w(url, title)
@@ -411,8 +467,15 @@ export async function applyOps(
       }
     }
   }
-  const setMentions = async (p: { id: string; address: string }, body: string, known?: string[] | null) => {
+  // `has`: those there are, when they are known: with the same ones there is nothing to ask.
+  const setMentions = async (
+    p: { id: string; address: string },
+    body: string,
+    known?: string[] | null,
+    has?: string[],
+  ) => {
     const to = known ?? mentionsOf(body).filter((a) => a !== p.address)
+    if (has?.length === new Set(to).size && to.every((a) => has.includes(a))) return
     await db.query(
       "DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions' AND NOT coalesce(to_address = ANY($2::text[]), false)",
       [p.id, to],
@@ -437,16 +500,18 @@ export async function applyOps(
   // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
   // revision it puts back, for every operation that does (a purge follows it: purge.ts).
   const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
-    const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
-    const sources = await db.query(
-      'SELECT entry_id, url, title FROM page_sources WHERE page_id = $1 ORDER BY entry_id NULLS LAST, url',
+    // All in one question: the undo of a whole Sleep asks it for each page of each change.
+    const p = (await db.one(
+      `SELECT p.*,
+              ARRAY(SELECT json_build_object('entry_id', s.entry_id, 'url', s.url, 'title', s.title) FROM page_sources s
+                     WHERE s.page_id = p.id ORDER BY s.entry_id NULLS LAST, s.url) AS its_sources,
+              ARRAY(SELECT json_build_object('kind', l.kind, 'to', t.address) FROM page_links l JOIN pages t ON t.id = l.to_page
+                     WHERE l.from_page = p.id ORDER BY l.kind, t.address) AS its_links
+         FROM pages p WHERE p.id = $1`,
       [pageId],
-    )
-    const links = await db.query(
-      `SELECT l.kind, t.address AS to FROM page_links l JOIN pages t ON t.id = l.to_page
-        WHERE l.from_page = $1 ORDER BY l.kind, t.address`,
-      [pageId],
-    )
+    )) as Row
+    const sources = p.its_sources as Row[]
+    const links = p.its_links as { kind: string; to: string }[]
     await db.query(
       `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
          kind, author_id, credential_id, proposal_id, op_index, corrected, base_reviewed, note, created_at, reason,
@@ -519,6 +584,12 @@ export async function applyOps(
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
+    // What a person protected is not open to every key because another page takes its place with their permission: that one is
+    // protected as it was, a page it is merged into or one that supersedes it.
+    const pass = async (from: Row, into: string) => {
+      const passed = meta.granted && (await passProtection(db, String(from.id), into))
+      if (passed) guards.push(passed)
+    }
     for (const { it } of group) {
       const o = it.op
       const went =
@@ -633,7 +704,10 @@ export async function applyOps(
           await bump(String(p.id), '', [])
           await revise(it, String(p.id))
           // "supersedes": this page replaces that one, which becomes superseded (spec B2 «Enlaces»).
-          if (o.kind === 'supersedes') await setStatus(it, t, 'superseded', String(p.id))
+          if (o.kind === 'supersedes') {
+            await pass(t, String(p.id))
+            await setStatus(it, t, 'superseded', String(p.id))
+          }
           break
         }
         case 'unlink': {
@@ -653,6 +727,8 @@ export async function applyOps(
           const by =
             o.status === 'superseded' && o.supersededBy ? String((await page(it, o.supersededBy)).id) : null
           if (by === p.id) fail(it, 'a page cannot supersede itself.')
+          // Said again of one that was so already, it changes nothing.
+          if (by !== null && !(p.status === 'superseded' && p.superseded_by === by)) await pass(p, by)
           await setStatus(it, p, o.status, by)
           break
         }
@@ -747,6 +823,8 @@ export async function applyOps(
           await db.query("SELECT set_config('rsc.wiki_merging', '', true)")
           await bump(String(x.id), 'body = $3', [o.body])
           await setMentions({ id: String(x.id), address: String(x.address) }, o.body)
+          await pass(y, String(x.id))
+          merged.push({ from: String(y.id), into: String(x.id) })
           await revise(it, String(x.id), `merged "${y.address}" into it`)
           await setStatus(it, y, 'superseded', String(x.id))
           break
@@ -776,7 +854,8 @@ export async function applyOps(
           const was = old as Row
           // Its address rows: those it had come back to it (a merge gave them to another page); those the change
           // added go.
-          for (const a of o.addressesBefore) {
+          const has = await aroundOf(id)
+          for (const a of o.addressesBefore.filter((x) => !has.addresses.includes(x))) {
             // Only from a page of the change (a merge): an address another page took since is a conflict undo.ts
             // refused before getting here (review round 1, U4).
             await db.query(
@@ -854,12 +933,17 @@ export async function applyOps(
             )
             if (t && t.id !== id) want.push({ kind: l.kind, to: String(t.id) })
           }
-          await db.query(
-            `DELETE FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL
-               AND (kind, to_page) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
-            [id, want.map((l) => l.kind), want.map((l) => l.to)],
-          )
-          for (const l of want)
+          const [is, due] = [
+            new Set(has.links_out.map((l) => `${l.kind} ${l.toPage}`)),
+            new Set(want.map((l) => `${l.kind} ${l.to}`)),
+          ]
+          if ([...is].some((l) => !due.has(l)))
+            await db.query(
+              `DELETE FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL
+                 AND (kind, to_page) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+              [id, want.map((l) => l.kind), want.map((l) => l.to)],
+            )
+          for (const l of want.filter((l) => !is.has(`${l.kind} ${l.to}`)))
             await db.query(
               `INSERT INTO page_links (brain_id, from_page, kind, to_page) VALUES ($1, $2, $3, $4)
                ON CONFLICT (from_page, kind, to_page) WHERE to_page IS NOT NULL DO NOTHING`,
@@ -891,6 +975,7 @@ export async function applyOps(
             String(was.body),
             // Those that the text still says: a purge may have taken some off it since.
             o.mentionsBefore?.filter((a) => mentionsOf(String(was.body)).includes(a)),
+            has.mentions,
           )
           await revise(it, id, o.note, Number(was.revision))
           break
@@ -960,8 +1045,26 @@ export async function applyOps(
         if (left.some((x) => !now.has(x.key))) meta.taken.add(it.index)
         left = left.filter((x) => now.has(x.key))
       }
+      if (cites.size > 0) {
+        // The page that takes another in cites what that one did.
+        const m = o.op === 'merge' ? merged.at(-1) : undefined
+        const due = [...cites].map((x) => (m && x.startsWith(`${m.from} `) ? x.replace(m.from, m.into) : x))
+        const now = await citesNow()
+        const lost = due.find((x) => !now.has(x))
+        if (lost !== undefined && !meta.dropped)
+          throw new AppError(
+            403,
+            'waits_for_person',
+            `A person's correction is a source of "${o.op === 'merge' ? o.from : o.address}", and this would take it out. Nothing was changed.`,
+            'Return it, or leave it: a curator decides it in To review, in the web.',
+          )
+        if (lost !== undefined) meta.dropped?.add(it.index)
+        cites = new Set(due.filter((x) => now.has(x)))
+      }
       if (went) {
-        const more = (await lapsedNow(db, brainId)).filter((x) => !went.has(x.id))
+        const more = (await lapsedNow(db, brainId)).filter(
+          (x) => !went.has(x.id) && !covered(meta.granted, x),
+        )
         if (more.length) meta.taken?.add(it.index)
         lapsed.push(...more)
       }
@@ -979,7 +1082,9 @@ export async function applyOps(
     }
 
     for (const effect of supersedes) {
-      await setStatus(effect.it, await page(effect.it, effect.to), 'superseded', effect.from)
+      const old = await page(effect.it, effect.to)
+      await pass(old, effect.from)
+      await setStatus(effect.it, old, 'superseded', effect.from)
     }
     deferred.clear()
   }
@@ -1059,5 +1164,5 @@ export async function applyOps(
     brainId,
     revised.map((r) => r.pageId),
   )
-  return { revised, pages, logId, before }
+  return { revised, pages, logId, before, marks, guards, merged }
 }

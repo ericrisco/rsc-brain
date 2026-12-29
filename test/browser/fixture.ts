@@ -8,6 +8,7 @@ import {
   type Page,
   type Request,
 } from '@playwright/test'
+import type { CleanupState } from '../web/fixture/cleanup.ts'
 import type { SleepState } from '../web/fixture/sleep.ts'
 
 // alone: the administrator the setup made, the only person in the installation.
@@ -82,6 +83,8 @@ export async function scenario(
     unconfirmed?: true | 'gone' | 'off' | 'admin'
     // How Sleep is in Growth (test/web/fixture/sleep.ts).
     sleep?: SleepState
+    // A cleanup with permission in Growth (test/web/fixture/cleanup.ts).
+    cleanup?: CleanupState
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -103,6 +106,7 @@ export async function scenario(
       ...(o.less ? { less: true } : {}),
       ...(o.unconfirmed ? { unconfirmed: o.unconfirmed } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
+      ...(o.cleanup ? { cleanup: o.cleanup } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }

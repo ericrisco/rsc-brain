@@ -121,6 +121,7 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
   const sleeping = async () =>
     String((await w.db.one('SELECT session_id FROM sleeps ORDER BY opened_at DESC LIMIT 1'))?.session_id)
 
+  let blockedList = ''
   const CASES: Record<string, Case> = {
     brain_list: { args: () => ({}), api: () => ['GET', '/v1/brains'] },
     brain_resolve: {
@@ -287,6 +288,31 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         { summary: 'Went through it.', left: 'One for a person.', requestKey: 'k-s' },
       ],
     },
+    // Spec rsc-brain-cleanup-with-permission: with no program that can show a question, both take the word of the agent.
+    brain_cleanup_list: {
+      args: () => ({ brain: 'tidy', pages: ['law'] }),
+      api: () => ['GET', '/v1/brains/tidy/cleanup?pages=law'],
+      drop: (r) => {
+        delete (r.list as Json).id
+        delete (r.list as Json).until
+      },
+    },
+    // The first opens it, and the same request again is the same yes.
+    brain_cleanup: {
+      args: async () => {
+        const r = await w.call(eric.key, 'GET', '/v1/brains/tidy/cleanup')
+        blockedList = (r.body.list as { id: string }).id
+        return { brain: 'tidy', list: blockedList, items: 'all', words: 'Clean what is blocked too.' }
+      },
+      api: () => [
+        'POST',
+        '/v1/brains/tidy/cleanup',
+        { list: blockedList, items: 'all', words: 'Clean what is blocked too.' },
+      ],
+      drop: (r) => {
+        delete r.resumed
+      },
+    },
     brain_propose: {
       args: (s) => ({ brain: 'par', title: `Hooks ${s}side`, ops: [opOn(`audience/${s}side`)] }),
       api: (s) => [
@@ -420,6 +446,24 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
     await twins('review', (s) => proposal(s, 'Review', 'reviewed'))
     await twins('decide', (s) => proposal(s, 'Decide', 'decided'))
     w.allWait = false
+    // A brain with a page that is protected and a change of it that waits.
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'tidy', purpose: 'Something is blocked.' })
+    const law = {
+      op: 'create',
+      address: 'law',
+      type: 'topic',
+      title: 'Law',
+      summary: 'The law.',
+      body: 'So.',
+    }
+    assert.equal((await w.callWeb(web, 'POST', '/v1/brains/tidy/wiki/changes', law)).status, 201)
+    const guard = await w.callWeb(web, 'PUT', '/v1/brains/tidy/protection/law', { protected: true })
+    assert.equal(guard.status, 200, guard.text)
+    const blocked = await w.call(eric.key, 'POST', '/v1/brains/tidy/proposals', {
+      title: 'Another law',
+      ops: [{ op: 'edit', address: 'law', baseRevision: 1, body: 'Not so.', reason: 'It changed.' }],
+    })
+    assert.equal(blocked.body.status, 'held', blocked.text)
     // Changes to undo, one per side (spec learning-memory A2).
     await twins('undo', async (s) => {
       const r = await w.call(eric.key, 'POST', '/v1/brains/par/proposals', {

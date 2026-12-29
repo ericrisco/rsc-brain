@@ -340,6 +340,18 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     'items[]': ['kind', 'id', 'brain', 'title', 'snippet', 'at', 'type', 'state', 'why', 'reason'],
   },
   // Spec B6 «Health» (PR23): the sections of B2, each item naming the page where it is fixed.
+  'GET /v1/brains/{slug}/cleanup': {
+    '': ['list', 'note', 'guide', 'proposals', 'pages', 'unknown', 'free'],
+    list: ['id', 'until', 'total', 'remaining'],
+    'proposals[]': ['id', 'title', 'reason', 'by', 'agent', 'createdAt', 'parts'],
+    'pages[]': ['id', 'address', 'title', 'revision', 'why', 'corrections', 'problems', 'moreProblems'],
+  },
+  'POST /v1/brains/{slug}/cleanup': {
+    '': ['sleep', 'resumed', 'permit', 'again', 'guide'],
+    sleep: ['id', 'session', 'state', 'until', 'pages'],
+    permit: ['id', 'how', 'until', 'proposals', 'pages'],
+    'permit.pages[]': ['id', 'address'],
+  },
   'GET /v1/brains/{slug}/wiki/health': {
     '': [
       'orphans',
@@ -913,6 +925,32 @@ describe('the v1 contract', { skip: skipPg }, () => {
     assert.deepEqual(doc.security, [{ bearer: [] }])
   })
 
+  // A brain with a proposal that waits, and a page with something to fix that is protected.
+  const cleanup = async (): Promise<Record<string, Json>> => {
+    const at = '/v1/brains/blocked'
+    const web = await w.web(eric.id)
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'blocked', purpose: 'Pinned.' })
+    for (const address of ['law', 'sick']) {
+      await w.callWeb(web, 'POST', `${at}/wiki/changes`, {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: address,
+        summary: 'It.',
+        body: 'See [[nowhere]].',
+        sources: [{ url: 'https://example.com' }],
+        reason: 'So.',
+      })
+      await w.callWeb(web, 'PUT', `${at}/protection/${address}`, { protected: true })
+    }
+    const ops = [{ op: 'edit', address: 'law', baseRevision: 1, body: 'No.', reason: 'So.' }]
+    await w.call(eric.key, 'POST', `${at}/proposals`, { title: 'Law', ops })
+    const listed = (await w.call(eric.key, 'GET', `${at}/cleanup`)).body
+    const body = { list: (listed.list as Json).id, items: 'all', words: 'clean it all' }
+    const opened = (await w.call(eric.key, 'POST', `${at}/cleanup`, body)).body
+    return { 'GET /v1/brains/{slug}/cleanup': listed, 'POST /v1/brains/{slug}/cleanup': opened }
+  }
+
   it('CA18: the main answers keep their fields, and the description documents them', async () => {
     const brain = await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract', purpose: 'Pinned.' })
     const session = await w.call(eric.key, 'POST', '/v1/brains/contract/sessions', { purpose: 'pin' })
@@ -978,6 +1016,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ...(await profile()),
       ...(await copies()),
       ...(await updateAnswers()),
+      ...(await cleanup()),
     }
     const paths = doc.paths as Record<string, Record<string, Json>>
     for (const [op, shape] of Object.entries(SHAPES)) {
@@ -1374,11 +1413,14 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['POST /v1/admin/accounts/{id}/email/free'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/free`, other)
     ).body
+    // The one they had confirmed: accepting an invitation did not put another in its place.
+    const freed = out['POST /v1/admin/accounts/{id}/email/free'] as { account: { email: string } }
+    const back = { email: freed.account.email }
     out['POST /v1/admin/accounts/{id}/email/allow'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/allow`, other)
     ).body
     out['POST /v1/admin/accounts/{id}/email/confirm'] = (
-      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, own)
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, back)
     ).body
     out['POST /v1/me/revoke-all'] = (await w.callWeb(web, 'POST', '/v1/me/revoke-all', {})).body
     out['POST /v1/auth/logout-everywhere'] = (

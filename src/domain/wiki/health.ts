@@ -350,7 +350,12 @@ type Facts = { corrected: string[]; longChars: number; said: Said[] }
 // Nobody has to be asking: the server looks by itself too.
 type Checking = Pick<Ctx, 'db' | 'clock'>
 // `journal`: with what it has said since, for the stale pages.
-async function factsFor(ctx: Checking, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
+export async function factsFor(
+  ctx: Checking,
+  brainId: string,
+  s: WikiSettings,
+  journal = true,
+): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
   return {
     corrected: await correctedPages(ctx.db, brainId, ctx.clock()),
@@ -500,6 +505,8 @@ export type Case = {
   person?: boolean
   // When the journal last said something about it (a stale page).
   saidAt?: Date
+  // It waits because a person undid what an agent did of it.
+  undone?: boolean
 }
 export async function casesOf(
   ctx: Checking,
@@ -532,6 +539,7 @@ const caseOf = (r: Row): Case => ({
   waits: Boolean(r.waits),
   n: Number(r.n ?? 0),
   ...(r.said_at == null ? {} : { saidAt: r.said_at as Date }),
+  ...(r.undone_by == null ? {} : { undone: true }),
   other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
 })
 
@@ -918,12 +926,55 @@ const keyOf = (kind: HealthKind, x: Case): string =>
 // waits for a person.
 export type Problem = Case & { kind: HealthKind; key: string }
 export async function problemsNow(ctx: Checking, brainId: string): Promise<Problem[]> {
+  return problemsFor(ctx, brainId, await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId)))
+}
+async function problemsFor(ctx: Checking, brainId: string, facts: Facts): Promise<Problem[]> {
   const out: Problem[] = []
-  const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
       out.push({ ...x, kind, key: keyOf(kind, x) })
   return out
+}
+
+// The pages with a problem that waits because a person protected or corrected them, each with its problems, in order of
+// importance (cleanup-list.ts). Not what waits for another reason: a proposal that writes in one of its pages (writesTo, in
+// parts.ts, over the whole brain), which is decided itself, or a person who undid what an agent did of it.
+export type BlockedPage = { id: string; problems: { kind: HealthKind; other: string | null }[] }
+export async function blockedPages(ctx: Checking, brainId: string): Promise<BlockedPage[]> {
+  const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
+  const waiting = (await problemsFor(ctx, brainId, facts)).filter((x) => x.waits && !x.undone)
+  const pagesOf = (x: Problem) => [x.id, ...(PAIRED.has(x.kind) && x.other !== null ? [x.other] : [])]
+  const about = [...new Set(waiting.flatMap(pagesOf))]
+  if (about.length === 0) return []
+  const rows = await ctx.db.query<{ id: string; address: string; held: boolean; blocked: boolean }>(
+    `WITH ${aside(facts.corrected)}, written AS MATERIALIZED (
+       SELECT DISTINCT a.page_id FROM proposals pr
+         JOIN proposal_ops o ON o.proposal_id = pr.id AND o.status = 'pending'
+         CROSS JOIN LATERAL (
+           SELECT o.op ->> 'address' UNION ALL
+           SELECT o.op ->> 'to' WHERE o.op ->> 'op' IN ('link', 'unlink') AND o.op ->> 'kind' = 'supersedes' UNION ALL
+           SELECT o.op ->> 'from' WHERE o.op ->> 'op' = 'merge' UNION ALL
+           SELECT l ->> 'to' FROM jsonb_array_elements(CASE WHEN o.op ->> 'op' = 'create' THEN o.op -> 'links' END) l
+            WHERE l ->> 'kind' = 'supersedes') x(address)
+         JOIN page_addresses a ON a.brain_id = pr.brain_id AND a.address = x.address
+        WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied') AND a.page_id = ANY($2))
+     SELECT p.id, p.address, p.id IN (SELECT page_id FROM written) AS held, (p.protected OR ${isCorrected('p')}) AS blocked
+       FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2)`,
+    [brainId, about],
+  )
+  const its = new Map(rows.map((r) => [r.id, r]))
+  const out = new Map<string, BlockedPage>()
+  for (const x of waiting) {
+    const pages = pagesOf(x)
+    if (pages.some((p) => its.get(p)?.held)) continue
+    for (const id of pages.filter((p) => its.get(p)?.blocked)) {
+      const page = out.get(id) ?? { id, problems: [] }
+      const other = pages.find((p) => p !== id)
+      page.problems.push({ kind: x.kind, other: other ? (its.get(other)?.address ?? null) : x.other })
+      out.set(id, page)
+    }
+  }
+  return [...out.values()]
 }
 
 // A candidate as a digest, as a problem: with another text it is another.

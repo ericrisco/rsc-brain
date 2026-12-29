@@ -37,6 +37,8 @@ test('the profile says it is not confirmed, what that means and whom to ask; an 
   await expect(box).toContainText('Email not confirmed')
   await expect(box).toContainText('You sign in with it as usual')
   await expect(box).toContainText('ask an administrator (Eric)')
+  // Accepting an invitation does not confirm it, whoever sent it.
+  await expect(box).not.toContainText('confirms it too')
   // Back to the one that was hers: nothing to say.
   await box.getByRole('button', { name: 'Change email' }).click()
   await box.getByLabel('New email').fill('ana@example.test')
@@ -500,6 +502,8 @@ for (const locale of ['en', 'es'] as const) {
           opens: 'It opens',
           check: 'Check that this is the address of your rsc-brain before you give it',
           rest: 'the part of the link from /reset on',
+          noAddress: 'rsc-brain has no address saved, so this link is only its last part',
+          anAdmin: 'An administrator can confirm it.',
           places: [
             'Administration › Branding',
             'Administration › Email',
@@ -517,6 +521,8 @@ for (const locale of ['en', 'es'] as const) {
           opens: 'Abre',
           check: 'Antes de darlo, comprueba que esa es la dirección de tu rsc-brain',
           rest: 'la parte del enlace que empieza en /reset',
+          noAddress: 'rsc-brain no tiene dirección guardada, así que este enlace es solo la parte final',
+          anAdmin: 'Quien administra puede confirmarlo.',
           places: [
             'Administración › Marca',
             'Administración › Correo electrónico',
@@ -559,6 +565,26 @@ for (const locale of ['en', 'es'] as const) {
     }
   })
 
+  test(`with no address saved, the link says how to open it, and names none: ${locale}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await speak(page)
+    await page.route('**/v1/admin/accounts/*/reset-link', async (r) => {
+      const response = await r.fetch()
+      const json = await response.json()
+      json.link = `/reset#token=${RESET}`
+      await r.fulfill({ response, json })
+    })
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people?who=acc_ana')
+    await card(page).getByRole('button', { name: t.link, exact: true }).click()
+    const box = card(page).locator('.link-box')
+    await expect(box).toContainText(w.noAddress)
+    await expect(box).not.toContainText(w.check)
+  })
+
   test(`the new email of somebody who administers is confirmed in People by another one: ${locale}`, async ({
     page,
     context,
@@ -590,6 +616,18 @@ for (const locale of ['en', 'es'] as const) {
     await page.goto('/people?who=acc_eric')
     await expect(card(page).locator('.unconfirmed')).toContainText(w.other)
     await expect(card(page).getByRole('button', { name: t.confirm })).toHaveCount(0)
+
+    // A curator who does not administer: no other administrator, just one.
+    await scenario(context, baseURL as string, 'member', {}, { curator: true })
+    await page.route('**/v1/people', async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as { people: Array<Record<string, unknown>> }
+      for (const p of json.people) if (p.id === 'acc_ana') p.emailConfirmed = false
+      await r.fulfill({ response, json })
+    })
+    await page.goto('/people?who=acc_ana')
+    await expect(card(page).locator('.unconfirmed')).toContainText(w.anAdmin)
+    await expect(card(page).locator('.unconfirmed')).not.toContainText(w.other)
   })
 
   test(`after using the link, the page says what it did, also when it is not what it said before: ${locale}`, async ({

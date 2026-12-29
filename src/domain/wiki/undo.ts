@@ -49,6 +49,8 @@ import {
   UNDONE,
   viewOfChange,
 } from './changes.ts'
+import { marksBack } from './cleanup-marks.ts'
+import { protectionBack } from './cleanup-protection.ts'
 import { guardedInUndo, type PartOfChange } from './corrected.ts'
 import { marksInUndo, type Undoing } from './marks-in-undo.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
@@ -273,17 +275,20 @@ const REFUSED: Refusal = { purged: [], guarded: [], refused: false, marks: [], c
 
 // The refusal as it is told: `what` was to be undone. First what nobody can do, then what only a person does, and then
 // what they may do anyway.
-export function refusalOf(why: Refusal, what: 'this change' | 'this Sleep' = 'this change'): UndoRefused {
+export function refusalOf(
+  why: Refusal,
+  what: 'this change' | 'this Sleep' | 'this cleanup' = 'this change',
+): UndoRefused {
   const { purged, refused, marks, conflicts, taken } = why
   const rest =
-    what === 'this Sleep' ? ' Or send "partial": true to undo the rest and leave those as they are.' : ''
+    what !== 'this change' ? ' Or send "partial": true to undo the rest and leave those as they are.' : ''
   if (purged.length)
     return new UndoRefused(
       why,
       conflict(
         'undo_purged',
         `Text was purged from what ${purged.map(({ address }) => `"${address}"`).join(', ')} was before ${what}, so it cannot be put back. Nothing was undone.`,
-        `Edit the pages by hand to what they should say, or leave ${what === 'this change' ? 'the change' : 'the Sleep'} as it is.${rest}`,
+        `Edit the pages by hand to what they should say, or leave ${what.replace('this', 'the')} as it is.${rest}`,
       ),
     )
   const guarded = why.guarded
@@ -697,6 +702,12 @@ export async function undoParts(
     summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
     reason: comment ?? '',
   })
+  await marksBack(db, id)
+  const guards = await protectionBack(
+    db,
+    id,
+    restore.map((r) => r.op.pageId),
+  )
   if (was) await broughtBack(c, brain.id, was, comment ?? '')
   const last = new Map(applied.revised.map((r) => [r.pageId, r]))
   await db.query(
@@ -727,6 +738,9 @@ export async function undoParts(
       logId: applied.logId,
       before: applied.before,
       revised: applied.revised,
+      marks: applied.marks,
+      guards,
+      merged: applied.merged,
       undo: row,
     })
   else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])
@@ -740,7 +754,7 @@ export async function undoParts(
 // The operations of the proposal behind the parts undone are «undone»; a part of it still waiting that needs one of them
 // (directly or through others) cannot apply any more, so it is discarded with the undo, «undone» too (review round 1,
 // U3). Returns the discarded parts.
-async function discardWith(
+export async function discardWith(
   ctx: Ctx,
   proposalId: string,
   todo: { opIndex?: number | null }[],
@@ -756,7 +770,8 @@ async function discardWith(
     [proposalId, [...undone]],
   )
   const deps = dependencies(rows.map((r) => r.op))
-  const gone = new Set(undone)
+  // Also one undone before, for a proposal that had been returned meanwhile (undo-sleep.ts).
+  const gone = new Set([...undone, ...rows.filter((r) => r.status === 'undone').map((r) => Number(r.idx))])
   const out: number[] = []
   let grew = true
   while (grew) {

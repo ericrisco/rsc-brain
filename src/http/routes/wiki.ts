@@ -398,7 +398,7 @@ export const wikiRoutes: Route[] = [
       const b = obj(r.body)
       return {
         body: await checkWiki(
-          ctxOf(r),
+          ctxIn(r, b),
           r.params.slug as string,
           compact({
             // A check writes nothing, so it needs no title; readPackage only wants one to be there.

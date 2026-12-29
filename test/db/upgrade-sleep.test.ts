@@ -24,6 +24,10 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     kit.ok(await w.callWeb(kit.cora.web, 'PUT', `/v1/brains/${used.slug}/wiki/settings`, { staleDays: 30 }))
     kit.ok(await w.call(kit.cora.key, 'POST', `/v1/brains/${untouched.slug}/archive`))
     // As the version before left it, and the update.
+    await w.db.query(
+      'DROP TABLE cleanup_refusals, cleanup_protection, cleanup_marks, cleanup_permit_items, cleanup_permits, cleanup_lists',
+    )
+    await w.db.query('ALTER TABLE wiki_settings DROP COLUMN cleanup_enabled')
     for (const t of ['wiki_changes', 'proposals', 'relations'])
       await w.db.query(`ALTER TABLE ${t} DROP COLUMN sleep_id`)
     await w.db.query('ALTER TABLE wiki_changes DROP COLUMN sleep_order')
@@ -36,13 +40,14 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     await w.db.query(
       'ALTER TABLE wiki_settings DROP COLUMN sleep_enabled, DROP COLUMN sleep_hours, DROP COLUMN sleep_entries',
     )
-    // Nor was the one after it there, which adds to it.
+    // Nor were those after it there, which add to it.
     await w.db.query(
       'ALTER TABLE accounts DROP COLUMN confirmed_email, DROP COLUMN emails_off, DROP COLUMN email_unsure',
     )
     await w.db.query('ALTER TABLE password_resets DROP COLUMN recovers')
-    await w.db.query("DELETE FROM schema_migrations WHERE id IN ('0061_sleep', '0062_confirmed_email')")
-    assert.deepEqual(await migrate(w.db), ['0061_sleep', '0062_confirmed_email'])
+    const these = ['0061_sleep', '0062_confirmed_email', '0063_cleanup']
+    await w.db.query('DELETE FROM schema_migrations WHERE id = ANY($1)', [these])
+    assert.deepEqual(await migrate(w.db), these)
   })
   after(async () => w?.close())
 

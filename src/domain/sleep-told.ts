@@ -5,6 +5,7 @@ import type { Role } from '../auth/can.ts'
 import type { Brain, Ctx } from './context.ts'
 import { runningIn, type Sleep, viewOf } from './sleep.ts'
 import { mayWithChanges } from './wiki/changes.ts'
+import { type PermitTold, type ProtectedTold, permitsTold, protectedTold } from './wiki/cleanup-told.ts'
 import { type Pages, pagesNow } from './wiki/standing.ts'
 
 // `state`: one that nobody can go on with, for its time is over or its key may not any more, is told as left half done.
@@ -21,6 +22,9 @@ export type SleepTold = Sleep & {
   waiting: string[]
   // Something of it can be undone, by whoever asks.
   undoable: boolean
+  // The permissions of a person it was given, the oldest first, and the pages that it protected with one: absent with none.
+  permits?: PermitTold[]
+  protectedPages?: ProtectedTold[]
 }
 
 type Part = {
@@ -97,6 +101,30 @@ export async function tellSleeps(
       ORDER BY created_at, id`,
     [ids],
   )
+  // What it returned with the permission of a person, and is so still (undo-sleep.ts, returnedIn).
+  const returned = new Set(
+    (
+      await db.query<{ sleep: string }>(
+        `SELECT DISTINCT c.sleep_id AS sleep FROM cleanup_permits c JOIN cleanup_permit_items i ON i.permit_id = c.id
+           JOIN proposals p ON p.id = i.target_id
+          WHERE c.sleep_id = ANY($1) AND i.kind = 'proposal' AND i.outcome = 'returned' AND p.status = 'returned' AND p.purged_at IS NULL`,
+        [ids],
+      )
+    ).map((r) => r.sleep),
+  )
+  const curator = role === 'curator'
+  const permits = curator ? await permitsTold(ctx, ids) : new Map<string, PermitTold[]>()
+  const stands = (change: string, page: string) => {
+    // One that took the place of another by the state of that one is no part of the change: as any of its pages.
+    const its = parts.filter((p) => p.change === change)
+    const own = its.filter((p) => p.page === page)
+    return (own.length > 0 ? own : its).some((p) => standing(partsIn(p.sleep, p.page), now).includes(p))
+  }
+  const partsIn = (sleep: string, page: string) => parts.filter((p) => p.sleep === sleep && p.page === page)
+  const protect =
+    permits.size > 0
+      ? await protectedTold(ctx, [...permits.keys()], stands)
+      : new Map<string, ProtectedTold[]>()
   const { undo } = await mayWithChanges(ctx, brain, role)
   const running = rows.some((r) => r.state === 'open') ? await runningIn(ctx, brain.id) : null
   return new Map(
@@ -112,6 +140,7 @@ export async function tellSleeps(
         }),
       )
       const joined = pairs.filter((p) => p.sleep === id)
+      const [given, kept] = [permits.get(id), protect.get(id)]
       return [
         id,
         {
@@ -128,18 +157,21 @@ export async function tellSleeps(
           waiting: waiting.filter((p) => p.sleep === id).map((p) => p.id),
           undoable:
             undo &&
-            ([...there.values()].some((x) => x.goes) ||
+            (returned.has(id) ||
+              [...there.values()].some((x) => x.goes) ||
               joined.some((p) => p.status === 'active' && !p.person)),
+          ...(given ? { permits: given } : {}),
+          ...(kept ? { protectedPages: kept } : {}),
         },
       ]
     }),
   )
 }
 
-// The last one there was in a brain: not the one that somebody is doing now. One that nobody can go on with is.
+// The last Sleep there was in a brain, and no cleanup: not the one that somebody is doing now. One that nobody can go on with is.
 export async function lastSleep(ctx: Ctx, brain: Brain, role: Role): Promise<SleepTold | null> {
   const r = await ctx.db.one<{ id: string }>(
-    'SELECT id FROM sleeps WHERE brain_id = $1 AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1',
+    "SELECT id FROM sleeps WHERE brain_id = $1 AND kind = 'sleep' AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1",
     [brain.id, await runningIn(ctx, brain.id)],
   )
   return r ? ((await tellSleeps(ctx, brain, role, [r.id])).get(r.id) ?? null) : null

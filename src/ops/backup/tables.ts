@@ -53,7 +53,17 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'sleeps',
     `id brain_id session_id account_id credential_id key_id key_name state opened_at ends_at ended_at page_ids shown
-     left_note undone_at undone_by stopped_by`,
+     left_note undone_at undone_by stopped_by kind`,
+  ),
+  t('cleanup_refusals', 'brain_id account_id at', 'brain_id account_id'),
+  t(
+    'cleanup_permits',
+    'id brain_id sleep_id account_id key_id list_id request at purges how scope words seen_in',
+  ),
+  t(
+    'cleanup_permit_items',
+    'permit_id kind target_id version pages older outcome',
+    'permit_id kind target_id',
   ),
   t(
     'sleep_state',
@@ -193,6 +203,12 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
      agent_reviewed_at sleep_id sleep_order`,
   ),
   t(
+    'cleanup_marks',
+    'brain_id change_id gone goes page_a page_b acknowledged_by acknowledged_at reason key_name',
+    'change_id gone page_a page_b',
+  ),
+  t('cleanup_protection', 'brain_id change_id page_id on protected_by protected_at', 'change_id page_id'),
+  t(
     'wiki_change_parts',
     `change_id part op_index page_id created revision_before revision_after address_before address_after status_before
      superseded_by_before addresses_before addresses_added links_in_before sources_added state undone_by_person
@@ -203,7 +219,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-     write_mode entry_lifetimes sleep_enabled sleep_hours sleep_entries`,
+     write_mode entry_lifetimes sleep_enabled sleep_hours sleep_entries cleanup_enabled`,
     'brain_id',
   ),
   t(
@@ -232,6 +248,7 @@ export const SKIP: Readonly<Record<string, string>> = {
     'Counters of failed sign-ins that slow down guessing; they reset on their own and mean nothing elsewhere.',
   entry_bands: 'Worked out from the words of the entries; the sweep of the server works them out again.',
   entry_sketches: 'Which entries were compared; those a restore puts in wait to be compared, with a trigger.',
+  cleanup_lists: 'What each key was shown of what is blocked, for 2 hours at most; a restore ends the keys.',
   request_keys:
     'Receipts that make a retried write answer the same for minutes; a restore ends the keys they belong to.',
 }

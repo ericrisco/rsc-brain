@@ -18,7 +18,7 @@ for (const with50 of [true, false])
       assert.ok(all.includes('0052_invitation_givers') && all.includes('0050_one_ranking'))
       // The one that adds to a table of the 0051 came out later, and so did the one that adds to that: nobody has them
       // without the 0051.
-      const later = ['0061_sleep', '0062_confirmed_email']
+      const later = ['0061_sleep', '0062_confirmed_email', '0063_cleanup']
       const missing = all
         .filter((id) => id === LATE || later.includes(id) || (!with50 && id.startsWith('0050')))
         .sort()

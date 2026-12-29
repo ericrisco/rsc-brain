@@ -138,7 +138,8 @@ export const KINDS: readonly Kind[] = [
   {
     name: 'wiki_settings',
     sql: `SELECT guide, map_intro, stale_days, long_chars, maintenance_every, approvals_since, usage_note,
-                 meaning_excluded, entry_lifetimes, sleep_enabled, sleep_hours, sleep_entries
+                 meaning_excluded, entry_lifetimes, sleep_enabled, sleep_hours, sleep_entries,
+                 cleanup_enabled
             FROM wiki_settings WHERE brain_id = $1`,
     people: [],
   },

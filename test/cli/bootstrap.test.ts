@@ -70,6 +70,7 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       assert.equal(r.code, 0, r.err)
       const token = /token=(rscb_[A-Za-z0-9_-]{43})/.exec(r.out)?.[1]
       assert.ok(token, r.out)
+      assert.match(r.err, /rsc-brain has no address yet/)
       const used = await t2.db.one('SELECT count(*)::int AS n FROM password_resets')
       assert.equal(used?.n, 1)
       const again = await run(t2.url, ['admin', 'reset-link', '--email', 'boot@example.com'])
@@ -128,6 +129,8 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       assert.equal(other.code, 0, other.err)
       assert.match(other.err, /Ana.*not confirmed/)
       assert.match(other.err, /stranger@example\.org/)
+      for (const place of places)
+        assert.match(other.err, place, 'it recovers the account, though not of an administrator')
       // What somebody wrote as their name or email does nothing to the terminal, nor to the shell it is pasted in.
       await t2.db.query(
         "UPDATE accounts SET name = E'Boot\\x1b[2J', email = 'a`id`;$x''y@example.org' WHERE id = $1",
@@ -169,7 +172,13 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
         `UPDATE installation SET mail = '{"host":"evil.example"}', mail_server_at = now(),
                 mail_server_by = (SELECT id FROM accounts)`,
       )
-      assert.equal((await boot('second@example.com')).code, 0)
+      // The address may have been changed by somebody who is gone too: it is said, with how to open the link elsewhere.
+      await t3.db.query("UPDATE installation SET public_url = 'https://brain-login.example.org'")
+      const second = await boot('second@example.com')
+      assert.equal(second.code, 0, second.err)
+      assert.match(second.err, /This link opens https:\/\/brain-login\.example\.org\n/)
+      const part = /^https:\/\/brain-login\.example\.org(\/reset#token=\S+)$/m.exec(second.out)?.[1]
+      assert.ok(part && second.out.split('\n').includes(`  ${part}`), second.out)
       const n = await t3.db.query(
         'SELECT a.email, n.text FROM notices n JOIN accounts a ON a.id = n.account_id',
       )

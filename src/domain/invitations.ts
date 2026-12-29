@@ -1097,18 +1097,13 @@ export async function acceptInvitation(
         'An account here already signs in with this email, so this invitation cannot make another.',
         'If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.',
       )
-    const id = await createAccount(
-      tx,
-      clock,
-      {
-        kind: 'person',
-        name,
-        email,
-        isAdmin: stands.adminBy.length > 0,
-        canCreateBrains: stands.createBy.length > 0,
-      },
-      stands.byAdmin,
-    )
+    const id = await createAccount(tx, clock, {
+      kind: 'person',
+      name,
+      email,
+      isAdmin: stands.adminBy.length > 0,
+      canCreateBrains: stands.createBy.length > 0,
+    })
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
     // Signed in with it: the link is spent, so the session cannot fail on its own.
     const s = await mintWebSession(tx, clock, { accountId: id })
@@ -1124,8 +1119,8 @@ export async function acceptInvitation(
 }
 
 // Whoever signs in with that email already accepts with their account: being signed in gives nothing, the link does. It is
-// what shows that they read what is sent to that email, so it counts as theirs from then on, if whoever sent it administers
-// or none did before (accounts.ts, joiningConfirms). The link they were handed themselves, to pass it on, shows nothing.
+// what shows that they read what is sent to that email, so it counts as theirs from then on, if none did before
+// (accounts.ts, joiningConfirms). The link they were handed themselves, to pass it on, shows nothing.
 export async function joinWithInvitation(ctx: Ctx, conn: ConnFacts, token: unknown) {
   inWeb(ctx, 'Accepting an invitation')
   if (typeof token !== 'string' || !token) throw badInvitation()
@@ -1148,8 +1143,8 @@ export async function joinWithInvitation(ctx: Ctx, conn: ConnFacts, token: unkno
         'You made this link yourself, so it does not show that the email is yours.',
         'Ask an administrator to confirm your email in People, or to send the invitation again.',
       )
-    if (await joiningConfirms(tx, me, stands.byAdmin)) {
-      await confirmEmail(tx, me, email, stands.byAdmin)
+    if (await joiningConfirms(tx, me)) {
+      await confirmEmail(tx, me, email)
       await audit(tx, {
         at: ctx.clock(),
         actorId: me,

@@ -112,6 +112,7 @@ describe('what a save sends: only the fields changed, each with the value it was
     meaningExcluded: false,
     staleDays: 90,
     longChars: 20000,
+    cleanupEnabled: true,
     sleepEnabled: true,
     sleepHours: 24,
     sleepEntries: 20,

@@ -8,13 +8,13 @@ import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Letter, sendAll } from '../../mail/mail.ts'
 import { redact } from '../../privacy/redact.ts'
-import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
+import { allow, type Brain, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { sleepOf } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
-import { marksTakenBy } from './apply.ts'
+import { takenBy } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { correctedAddresses, guardedAmong } from './corrected.ts'
@@ -24,6 +24,7 @@ import { getPage, type WikiPage } from './pages.ts'
 import {
   type Classified,
   classify,
+  droppedDetail,
   type Facts,
   givesAddress,
   type Held,
@@ -31,6 +32,7 @@ import {
   holdDetail,
   type Returned,
 } from './parts.ts'
+import { type Allowed, allowedNow, followed } from './permit.ts'
 import { inTurn, markCompiled } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
@@ -510,21 +512,34 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
 // Which parts apply, wait or come back. Those that would apply are tried first, in a wiki that has marks of people: one
 // that takes a mark off waits, whatever operation it is, and so does what needs it. Without it another may be the one that
 // does, so they are tried again until none does.
+// Every way a key has of changing pages by its operations asks this, in the turn. What a person allowed in this cleanup is
+// asked here, once, and goes with the answer (`allowed`): whoever applies them says it to the writer of pages (apply.ts), and
+// then how they are left (followed, in permit.ts).
 const DROPS_LINKS = new Set<Op['op']>(['unlink', 'merge', 'revert'])
-export async function partsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Classified> {
-  const facts = await factsOf(ctx, brainId, ops)
+export type Parts = Classified & { allowed: Allowed | null }
+export async function partsOf(ctx: Ctx, brain: Pick<Brain, 'id' | 'status'>, ops: Op[]): Promise<Parts> {
+  const brainId = brain.id
+  const allowed = await allowedNow(ctx, brain)
+  const facts: Facts = {
+    ...(await factsOf(ctx, brainId, ops)),
+    ...(allowed ? { granted: allowed.pages, changed: allowed.changed } : {}),
+  }
   const unmarks = new Set<number>()
+  const drops = new Set<number>()
+  const tries = (o: Op) => DROPS_LINKS.has(o.op) || (allowed && o.op === 'edit' && o.sources !== undefined)
   for (;;) {
-    const parts = classify(ops, { ...facts, unmarks })
-    if (!parts.apply.some((i) => DROPS_LINKS.has((ops[i] as Op).op))) return parts
-    const taken = await marksTakenBy(
+    const parts = classify(ops, { ...facts, unmarks, drops })
+    if (!parts.apply.some((i) => tries(ops[i] as Op))) return { ...parts, allowed }
+    const { marks, corrections } = await takenBy(
       ctx,
       ctx.db,
       brainId,
       parts.apply.map((i) => ({ op: ops[i] as Op, index: i })),
+      allowed?.pages,
     )
-    if (taken.length === 0) return parts
-    for (const i of taken) unmarks.add(i)
+    if (marks.length + corrections.length === 0) return { ...parts, allowed }
+    for (const i of marks) unmarks.add(i)
+    for (const i of corrections) drops.add(i)
   }
 }
 
@@ -547,9 +562,16 @@ type Stored = {
   status: Receipt['status']
   pages: (ReceiptPage & { pageId: string })[]
   undo: string | null
-  held: { op: number; address: string; reason: HoldReason }[]
+  held: { op: number; address: string; reason: HoldReason; changed?: true; dropsCorrection?: true }[]
   returned: Returned[]
 }
+
+// What waits, as a receipt keeps it, and as it is told again.
+export const heldKept = (held: Held[]) => held.map(({ detail: _, ...h }) => h)
+export const heldAgain = (h: Omit<Held, 'detail'>): Held => ({
+  ...h,
+  detail: h.dropsCorrection ? droppedDetail(h.address) : holdDetail(h.reason, h.address, [], h.changed),
+})
 
 const sha = (x: string) => createHash('sha256').update(x).digest('hex')
 
@@ -580,7 +602,7 @@ export async function keepPackage(
   c: Ctx,
   brainId: string,
   pkg: { title: string; reason: string; agent: string | null; collected: string[]; ops: Op[] },
-  parts: Classified,
+  parts: Parts,
   // `direct`: the name of the key that wrote it to the wiki directly, with its permission (write.ts).
   o: { maintenance: boolean; replaces: string | null; direct?: string },
 ): Promise<{
@@ -674,6 +696,7 @@ export async function keepPackage(
           proposalId: id,
           maintenance: o.maintenance,
           entries: collected,
+          ...(parts.allowed ? { granted: parts.allowed.pages } : {}),
         },
       },
     )
@@ -697,7 +720,11 @@ export async function keepPackage(
       proposalId: id,
       before: applied.before,
       revised: applied.revised,
+      marks: applied.marks,
+      guards: applied.guards,
+      merged: applied.merged,
     })
+    if (parts.allowed) await followed(c, brainId, parts.allowed, { ...applied, changed: applied.revised })
     // The entries the applied parts cite, and those collected without changes, are compiled, as on approval.
     const cited = new Set<string>(collected)
     for (const i of parts.apply) {
@@ -802,7 +829,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
     }
     // The warnings of every part, on the wiki as it was when the proposal came (as before).
     const warnings = await warningsOf(db, brain.id, good)
-    const parts = await partsOf(c, brain.id, good)
+    const parts = await partsOf(c, brain, good)
     const now = ctx.clock()
     const kept = await keepPackage(c, brain.id, { title, reason, agent, collected, ops: good }, parts, {
       maintenance: Boolean(input.maintenance),
@@ -814,7 +841,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
       status: parts.apply.length > 0 ? 'applied' : parts.held.length > 0 ? 'held' : 'returned',
       pages,
       undo,
-      held: parts.held.map((h) => ({ op: h.op, address: h.address, reason: h.reason })),
+      held: heldKept(parts.held),
       returned: parts.returned,
     }
     if (keyHash && requestHash) {
@@ -877,7 +904,7 @@ async function receiptOf(
     review: null,
     pages: s.pages.map(({ page, revision, change }) => ({ page, revision, change })),
     undo: s.undo ?? null,
-    held: given.held ?? s.held.map((h) => ({ ...h, detail: holdDetail(h.reason, h.address) })),
+    held: given.held ?? s.held.map(heldAgain),
     returned,
   }
 }

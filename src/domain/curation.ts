@@ -18,7 +18,7 @@ import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
 import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
-import { refuseInSleep, SLEEP_TITLE } from './sleep.ts'
+import { refuseInSleep, TITLES } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -347,6 +347,8 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
       WHERE brain_id = $2 AND session_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1) RETURNING id`,
     [id, brainId],
   )
+  // The words of a cleanup that were also in this text, in any brain.
+  await c.db.query("UPDATE cleanup_permits SET words = '[purged]' WHERE seen_in = $1", [id])
   // Its events, and the searches that found it (they carry the text searched).
   await c.db.query('DELETE FROM events WHERE target_id = $1 OR (brain_id = $2 AND $1 = ANY(result_ids))', [
     id,
@@ -367,7 +369,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   })
   // The title that the summary of every Sleep has is not of its words.
   const said = (r: { title: string; content: string }): Text => [
-    slept.length > 0 && r.title === SLEEP_TITLE ? '' : r.title,
+    slept.length > 0 && Object.values(TITLES).includes(r.title) ? '' : r.title,
     r.content,
   ]
   return [...(before ? [before] : []), ...revisions].map(said)
@@ -417,14 +419,18 @@ export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
 // corrections with it.
 export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
   const quoted = quoter(texts)
-  // Why a problem of the health was fine, now or before, and what an agent left for a person. They cannot be empty.
+  // Why a problem of the health was fine, now or before, and what an agent left for a person, and with
+  // which words one allowed a cleanup; and what a proposal was returned with. They cannot be empty.
   for (const [table, column] of [
     ['wiki_health_ok', 'reason'],
     ['wiki_debates', 'reason'],
+    ['cleanup_marks', 'reason'],
     ['wiki_health_ended', 'reason'],
     ['wiki_health_undone', 'comment'],
     ['wiki_cleanup', 'note'],
     ['sleeps', 'left_note'],
+    ['cleanup_permits', 'words'],
+    ['proposals', 'comment'],
   ] as const) {
     const at = (
       await db.query<{ at: string; said: string }>(

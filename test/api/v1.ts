@@ -135,6 +135,8 @@ export const V1 = [
   'POST /v1/brains/{slug}/relations',
   'POST /v1/brains/{slug}/repos',
   'POST /v1/brains/{slug}/sessions',
+  'GET /v1/brains/{slug}/cleanup',
+  'POST /v1/brains/{slug}/cleanup',
   'GET /v1/brains/{slug}/sleep',
   'POST /v1/brains/{slug}/sleep',
   'PUT /v1/brains/{slug}/sleep/keeper',

@@ -5,6 +5,8 @@
 // A key a curator let write to the wiki decides the same way, by MCP and the API (spec v0.7; P5 v2.2.0): the
 // permission is asked on every request, inside the decision (CA7), and the log and the activity name the key and
 // its owner. A retry with the same request key gets the same decision again, and decides once (CA8).
+// So does, in a cleanup, the agent of a person who curates the brain, of the proposals that they were shown and allowed
+// (spec rsc-brain-cleanup-with-permission; permit.ts): each whole, as it was shown.
 import { createHash } from 'node:crypto'
 import { can } from '../../auth/can.ts'
 import { actorOf } from '../../auth/principal.ts'
@@ -18,6 +20,7 @@ import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
 import { RETURNED, recordChange, teach } from './changes.ts'
 import { type ByKey, byKeyLabel } from './labels.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
+import { type Allowed, allowedNow, coversProposal, followed, mayReview, permitFor } from './permit.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
 import { buildReview, dependencies, fingerprint, type Review } from './review.ts'
 import { inTurn, markCompiled, wikiPurges } from './turn.ts'
@@ -32,6 +35,28 @@ const notThisKey = () =>
     'Open the proposal in the rsc-brain web, as a curator; or ask a curator of the brain to give this key the permission to write to the wiki, and it decides over MCP (brain_decide) and the API.',
   )
 
+// In a cleanup with permission: the proposal is not of those allowed, or is not as it was shown.
+const notCovered = () =>
+  new AppError(
+    403,
+    'not_covered',
+    'The permission of this cleanup does not cover this proposal. Nothing was decided.',
+    'Leave it, or list what is blocked again, show it to the person and ask. A curator decides it in To review, in the web.',
+  )
+const changedSinceShown = () =>
+  conflict(
+    'changed_since_shown',
+    'This proposal, or a page it would change, changed since the person was shown it. Nothing was decided.',
+    'List what is blocked again, show it to the person and ask.',
+  )
+const olderNotShown = (parts: number[]) =>
+  conflict(
+    'older_not_shown',
+    `The person was not shown that ${parts.map((i) => `operation ${i}`).join(', ')} would replace a newer text. Nothing was decided.`,
+    'Leave out of "baseReviewed" what the list did not show as "older". Or list what is blocked again, tell them that approving it replaces the newer text, and ask; or return it.',
+  )
+const DECIDABLE = new Set<unknown>(['pending', 'partially_applied'])
+
 // `decide`: about to decide; otherwise only reading the review. In the web, a person decides as a curator of an
 // active brain, and every member reads the review (spec B6 CA17: a reader sees the inbox, read-only). A key reads
 // and decides only with the permission to write to the brain's wiki, and decides with the bar of writing to it
@@ -44,6 +69,11 @@ type Loaded = {
   canDecide: boolean
   curator: boolean
   byKey: ByKey | null
+  // The permission of the cleanup, when it covers this proposal; and whether the key decides by it alone.
+  allowed: Allowed | null
+  only: boolean
+  // The permission of the cleanup covered it, and it changed since: a key that may decide by itself does, but where it may not.
+  changed: boolean
 }
 const loadToDecide = (ctx: Ctx, id: string): Promise<Loaded> => inTurn(ctx, (lock) => load(ctx, id, lock))
 async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise<Loaded> {
@@ -51,11 +81,31 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
   if (!row) throw notFound('proposal')
   const { brain, role } = await brainWith(ctx, 'proposal', row.brain_id, lock ? 'share' : null)
   const web = ctx.who.credential.kind === 'web'
-  if (!web && !(await hasPermission(ctx.db, brain.id, ctx.who.credential, lock))) throw notThisKey()
+  const standing = web || (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock))
+  let allowed: Allowed | null = null
+  let changed = false
+  let reads = false
+  if (!web && decide && !lock) {
+    // Before the turn nothing of the cleanup is locked: whoever has the turn may be waiting for it.
+    if (!standing && !(await permitFor(ctx, brain))) throw notThisKey()
+  } else if (!web && decide) {
+    const all = await allowedNow(ctx, brain)
+    const covers = all ? await coversProposal(ctx, brain.id, all, id) : null
+    // One that was decided already goes on, for a retry to get its decision again, or to be told of it (stillAsSeen).
+    const over = covers !== 'no' && !DECIDABLE.has(row.status)
+    changed = covers === 'changed' && DECIDABLE.has(row.status)
+    if (all && covers === 'yes') allowed = all
+    else if (!standing && !(all && over))
+      throw all ? (covers === 'changed' ? changedSinceShown() : notCovered()) : notThisKey()
+  } else if (!standing) {
+    const can = await mayReview(ctx, brain, id)
+    if (!can.may) throw notThisKey()
+    reads = !can.decide
+  }
   const action = web ? 'wiki.decide' : 'wiki.propose'
   const facts = { role, brainStatus: brain.status }
   if (decide) await allow(ctx, action, facts, brain.id)
-  const canDecide = can(actorOf(ctx.who), action, facts).ok
+  const canDecide = !reads && can(actorOf(ctx.who), action, facts).ok
   let byKey: ByKey | null = null
   if (!web && decide) {
     const owner = await ctx.db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [
@@ -63,7 +113,18 @@ async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise
     ])
     byKey = { owner: owner?.name ?? 'someone', key: await keyName(ctx.db, ctx) }
   }
-  return { row, brain, brainId: brain.id, slug: brain.slug, canDecide, curator: role === 'curator', byKey }
+  return {
+    row,
+    brain,
+    brainId: brain.id,
+    slug: brain.slug,
+    canDecide,
+    curator: role === 'curator',
+    byKey,
+    allowed,
+    only: decide && !standing,
+    changed,
+  }
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -172,6 +233,10 @@ async function stillAsSeen(ctx: Ctx, row: Row, seen: string, curator: boolean): 
   }
   return ops
 }
+
+// The pages of the proposal, as the permission has them.
+const grantedBy = ({ permit }: Allowed, id: string): ReadonlySet<string> =>
+  new Set(Object.keys(permit.proposals.get(id)?.thing.pages ?? {}))
 
 const commentOf = (raw: string | undefined): string | undefined => {
   if (raw === undefined) return undefined
@@ -306,7 +371,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
   let failure: ApplyError | null = null
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey, curator } = await loadToDecide(c, id)
+    const { row, brainId, byKey, curator, allowed, only, changed } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, [
       'approve',
       id,
@@ -334,6 +399,18 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         throw invalid(`The proposal has no operation ${i}.`, `Its operations are 0 to ${every.length - 1}.`)
       if (!all.includes(i)) notHeld(i, ops[i] as ProposalOp)
     }
+    // What the person was shown is all of it, as it was sent.
+    if (only && (approve.length < all.length || Object.keys(input.corrections ?? {}).length > 0))
+      throw new AppError(
+        400,
+        'whole_only',
+        'In a cleanup, a proposal is approved whole and as it was sent, or returned whole. Nothing was decided.',
+        'Leave out "approve" and "corrections"; or return it, saying why.',
+      )
+    // And over a text newer than the one it was written on, only when they were shown that it is newer.
+    const shownOlder = new Set(allowed?.permit.proposals.get(String(row.id))?.thing.older ?? [])
+    const unseen = only ? (input.baseReviewed ?? []).filter((i) => !shownOlder.has(i)) : []
+    if (unseen.length > 0) throw olderNotShown(unseen)
     // A curator's correction replaces the operation, checked like any operation.
     const corrected = new Set<number>()
     const problems: Problem[] = []
@@ -410,7 +487,11 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         const err = conflict(
           'stale_base',
           `Operation ${i}: "${o.address}" changed since revision ${o.baseRevision} (it is at ${p.revision}).`,
-          'Correct the operation, mark it "base reviewed" if the change does not matter, or return it.',
+          !only
+            ? 'Correct the operation, mark it "base reviewed" if the change does not matter, or return it.'
+            : shownOlder.has(i)
+              ? 'Approving it replaces the newer text. If the person knew and allowed it, send its number in "baseReviewed"; or return it.'
+              : 'Approving it would replace the newer text, and the person was not shown that: list what is blocked again, tell them and ask; or return it.',
         )
         err.problems = [{ op: i, base: o.baseRevision, current: Number(p.revision) }]
         throw err
@@ -436,6 +517,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         // An approved maintenance proposal is a cleanup (spec v0.6 «Limpieza diaria»).
         maintenance: Boolean(row.maintenance),
         entries: row.collected as string[],
+        ...(allowed ? { granted: grantedBy(allowed, String(row.id)), mayDrop: !only } : {}),
       })
       applied = done.revised
       written = done
@@ -445,7 +527,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       // fail whole so the curator retries, instead of recording it on the proposal.
       const code = (err as { code?: string }).code
       // And what a key may not decide is no fault of the proposal, which goes on waiting for a person.
-      if (code === 'waits_for_person') throw err
+      if (code === 'waits_for_person') throw changed ? changedSinceShown() : err
       if (code === '40P01' || code === '55P03' || code === '40001') throw err
       const e =
         err instanceof ApplyError ? err : new ApplyError(undefined, 'the change could not be applied.')
@@ -461,8 +543,17 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
           proposalId: String(row.id),
           before: written.before,
           revised: written.revised,
+          marks: written.marks,
+          guards: written.guards,
+          merged: written.merged,
         })
       : null
+    if (allowed)
+      await followed(c, brainId, allowed, {
+        changed: applied,
+        ...(written ? { merged: written.merged, guards: written.guards } : {}),
+        proposal: { id: String(row.id), outcome: 'approved' },
+      })
     const now = ctx.clock()
     for (const o of ops) {
       // Parts applied at once, or that came back, are left as they are.
@@ -541,11 +632,14 @@ export async function returnProposal(
   checkRequestKey(input.requestKey)
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey, curator } = await loadToDecide(c, id)
+    const { row, brainId, byKey, curator, allowed, only, changed } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
-    // What goes back leaves a correction: said before any work, and not at the end of it (webCorrection).
-    await refuseInSleep(c, brainId, 'write corrections, and what is returned leaves one')
+    // What goes back leaves a correction: said before any work, and not at the end of it (webCorrection). Not what a person
+    // allowed their agent to return: its words are not theirs, so they stay in the proposal, where its author reads them.
+    if (changed) throw changedSinceShown()
+    if (!allowed && !only)
+      await refuseInSleep(c, brainId, 'write corrections, and what is returned leaves one')
     const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const now = ctx.clock()
     // Only what waits goes back; parts applied at once stay applied (spec learning-memory A1).
@@ -557,14 +651,20 @@ export async function returnProposal(
       `UPDATE proposals SET status = 'returned', decided_by = $2, decided_at = $3, comment = $4 WHERE id = $1 RETURNING *`,
       [row.id, ctx.who.accountId, now, comment],
     )
-    await teachReturned(
-      c,
-      brainId,
-      row,
-      comment,
-      ops.filter((o) => o.status === 'pending'),
-      byKey !== null,
-    )
+    if (allowed)
+      await followed(c, brainId, allowed, {
+        changed: [],
+        proposal: { id: String(row.id), outcome: 'returned' },
+      })
+    else
+      await teachReturned(
+        c,
+        brainId,
+        row,
+        comment,
+        ops.filter((o) => o.status === 'pending'),
+        byKey !== null,
+      )
     await emit(db, c, {
       brainId,
       kind: 'proposal.decided',
