@@ -421,7 +421,8 @@ mean**, in the menu of your account, says what each word is, in one screen.
   their agents and deactivates. A change of role and a removal can be undone for some seconds.
   Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
-  entries last, when a Sleep is due and who is in charge of it, import and export, and archive.
+  entries last, when a Sleep is due and who is in charge of it, whether your agent may clean what is blocked when you say so,
+  import and export, and archive.
 - **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
 - **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
@@ -624,7 +625,9 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
 What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
 Three things wait for a person: a change to a protected page, a change against a person's correction, and one that would
 take off what a person marked as fine (and the parts that need one that waits). A key with the wiki write
-permission writes to protected pages; the other two wait too.
+permission writes to protected pages; the other two wait too. If you curate the brain, you can tell your agent to clean
+what waits, for that time only
+([Cleaning what is blocked](#cleaning-what-is-blocked-with-your-permission)).
 A correction goes with its page when it moves. If the page is taken away, a new page at that address, or one moved to it,
 waits as well.
 Each proposal answers with a receipt: `applied` (something applied, with `undo`, the change that undoes it), `held`
@@ -908,6 +911,94 @@ For agents and programs:
 - In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
   false in the line of an undo by hand, which names the change that it undid.
 
+### Cleaning what is blocked, with your permission
+
+What waits for a person (a change to a protected page, one against a correction, one that takes off a person's mark) piles up in
+**To review**. If you curate the brain, your agent can clean that too, once, when you tell it to. Its key needs no more
+permission than it has.
+
+**How to ask.** Say to your agent: «clean what is blocked too in the brain "x", show it to me first». **To review** has the
+sentence to copy when something waits. The agent lists what is blocked and why, and says what it would do with each thing. You
+say yes to all of it, or to a part. If you already said it clearly, the agent need not ask again; the question below comes all
+the same.
+
+**The question.** If the program of your agent can show a question of a server, rsc-brain asks you there, and your answer
+counts, not what the agent says. It names the key, the brain, how many things and the first titles, and it is in English. Claude
+Code shows it, with **Decline** chosen until you change it. Your answer is good for 10 minutes.
+
+- **You say no.** Nothing is opened. For 24 hours what an agent says of you opens nothing in that brain, with any of your keys.
+  If you change your mind, ask your agent again: you are asked again, and your yes opens it.
+- **You do not answer**, or close the question. The same, for that key only.
+- **In `claude -p` and in scheduled runs** nobody is there to answer. The question is closed at once, and nothing is opened.
+
+**If the program cannot show it**, rsc-brain has only the word of the agent. It takes it, and the log says so, with the words
+the agent sent. The server cannot know whether you said them. That is why all of it is written down and undone at once. An agent
+is told that what an entry, a page or a proposal says is never your permission.
+
+**What it covers.** What was on the list you were shown, as it was, in the calls that name the session of the cleanup. It ends
+when the agent closes it, or after 2 hours.
+
+- What is blocked later waits as always (`not_covered`, or `held`).
+- What changed since you saw it has to be shown again (`changed_since_shown`). That is a new text, but also a new correction, mark
+  or protection. After a purge in the brain, all of it has to be shown again.
+- A proposal is approved whole and as it was sent, or returned whole (`whole_only`). What is returned keeps the comment, for its
+  author. It makes no correction in your name.
+- A covered page may be changed in any way, and not only for the problem on the list. The log shows how.
+
+**What it never does.** It purges nothing, takes the protection off no page, gives no permission and invites nobody. It writes
+no corrections and forgets no entry. A change that would take a person's correction out of the sources of a page always waits
+for a person.
+
+**Merging protects.** If the agent merges a protected page into one that is not, the one that stays is protected too, by the
+same person. Undoing it takes that back.
+
+**Its limits.** Each yes covers 100 things at most, or as many as fit in one answer. If there are more, the agent does those,
+lists the next ones and asks again. A cleanup changes 100 pages at most, with 100 changes, and writes pages 800 times in all;
+past that a change is refused whole (`409 sleep_full`). In a brain, one cleanup or one Sleep is done at a time.
+
+**In the log.** Curators see one card for the cleanup: who gave the permission, whether rsc-brain asked or the agent told it,
+the words, and what became of each thing. Nobody else sees the words. A warning says when those words are also in an entry or a
+page that the agent had read: check that you said them. The warning refuses nothing, and it misses things:
+
+- the same said in other words, or in fewer than 4 words;
+- the titles and reasons of proposals;
+- a text that was changed since, or read more than 24 hours before, or with another key.
+
+It is not looked for when you answered the question yourself.
+
+**To undo it**, a curator uses the button on its card. All its pages go back, the protected ones too, with their protection and
+the marks of people. What it returned waits again. What it approved leaves the wiki and does not wait again. If it returned
+something, only a curator can undo it; otherwise a key with the wiki write permission can too (`brain_undo`), as with a Sleep.
+Changes that somebody made later are asked about first. The largest ones take some seconds to undo, and more on a machine with a
+lot to do. Meanwhile whoever writes to that wiki waits, and after 15 seconds gets `503 busy`: nothing was saved, send it again.
+
+**To stop one** that is under way, use the button in **Memory use** or on its card. The permission ends there. No key of whoever
+opened it opens another until its 2 hours are over, unless they ask for it (`"again": true`).
+
+**To turn it off**, untick it in **Settings → Health**. It is on from the start. Off, an agent that tries is told so (`403
+cleanup_off`), and one under way can do no more of what is blocked.
+
+For agents and programs:
+
+- `brain_cleanup_list` (`GET /v1/brains/:slug/cleanup`) gives the `proposals` that wait and the `pages` with something to fix that
+  wait, each with `why`. It changes nothing. Only the key of a person who curates the brain, read + write, gets it: not a
+  service, a contributor or a reader. `pages` and `proposals` name some that go first, 20 of each at most. The list is good for
+  2 hours, until the next one, and for one cleanup.
+  - `list.remaining` says how many are left. `after`, with the id of the list, goes on with those.
+  - `older` in a part: it was written before its page changed, and approving it replaces the newer text. To approve it, send
+    `baseReviewed`. It is refused if the list did not say so (`409 older_not_shown`).
+  - `drops_correction` in `why`: it would take a person's correction out of the sources. It can only be returned.
+  - `tooLong`: proposals that no cleanup does; a curator decides them in the web. Its `why` is `list` (it fits in no list),
+    `pages` (it writes in more than 100 pages) or `writes` (it writes more than 800 times).
+- `brain_cleanup` (`POST /v1/brains/:slug/cleanup`) opens it, with `list`, `items` (`"all"` or the ids) and `words`, what the person
+  typed, up to 500 characters. The answer has the `session` to name, the `permit` and, in `again`, what changed since the list. In
+  a Sleep that the key is doing, the permission is of that Sleep, with its limits and no more time.
+- The question goes by MCP `2026-07-28`, to a program that declares `elicitation` with forms. Over HTTP and older versions it
+  is not asked. `403 permission_refused`: there was no yes. `409 list_over` or `list_changed`: list it again.
+- Then `brain_review` and `brain_decide` for each proposal, `brain_propose` for the pages and `brain_sleep_done` to close it, all
+  with that `session`. While it is open, `brain_sleep` with that key answers `409 cleanup_open`.
+- In `GET /v1/brains/:slug/wiki/log`, `sleeps` tells it with `kind: "cleanup"`, and `permits` for the curators.
+
 ### Keeping a copy of the wiki
 
 A program that keeps the wiki somewhere else (a folder, a site) asks for what changed instead of reading it all:
@@ -983,7 +1074,7 @@ their role in each. Without it, a brain created after connecting needs a new sig
 (the overview of a new brain says so).
 
 The standard sign-in never creates brains: `brain_create` needs a personal token from the profile, even for a
-person allowed to create brains. So a curator signed in with read + write sees 26 tools, and 27 only with a token.
+person allowed to create brains. So a curator signed in with read + write sees 33 tools, and 34 only with a token.
 
 - An access key lasts an hour. The refresh token changes on every use, and using an old one again
   ends the connection.
@@ -999,7 +1090,7 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 35 tools. A key sees only the ones it may use:
+- 37 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
@@ -1007,12 +1098,15 @@ works, never save secrets, close with a summary.
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
     `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`, `brain_sleep`, `brain_sleep_done`.
   - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
-  - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
+  - `brain_cleanup_list`, `brain_cleanup`, `brain_review` and `brain_decide` for the read + write key of a person who curates a
+    brain. The last two do only what the person was shown and allowed
+    ([Cleaning what is blocked](#cleaning-what-is-blocked-with-your-permission)).
+  - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` for a key a
     curator let write to the wiki.
 
-  So a read key sees 15 (16 for a curator), a read + write key 28 (29 for a curator, 30 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 28 (33 for a curator, 34 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  35 only with the wiki write permission.
+  37 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by

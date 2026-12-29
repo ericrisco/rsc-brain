@@ -6,6 +6,29 @@ forward.
 
 ## v0.26.0
 
+Say «clean what is blocked too», and your agent also does what waits for a person, for that time only.
+
+- **Your agent cleans what is blocked when you tell it to.** It is for who curates the brain. The agent shows you what waits and
+  what it would do, and with your yes it approves or returns those proposals and fixes those pages, also the protected ones. Before,
+  you had to let its key write to the wiki, and that was for everything and for good. That permission is still there for who wants
+  it. **To review** has the sentence to copy.
+- **It covers what you were shown, as it was.** What is blocked later waits, and what changed since then is shown to you again. It
+  ends when the agent finishes, or after 2 hours.
+- **rsc-brain asks you itself when the program of your agent can show it**, as Claude Code does. Then your answer counts, and not
+  what the agent says. After a no, for 24 hours only your yes to that question opens a cleanup in that brain, with any of your
+  keys. If you change your mind, ask your agent again. In `claude -p` nobody can answer, so nothing is opened.
+- **If the program cannot ask, the word of your agent counts**, and the log says that it was so. The server cannot know whether you
+  said it. A warning shows when those words are also in an entry or a page that the agent had read. It does not find
+  everything.
+- **You see it in the log and undo it whole.** One card has who gave the permission, the words and what became of each thing. One
+  button puts the pages back, with their protection, and what was returned waits again. What was approved does not wait again.
+- **What it never does**: purge, take the protection off a page, give permissions or invite. It writes no correction in your name,
+  and a change that would take a person's correction out of the sources of a page still waits for you. If it merges a protected
+  page into another, the one that stays is protected.
+- **It has limits**: 100 things for each yes, and 100 pages with 100 changes in each cleanup. While a very large one is undone,
+  somebody else who writes to that wiki may wait, and get `busy` after 15 seconds.
+- **It is on from the start.** Any curator can turn it off for their brain, in Settings → Health.
+
 The email that is yours:
 
 - **Accepting an invitation no longer replaces an email that was confirmed before**, also when an administrator sent it. You join
@@ -30,6 +53,28 @@ Purges:
 - **Purging an entry also cleans the comment that a proposal was decided with**, when it quotes what is purged. Before, that
   comment stayed. If you purged an entry before this version and somebody had quoted it in one of those comments, purge the
   proposal too.
+
+Sleep:
+
+- **Undoing a whole Sleep is quicker**: it asks the database less than half as much.
+
+What you will notice when you update:
+
+- Migration 0063 adds the tables of the cleanup. The setting is on in every brain: if you do not want it, turn it off.
+- The agents of whoever curates a brain see four more tools, with a read + write key: `brain_cleanup_list`, `brain_cleanup`,
+  `brain_review` and `brain_decide`. If you never ask for a cleanup, all works as before.
+
+API and MCP:
+
+- New routes: `GET` and `POST /v1/brains/{slug}/cleanup`, for the key, read + write, of a person who curates the brain. It is closed,
+  ended and undone with the routes of a Sleep. The answer of an undo has `waitingAgain`.
+- Over MCP `2026-07-28`, `brain_cleanup` may answer `input_required` with a question for the person, to a program that declares
+  `elicitation`.
+- `sleeps` in the log of the wiki has `kind: "cleanup"`, `permits` and `protectedPages`, for the curators. The settings of the wiki have
+  `cleanupEnabled`.
+- `brain_review` takes `session`.
+- New codes: `cleanup_off`, `permission_refused` and `not_covered` (403), `whole_only` (400), and `cleanup_open`, `list_over`,
+  `list_changed`, `question_over`, `changed_since_shown` and `older_not_shown` (409).
 
 ## v0.25.0
 
