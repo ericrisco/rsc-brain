@@ -5,6 +5,19 @@ import type { B } from '../sleep/kit.ts'
 
 export const MANY = 80_000
 
+// How many times slower the machine is now than a quiet one, 1 at least: the limits of time are of a quiet one. By the best
+// of a few of something that asks nothing of what is tested, measured beside it.
+const QUIET_MS = 180
+export async function slower(w: World): Promise<number> {
+  let ms = Number.POSITIVE_INFINITY
+  for (let i = 0; i < 4; i++) {
+    const from = performance.now()
+    await w.db.query('SELECT count(md5(i::text)) FROM generate_series(1, 400000) i')
+    ms = Math.min(ms, performance.now() - from)
+  }
+  return Math.max(1, ms / QUIET_MS)
+}
+
 export async function fill(w: World, b: B, first: string, by: string): Promise<void> {
   // The words a search looks in are worked out as each is written, which takes minutes here and has nothing to do with this.
   for (const r of await w.db.query(

@@ -7,7 +7,7 @@ import { cleanupKit, type Listed, type Opened } from '../cleanup/kit.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import type { B, Json } from '../sleep/kit.ts'
-import { fill } from './large.ts'
+import { fill, slower } from './large.ts'
 
 const kit = cleanupKit()
 const { brain, cole, cora, edit, entry, ok, review } = kit
@@ -98,6 +98,7 @@ describe('what is blocked in a very large brain', { skip: skipPg }, () => {
         return l
       })
       assert.ok(two.list.total >= n && two.proposals.length > 0)
+      const then = await slower(w)
       const [s, opened] = await timed(
         async () => ok(await kit.tryClean(b, { list, items: 'all' })) as unknown as Opened,
       )
@@ -124,13 +125,14 @@ describe('what is blocked in a very large brain', { skip: skipPg }, () => {
         walk.push(ms)
       }
       const last = Math.min(...walk.slice(-4))
+      const times = Math.max(then, await slower(w))
       t.diagnostic(
-        `${n} wait: the list ${listed} ms, after another ${went} ms, opening with 100 things ${opened} ms, approving one ${did.join(', ')} ms; to the end, ${walk.length} lists, the last ones ${walk.slice(-4).join(', ')} ms`,
+        `${n} wait: the list ${listed} ms, after another ${went} ms, opening with 100 things ${opened} ms, approving one ${did.join(', ')} ms; to the end, ${walk.length} lists, the last ones ${walk.slice(-4).join(', ')} ms; the machine, ${times.toFixed(1)} times slower than when quiet`,
       )
-      assert.ok(listed < LIMIT_MS, `the list: ${listed} ms`)
-      assert.ok(went < LIMIT_MS, `the list after another: ${went} ms`)
-      assert.ok(walk.length < 60 && last < LIMIT_MS, `the last list: ${last} ms`)
-      assert.ok(opened < IN_TURN_MS, `opening: ${opened} ms`)
-      assert.ok(approved < IN_TURN_MS, `approving: ${approved} ms`)
+      assert.ok(listed < LIMIT_MS * times, `the list: ${listed} ms`)
+      assert.ok(went < LIMIT_MS * times, `the list after another: ${went} ms`)
+      assert.ok(walk.length < 60 && last < LIMIT_MS * times, `the last list: ${last} ms`)
+      assert.ok(opened < IN_TURN_MS * times, `opening: ${opened} ms`)
+      assert.ok(approved < IN_TURN_MS * times, `approving: ${approved} ms`)
     })
 })

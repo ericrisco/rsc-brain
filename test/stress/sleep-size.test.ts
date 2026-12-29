@@ -8,7 +8,7 @@ import { CLEANUP, SLEEP } from '../../src/domain/sleep.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import { type B, type Json, type Sleep, sleepKit } from '../sleep/kit.ts'
-import { fill } from './large.ts'
+import { fill, slower } from './large.ts'
 
 const kit = sleepKit()
 const { brain, entry, ok, cole, cora } = kit
@@ -64,6 +64,7 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
     const status = await best(4, due, () =>
       w.db.query('UPDATE sleep_state SET health_at = NULL, health_new = NULL'),
     )
+    const then = await slower(w)
     let pack: Json = {}
     const given = await best(
       4,
@@ -72,16 +73,17 @@ describe('a Sleep in a very large brain (S16)', { skip: skipPg }, () => {
       },
       () => w.db.query("UPDATE sleeps SET shown = '{}'"),
     )
+    const times = Math.max(then, await slower(w))
     t.diagnostic(
-      `whether it is due: ${status} ms; the package: ${given} ms, ${JSON.stringify(pack).length} characters`,
+      `whether it is due: ${status} ms; the package: ${given} ms, ${JSON.stringify(pack).length} characters; the machine, ${times.toFixed(1)} times slower than when quiet`,
     )
     for (const k of ['candidates', 'misleading', 'suspects', 'wiki', 'entries'])
       assert.ok(
         (pack[k] as Json[]).length > 0 && ((pack.remaining as Record<string, number>)[k] ?? 0) > 100,
         k,
       )
-    assert.ok(status < LIMIT_MS, `whether it is due: ${status} ms`)
-    assert.ok(given < LIMIT_MS, `the package: ${given} ms`)
+    assert.ok(status < LIMIT_MS * times, `whether it is due: ${status} ms`)
+    assert.ok(given < LIMIT_MS * times, `the package: ${given} ms`)
   })
 
   it('and the largest there may be is undone with as many questions as what it did', async (t) => {
