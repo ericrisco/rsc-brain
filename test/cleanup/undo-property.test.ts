@@ -9,7 +9,7 @@
 //   - every proposal that waited waits as before, but those it approved, which stay decided; and nothing waits that needs a
 //     part that was undone.
 // What a page should be is kept here, call by call, and not asked of what is tested. The same seed draws the same, twice.
-// 25 seeds by default; CLEANUP_UNDO_SEEDS=500 for a long run (CLEANUP_UNDO_FROM=251 for the second half of it), and
+// 40 seeds by default; CLEANUP_UNDO_SEEDS=500 for a long run (CLEANUP_UNDO_FROM=251 for the second half of it), and
 // CLEANUP_UNDO_SEED=7 for that one alone.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -20,7 +20,7 @@ import type { Call, World } from '../helpers/world.ts'
 import type { B, Json } from '../sleep/kit.ts'
 import { cleanupKit } from './kit.ts'
 
-const SEEDS = Number(process.env.CLEANUP_UNDO_SEEDS ?? 25)
+const SEEDS = Number(process.env.CLEANUP_UNDO_SEEDS ?? 40)
 const ONLY = Number(process.env.CLEANUP_UNDO_SEED ?? 0)
 const FROM = Number(process.env.CLEANUP_UNDO_FROM ?? 1)
 const PAGES = 8
@@ -329,19 +329,24 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
     const wrote = new Set<string>()
     // How each of those was before it first did.
     const first = new Map<string, string>()
-    // Of those, the ones that were again as before the cleanup when a person wrote in them: it had written what was there, or
-    // put it back. They may be said to stay, as the cleanup did write in them.
+    // Of those, where the last that it did was to write what was there, or to undo all that it had done.
+    const nothing = new Set<string>()
+    // And of these, the ones that were as before the cleanup when a person wrote in them. They may be said to stay, as the
+    // cleanup did write in them.
     const forNothing = new Set<string>()
     let others = 0
-    const its = async <T>(call: () => Promise<T>): Promise<T> => {
+    const its = async <T>(call: () => Promise<T>, undoes = false): Promise<T> => {
       const [state, had] = [await kit.whole(b), await revisions()]
       const r = await call()
-      for (const [id, now] of await kit.whole(b))
+      const left = await kit.whole(b)
+      for (const [id, now] of left)
         if ((state.get(id) ?? GONE) !== now && !due.has(id)) due.set(id, state.get(id) ?? GONE)
       for (const [id, now] of await revisions())
         if (had.get(id) !== now) {
           wrote.add(id)
           if (!first.has(id)) first.set(id, state.get(id) ?? GONE)
+          if (!due.has(id) || (undoes && due.get(id) === left.get(id))) nothing.add(id)
+          else nothing.delete(id)
           if (after.has(id)) over.set(id, await bodyOf(id))
         }
       return r
@@ -379,7 +384,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         if (had.get(id) !== now) {
           n.others++
           others++
-          if (first.has(id) && first.get(id) === state.get(id) && !after.has(id)) forNothing.add(id)
+          if (nothing.has(id) && first.get(id) === state.get(id) && !after.has(id)) forNothing.add(id)
           // The cleanup had taken back all that it did there: from here on it is what this person wrote.
           if (due.has(id) && due.get(id) === state.get(id) && !after.has(id)) {
             for (const known of [due, wrote]) known.delete(id)
@@ -465,7 +470,9 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         }
       } else if (what >= 9 && standing && undos.length) {
         const place = rnd(undos.length)
-        if (settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session })))))
+        if (
+          settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session }), true)))
+        )
           n.ownUndos++
       } else await allow()
     }
