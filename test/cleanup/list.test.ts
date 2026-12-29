@@ -535,6 +535,21 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     const o = ok(await tryClean(b, { list: l.list.id, items: 'all' })) as unknown as Opened
     ok(await kit.decide(id, 'approve', o.sleep.session))
     ok(await kit.undoSleep(o.sleep.id))
+    // Also of the page that a part does not name.
+    await byHand(b, create('e', { title: 'Sigma' }))
+    await protect(b, 'e')
+    const other = await waits(b, [merge('c', 'e')])
+    assert.deepEqual(
+      (await list(b)).proposals
+        .find((p) => p.id === other)
+        ?.parts[0]?.blocked.map((x) => [x.address, x.why])
+        .sort(),
+      [
+        ['c', ['marked']],
+        ['d', ['marked']],
+        ['e', ['protected']],
+      ],
+    )
     assert.deepEqual(
       (await list(b, ['c', 'd'])).pages.map((p) => p.why),
       [['marked'], ['marked']],

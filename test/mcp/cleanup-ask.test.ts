@@ -275,6 +275,31 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
     ok(await byWord(b, third))
   })
 
+  it('a no that is late, to a question that is over, counts for the other keys too', async () => {
+    const { b, args } = await blocked()
+    const q = await ask(args)
+    w.advance(11 * MINUTE)
+    no(await call(cora.key, 'brain_cleanup', args, FORM, answer(q, 'decline')), 'permission_refused')
+    const second = await w.token(cora.id)
+    refused(
+      await tryClean(b, { list: (await list(b, [], second)).list.id, items: 'all' }, second),
+      403,
+      'permission_refused',
+    )
+  })
+  it('after a yes they are asked again and nobody answers: that is no yes, whatever they said before', async () => {
+    const { b, args } = await blocked()
+    const o = data(await call(cora.key, 'brain_cleanup', args, FORM, answer(await ask(args), 'accept')))
+    await kit.done((o.sleep as { id: string }).id, cora.key)
+    const next = { ...args, list: (await list(b)).list.id }
+    await ask(next)
+    refused(await tryClean(b, { list: next.list, items: 'all' }), 403, 'permission_refused')
+  })
+  it('with nothing older than its page, the question does not say that there is', async () => {
+    const { args } = await blocked()
+    assert.doesNotMatch(JSON.stringify((await ask(args)).inputRequests), /newer text/)
+  })
+
   it('no answer is of the key that asked, and no more', async () => {
     const { b, args } = await blocked()
     const second = await w.token(cora.id)

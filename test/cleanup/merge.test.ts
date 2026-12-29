@@ -86,6 +86,26 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
       ok(await inIt(b, s.session, [merge('port', 'far'), merge('law', 'port')]))
       assert.deepEqual(heldOf(await inIt(b, s.session, [edit('law', 2)])), [])
     })
+    it('a correction that one merge brings to a page, the next one of the same call does not drop', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'free', 'end')
+      const said = await correct(b, 'law')
+      // Cited by the page, and about none.
+      await w.db.query("UPDATE entries SET refs = '{}' WHERE id = $1", [said])
+      await byHand(b, { ...edit('law', 1), sources: [{ entryId: said }] })
+      const s = await covering(b, ['law'])
+      ok(
+        await inIt(b, s.session, [
+          merge('free', 'law'),
+          merge('end', 'free', { dropSources: [{ entryId: said }] }),
+        ]),
+      )
+      const cites = await w.db.query(
+        "SELECT 1 FROM page_sources s JOIN pages p ON p.id = s.page_id WHERE s.entry_id = $1 AND p.status = 'current'",
+        [said],
+      )
+      assert.equal(cites.length, 1, 'a page in force cites it')
+    })
     it('also when the page was in a proposal that is approved', async () => {
       const b = await brain()
       await pages(b, 'law', 'port')
@@ -177,6 +197,42 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
         assert.deepEqual([await places(), (await ended(b)).length], [['a,b'], was[1]?.length])
       })
     }
+    it('undone in part, a mark that went to pages that stay is theirs still', async () => {
+      const b = await brain()
+      const titles = { x: 'Boats', y: 'Ropes', z: 'Tides', p: 'Nets', q: 'Sails', r: 'Cranes' }
+      for (const a of ['x', 'z', 'p', 'r'] as const) await byHand(b, create(a, { title: titles[a] }))
+      for (const [a, to] of [
+        ['y', 'z'],
+        ['q', 'r'],
+      ] as const) {
+        await byHand(b, create(a, { title: titles[a], links: [{ kind: 'contradicts', to }] }))
+        await kit.debate(b, a, to)
+        w.advance(1000)
+      }
+      const s = await covering(b, ['y', 'z', 'q', 'r'])
+      ok(await inIt(b, s.session, [merge('x', 'y'), merge('p', 'q')]))
+      await kit.done(s.id, cora.key)
+      const marks = async () =>
+        (
+          await w.db.query(
+            `SELECT ARRAY[least(p.title, q.title), greatest(p.title, q.title)] AS of FROM wiki_debates d
+               JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b WHERE d.brain_id = $1 ORDER BY 1`,
+            [b.id],
+          )
+        ).map((m) => m.of)
+      assert.deepEqual(await marks(), [
+        ['Boats', 'Tides'],
+        ['Cranes', 'Nets'],
+      ])
+      w.advance(1000)
+      await byHand(b, edit('p', 2, 'By hand.'))
+      ok(await kit.undoSleep(s.id, { partial: true }))
+      assert.deepEqual(await marks(), [
+        ['Cranes', 'Nets'],
+        ['Ropes', 'Tides'],
+      ])
+    })
+
     it('two marks that become one: both are there again', async () => {
       const b = await brain()
       await pages(b, 'a', 'b', 'c', 'd')
@@ -323,6 +379,24 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
       assert.deepEqual(Object.keys(await guards(b)), ['end', 'law', 'open'])
       ok(await kit.undoSleep(s.id))
       assert.deepEqual(await guards(b), was)
+    })
+
+    it('a page that stays when it is undone in part keeps the protection that it got', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'open', 'free')
+      await protect(b, 'law')
+      const s = await covering(b, ['law'])
+      ok(await inIt(b, s.session, [merge('open', 'law'), edit('free', 1)]))
+      await kit.done(s.id, cora.key)
+      const now = await guards(b)
+      w.advance(1000)
+      await byHand(b, edit('open', 2, 'By hand.'))
+      const out = ok(await kit.undoSleep(s.id, { partial: true }))
+      assert.deepEqual(
+        [(out.undone as Json[]).map((x) => x.address), (out.notUndone as Json[]).map((x) => x.address)],
+        [['free'], ['open', 'law']],
+      )
+      assert.deepEqual(await guards(b), now)
     })
 
     it('what a person says of its protection since holds when it is undone', async () => {

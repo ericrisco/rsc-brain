@@ -122,6 +122,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
     others: 0,
     stayed: 0,
     discarded: 0,
+    before: 0,
   }
   // What was drawn and what came of it, with no ids: the same for the same seed.
   const run = async (seed: number): Promise<string[]> => {
@@ -280,6 +281,20 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         if (r.body.undo && r.body.status !== 'held') theirs.push(String(r.body.undo))
       }
     }
+    // One cleanup before, which returned something: undoing the other leaves it as it is.
+    if (rnd(3) === 0) {
+      w.advance(1000)
+      const l = await list(b, [], key)
+      const before = l.proposals.map((p) => p.id)
+      if (before.length > 0) {
+        const { sleep } = ok(await kit.tryClean(b, { list: l.list.id, items: before }, key)) as {
+          sleep: { id: string; session: string }
+        }
+        const r = await decide(pick(before), 'return', sleep.session, {}, key)
+        if (r.status < 300) n.before++
+        await kit.done(sleep.id, key)
+      }
+    }
     const [was, marks, guards, ended, waited] = [
       await kit.whole(b),
       await marksOf(b),
@@ -312,7 +327,10 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       String((await w.db.one('SELECT body FROM pages WHERE id = $1', [id]))?.body)
     // Those that it wrote in, and not only the links of which a merge led to another page.
     const wrote = new Set<string>()
-    const its = async <T>(call: () => Promise<T>): Promise<T> => {
+    // Of those, where it wrote what was there already, or left it as it was, as going back to a revision with the same text: a
+    // page like that, that a person wrote in since, may be said to stay.
+    const forNothing = new Set<string>()
+    const its = async <T>(call: () => Promise<T>, undoes = false): Promise<T> => {
       const [state, had] = [await kit.whole(b), await revisions()]
       const r = await call()
       for (const [id, now] of await kit.whole(b))
@@ -320,6 +338,9 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       for (const [id, now] of await revisions())
         if (had.get(id) !== now) {
           wrote.add(id)
+          // An undo of its own may leave nothing of it there, though a page that this one links to is another by now.
+          if (!due.has(id) || undoes) forNothing.add(id)
+          else forNothing.delete(id)
           if (after.has(id)) over.set(id, await bodyOf(id))
         }
       return r
@@ -357,11 +378,14 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         if (had.get(id) !== now) {
           n.others++
           // The cleanup had taken back all that it did there: from here on it is what this person wrote.
-          if (due.has(id) && due.get(id) === state.get(id) && !after.has(id))
+          if (due.has(id) && due.get(id) === state.get(id) && !after.has(id)) {
             for (const known of [due, wrote]) known.delete(id)
+            forNothing.add(id)
+          }
           if (due.has(id)) after.set(id, await bodyOf(id))
           over.delete(id)
-          if (wrote.has(id)) tell.add(id)
+          // Where it wrote what was there, it may have undone that too: then there is nothing to say.
+          if (wrote.has(id) && !forNothing.has(id)) tell.add(id)
         }
     }
 
@@ -439,7 +463,9 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         }
       } else if (what >= 9 && standing && undos.length) {
         const place = rnd(undos.length)
-        if (settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session })))))
+        if (
+          settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session }), true)))
+        )
           n.ownUndos++
       } else await allow()
     }
@@ -470,6 +496,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
     // One seed alone says what it drew.
     if (ONLY) for (const line of trace) console.log(line)
     const before = await kit.whole(b)
+    const [guardsLeft, marksLeft] = [await protection(b), await marksOf(b)]
     const out = ok(await kit.undoSleep(id, { partial: true })) as Json
     const alone = after.size === 0 && !people
     const stayed = new Set(
@@ -481,7 +508,12 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       JSON.stringify([out.alreadyUndone, (out.undone as Json[] | undefined)?.map((x) => x.address).sort()]),
     )
     const told = `${where}: ${JSON.stringify(out)}`
-    if (after.size === 0) assert.equal(stayed.size, 0, told)
+    // And what goes with one of those.
+    const byItself = ((out.notUndone as Json[] | undefined) ?? []).filter((x) => x.why !== 'linked')
+    if (after.size === 0) {
+      const ids = await Promise.all(byItself.map((x) => idOf(b, String(x.address))))
+      assert.deepEqual([ids.filter((p) => !forNothing.has(p)), ids.length > 0], [[], stayed.size > 0], told)
+    }
 
     const now = await kit.whole(b)
     for (const [page, says] of now) {
@@ -518,6 +550,24 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
           guarded.get(String(g.id)),
           `${told}: protection`,
         )
+    // A page that nothing of this undid, as all those that stay whole, has the protection that it had, and so have two of them
+    // the marks between them.
+    const undone = new Set(
+      await Promise.all(((out.undone as Json[] | undefined) ?? []).map((x) => idOf(b, String(x.address)))),
+    )
+    const untouched = (p: unknown) => !undone.has(String(p)) && now.get(String(p)) === before.get(String(p))
+    const ofThese = (rows: Json[], pages: (r: Json) => unknown[]) =>
+      rows.filter((r) => pages(r).every((p) => p === null || untouched(p))).map((r) => JSON.stringify(r))
+    assert.deepEqual(
+      ofThese(await protection(b), (g) => [g.id]),
+      ofThese(guardsLeft, (g) => [g.id]),
+      `${told}: the protection of what stays`,
+    )
+    assert.deepEqual(
+      ofThese(await marksOf(b), (m) => [m.a, m.b]),
+      ofThese(marksLeft, (m) => [m.a, m.b]),
+      `${told}: the marks of what stays`,
+    )
     if (alone) {
       assert.deepEqual(await marksOf(b), marks, `${where}: marks`)
       assert.deepEqual(await endedOf(b), ended, `${where}: the marks that ended`)
@@ -545,6 +595,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         )
       const had = waited.get(p)
       if (!had || is.status === 'approved') continue
+      if (!waitsStill(had)) assert.equal(is.status, had.status, `${told}: ${p}`)
       assert.deepEqual([is.comment, is.by, is.at], [had.comment, had.by, had.at], `${told}: ${p}`)
       for (const [i, [status]] of had.ops.entries())
         if (status === 'pending')

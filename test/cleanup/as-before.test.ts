@@ -18,7 +18,7 @@ const FILE = new URL('./as-before.json', import.meta.url)
 // What the cleanup adds to the answers of whoever does one.
 const ITS_FIELDS =
   /(^|\.)(older|dropsCorrection|changed|permit|waitingAgain|toCleaner|question|permits|protectedPages)(\.|$)/
-type Told = { did: string; status: number; code?: string; fields: string[] }
+type Told = { did: string; status: number; code?: string; fields: string[]; says: string[] }
 type Scene = { calls: Told[]; wiki: unknown; tools?: unknown }
 
 const kit = sleepKit()
@@ -29,6 +29,17 @@ const fieldsOf = (x: unknown, at = ''): string[] => {
   if (Array.isArray(x)) return x.flatMap((y) => fieldsOf(y, at))
   if (x === null || typeof x !== 'object') return []
   return Object.entries(x).flatMap(([k, v]) => [`${at}${k}`, ...fieldsOf(v, `${at}${k}.`)])
+}
+
+// What is said to whoever reads it: why something waits or is refused, and what to do about it.
+const saidIn = (x: unknown): string[] => {
+  if (Array.isArray(x)) return x.flatMap(saidIn)
+  if (x === null || typeof x !== 'object') return []
+  return Object.entries(x).flatMap(([k, v]) =>
+    ['message', 'howToProceed', 'detail', 'note', 'guide', 'reminder'].includes(k) && typeof v === 'string'
+      ? [`${k}: ${v}`]
+      : saidIn(v),
+  )
 }
 
 describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg }, () => {
@@ -202,6 +213,7 @@ describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg
           status: r.status,
           ...(code ? { code } : {}),
           fields: [...new Set(fieldsOf(r.body))].sort(),
+          says: [...new Set(saidIn(r.body))],
         })
         return r.body as Json
       }
@@ -216,7 +228,8 @@ describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg
         is.calls.map(({ did, status, code }) => [did, status, code]),
         was.calls.map(({ did, status, code }) => [did, status, code]),
       )
-      for (const [i, { did, fields }] of is.calls.entries()) {
+      for (const [i, { did, fields, says }] of is.calls.entries()) {
+        assert.deepEqual(says, was.calls[i]?.says, `${did}: what it says`)
         const had = was.calls[i]?.fields ?? []
         assert.deepEqual(
           had.filter((f) => !fields.includes(f)),
@@ -244,6 +257,7 @@ describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg
       ['reads', kit.rita.key],
       ['a service', kit.fab.key],
       ['a curator, read-only', await w.token(cora.id, { perm: 'read' })],
+      ['a curator', await w.token(cora.id)],
     ] as const) {
       const res = await fetch(`${w.base}/mcp`, {
         method: 'POST',
@@ -263,13 +277,19 @@ describe('L14: without a cleanup with permission, as in v0.25.0', { skip: skipPg
       const { result } = (await res.json()) as { result: { tools: { name: string; description: string }[] } }
       // Their words, of those that a cleanup has something to do with.
       tools[who] = result.tools.map(({ name, description }) =>
-        /^brain_(review|decide|propose|write|undo|sleep|proposals|health)/.test(name)
+        // Of a curator's that writes, only which there are: they say more to them.
+        who !== 'a curator' && /^brain_(review|decide|propose|write|undo|sleep|proposals|health)/.test(name)
           ? [name, description]
           : [name],
       )
     }
     now.tools = { calls: [], wiki: null, tools }
     if (process.env.AS_BEFORE === 'write') return
+    // What a cleanup adds, for the only key that can do one.
+    const MORE = ['brain_cleanup_list', 'brain_cleanup', 'brain_review', 'brain_decide']
+    const its = tools['a curator'] as [string][]
+    assert.deepEqual(its.flatMap(([name]) => (MORE.includes(name) ? [name] : [])).sort(), [...MORE].sort())
+    tools['a curator'] = its.filter(([name]) => !MORE.includes(name))
     assert.deepEqual(tools, (JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, Scene>).tools?.tools)
   })
 })

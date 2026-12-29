@@ -113,11 +113,23 @@ describe('what is blocked in a very large brain', { skip: skipPg }, () => {
       }
       await kit.done(s.sleep.id, cora.key)
       const approved = Math.min(...did)
+      // To the end: each list is told apart from more and more that was shown, and from how it was.
+      const walk: number[] = []
+      for (let left = 1; left > 0 && walk.length < 60; ) {
+        const [l, ms] = await timed(
+          async () => ok(await w.call(cora.key, 'GET', `${path()}?after=${list}`)) as unknown as Listed,
+        )
+        list = l.list.id
+        left = l.list.remaining
+        walk.push(ms)
+      }
+      const last = Math.min(...walk.slice(-4))
       t.diagnostic(
-        `${n} wait: the list ${listed} ms, after another ${went} ms, opening with 100 things ${opened} ms, approving one ${did.join(', ')} ms`,
+        `${n} wait: the list ${listed} ms, after another ${went} ms, opening with 100 things ${opened} ms, approving one ${did.join(', ')} ms; to the end, ${walk.length} lists, the last ones ${walk.slice(-4).join(', ')} ms`,
       )
       assert.ok(listed < LIMIT_MS, `the list: ${listed} ms`)
       assert.ok(went < LIMIT_MS, `the list after another: ${went} ms`)
+      assert.ok(walk.length < 60 && last < LIMIT_MS, `the last list: ${last} ms`)
       assert.ok(opened < IN_TURN_MS, `opening: ${opened} ms`)
       assert.ok(approved < IN_TURN_MS, `approving: ${approved} ms`)
     })

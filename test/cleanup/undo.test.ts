@@ -224,6 +224,25 @@ describe('undoing a cleanup with permission', { skip: skipPg }, () => {
     assert.equal(await revision(b, 'port'), 3)
   })
 
+  it('undoing a cleanup leaves returned what another one returned', async () => {
+    const b = await brain()
+    await byHand(b, create('law'))
+    await protect(b, 'law')
+    const returned: string[] = []
+    let last = ''
+    for (let i = 0; i < 2; i++) {
+      const id = await waits(b, [edit('law', 1)])
+      const o = await clean(b)
+      ok(await decide(id, 'return', o.sleep.session))
+      await kit.done(o.sleep.id, cora.key)
+      returned.push(id)
+      last = o.sleep.id
+      w.advance(1000)
+    }
+    assert.deepEqual(ok(await undoSleep(last)).waitingAgain, [returned[1]])
+    assert.equal((await proposal(returned[0] as string)).status, 'returned')
+  })
+
   it('one that it returned and whose text was purged since stays as it is', async () => {
     const b = await brain()
     await byHand(b, create('law'))
