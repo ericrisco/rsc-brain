@@ -282,7 +282,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       }
     }
     // One cleanup before, which returned something: undoing the other leaves it as it is.
-    if (rnd(3) === 0) {
+    if (seed % 4 === 2) {
       w.advance(1000)
       const l = await list(b, [], key)
       const before = l.proposals.map((p) => p.id)
@@ -290,7 +290,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         const { sleep } = ok(await kit.tryClean(b, { list: l.list.id, items: before }, key)) as {
           sleep: { id: string; session: string }
         }
-        const r = await decide(pick(before), 'return', sleep.session, {}, key)
+        const r = await decide(before[seed % before.length] as string, 'return', sleep.session, {}, key)
         if (r.status < 300) n.before++
         await kit.done(sleep.id, key)
       }
