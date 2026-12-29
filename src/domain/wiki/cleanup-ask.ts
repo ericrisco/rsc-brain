@@ -28,12 +28,18 @@ type Asked = { list: string; items: 'all' | string[] }
 const askedFor = ({ items }: Asked) =>
   JSON.stringify(items === 'all' ? 'all' : [...new Set(items)].sort((a, b) => (a < b ? -1 : 1)))
 
-const refused = (why: string) =>
+// `can`: the program can show the question, so the person who thinks better of it can say yes there. The way back is said plainly:
+// told that a no counts for 24 hours, an agent refused the person all that time.
+const refused = (why: string, can: boolean) =>
   new AppError(
     403,
     'permission_refused',
     `${why} Nothing was opened.`,
-    'Do not try another way, nor ask again by yourself: tell the person that they decide what waits in To review, in the web. If they then ask for the cleanup of their own accord, list what is blocked again and open it: it opens only if they say yes to the question that their program shows.',
+    `Do not try another way, nor ask again by yourself: tell the person that they decide what waits in To review, in the web. ${
+      can
+        ? 'If they ask you for it again, also today, do it: list what is blocked again (brain_cleanup_list) and call brain_cleanup. They are asked again, and their yes opens it.'
+        : 'This program cannot show them the question. If they want the cleanup, they ask for it in one that can, such as Claude Code: they are asked again there, and their yes opens it.'
+    }`,
   )
 export const questionOver = () =>
   conflict(
@@ -58,6 +64,7 @@ export async function wordCounts(c: Ctx, brainId: string): Promise<void> {
   if (no)
     throw refused(
       `The person said no to the question of rsc-brain, asked with this or any of their keys, in the last 24 hours: until then only their yes to that question opens a cleanup, with whatever key, and not what you say of them.`,
+      false,
     )
   // No answer. A no is above.
   const silent = await c.db.one(
@@ -68,6 +75,7 @@ export async function wordCounts(c: Ctx, brainId: string): Promise<void> {
   if (silent)
     throw refused(
       'rsc-brain asked the person in the last 24 hours, and they did not answer: until then only their yes to that question opens a cleanup with this key, and not what you say of them.',
+      false,
     )
 }
 
@@ -132,8 +140,9 @@ export async function answered(
   if (answer === 'accept') return good
   throw refused(
     answer === 'decline'
-      ? 'The person said no to the question. For 24 hours that counts for any key of this person in this brain.'
+      ? 'The person said no to the question. Until they say yes to it, for 24 hours, what you say of them opens nothing in this brain, with any of their keys.'
       : 'The person did not answer the question: it was closed, or nobody saw it.',
+    true,
   )
 }
 

@@ -182,13 +182,15 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
       )
       assert.match(said, /Nothing was opened.*tell the person.*To review/s)
       assert.match(said, action === 'decline' ? /said no/ : /did not answer/)
+      // It is no reason to refuse the person who thinks better of it: a real agent took it for 24 hours with no way back.
+      assert.match(said, /If they ask you for it again.*also today.*brain_cleanup.*asked again.*their yes opens it/s)
       assert.deepEqual([await sleeps(b), await opened(b)], [0, 0])
       // The word of the agent: by a program that cannot show it, by an old one and over HTTP; also with another list.
       no(await call(cora.key, 'brain_cleanup', args), 'permission_refused')
       no(await old(cora.key, { name: 'brain_cleanup', arguments: args }), 'permission_refused')
       const { list: l } = await list(b)
       const e = refused(await tryClean(b, { list: l.id, items: 'all' }), 403, 'permission_refused')
-      assert.match(e.howToProceed, /To review, in the web/)
+      assert.match(e.howToProceed, /To review, in the web.*This program cannot show them the question/)
       assert.equal(await opened(b), 0)
       // The person thinks better of it, and tells the agent: they are asked again, and their yes opens it.
       const next = { ...args, list: l.id }
@@ -222,7 +224,7 @@ describe('a cleanup with permission over MCP', { skip: skipPg }, () => {
       await call(cora.key, 'brain_cleanup', mine, FORM, answer(await ask(mine), 'decline')),
       'permission_refused',
     )
-    assert.match(said, /any key of this person/)
+    assert.match(said, /24 hours.*any of their keys/)
     const second = await w.token(cora.id)
     const e = refused(await byWord(b, second), 403, 'permission_refused')
     assert.match(e.message, /said no.*any of their keys.*24 hours/)
