@@ -38,7 +38,12 @@ type Op = {
 const s = (description: string, extra: Schema = {}): Schema => ({ type: 'string', description, ...extra })
 const n = (description: string): Schema => ({ type: 'integer', description })
 const b = (description: string): Schema => ({ type: 'boolean', description })
-const nul = (x: Schema): Schema => ({ ...x, type: [x.type, 'null'] })
+// With a list of values, null is one of them: "type" alone does not let it in.
+const nul = (x: Schema): Schema => ({
+  ...x,
+  type: [x.type, 'null'],
+  ...(Array.isArray(x.enum) ? { enum: [...x.enum, null] } : {}),
+})
 const list = (items: Schema, description = ''): Schema => ({ type: 'array', items, description })
 // An object whose listed fields are always there (more may be added within v1, none removed).
 const obj = (properties: Record<string, Schema>, optional: string[] = []): Schema => ({
