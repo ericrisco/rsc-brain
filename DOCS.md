@@ -953,7 +953,8 @@ no corrections and forgets no entry. A change that would take a person's correct
 for a person.
 
 **Taking the place of a protected page protects.** If the agent merges a protected page into one that is not, or puts another
-in its place (`supersedes`), the one that stays is protected too, by the same person. Undoing it takes that back.
+in its place (`supersedes`), the one that stays is protected too, by the same person. Undoing it takes that back, once no other
+protected page is under it. If the one that stays was not on the list, the next change to it waits.
 
 **Its limits.** Each yes covers 100 things at most, or as many as fit in one answer. If there are more, the agent does those,
 lists the next ones and asks again. A cleanup changes 100 pages at most, with 100 changes, and writes pages 800 times in all;

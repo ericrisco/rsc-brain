@@ -343,6 +343,92 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
         ok(await kit.undoChange(r.undo, cora.key))
         assert.deepEqual(await guards(b), was)
       })
+    const status = (address: string, by: string) => ({
+      op: 'status',
+      address,
+      status: 'superseded',
+      supersededBy: by,
+      reason: 'So.',
+    })
+    for (const [how, into] of [
+      ['its state', (a: string) => status(a, 'open')],
+      ['a link', (a: string) => ({ op: 'link', address: 'open', to: a, kind: 'supersedes', reason: 'So.' })],
+      ['a merge', (a: string) => merge('open', a)],
+    ] as [string, (a: string) => Json][])
+      it(`one that took the place of two, by ${how}, is protected until neither is under it`, async () => {
+        // Undone one by one in each order, and all at once after one of them: the last, when both wrote the page. Once the
+        // first of two merges is undone, the page has not the address that the second would give back.
+        const orders: (number | 'all')[][] = [how === 'a merge' ? [0] : [0, 1], [1, 0], [1, 'all']]
+        if (how === 'its state') orders.push([0, 'all'])
+        for (const order of orders) {
+          const b = await brain()
+          await pages(b, 'law', 'port', 'open')
+          await protect(b, 'law')
+          w.advance(1000)
+          await protect(b, 'port')
+          // For it to be covered too: the second change of it is of a protected page.
+          await correct(b, 'open')
+          const was = await guards(b)
+          const s = await covering(b, ['law', 'port', 'open'])
+          const undos: unknown[] = []
+          for (const a of ['law', 'port']) undos.push(ok(await inIt(b, s.session, [into(a)])).undo)
+          await kit.done(s.id, cora.key)
+          assert.deepEqual(Object.keys(await guards(b)), ['law', 'open', 'port'])
+          const undo = async (x: unknown) =>
+            x === 'all'
+              ? ok(await kit.undoSleep(s.id))
+              : ok(
+                  await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${undos[x as number]}/undo`, {
+                    overwrite: ['law', 'port', 'open'],
+                  }),
+                )
+          const what = JSON.stringify(order)
+          await undo(order[0])
+          // One that was linked or merged into it is undone with what came after it in that page.
+          const under = await w.db.query(
+            `SELECT 1 FROM pages y JOIN pages x ON x.id = y.superseded_by WHERE x.brain_id = $1 AND x.address = 'open' AND y.protected`,
+            [b.id],
+          )
+          assert.equal('open' in (await guards(b)), under.length > 0, what)
+          if (order.length === 1) continue
+          await undo(order[1])
+          assert.deepEqual(await guards(b), was, what)
+        }
+      })
+    it('one that had taken the place of a protected one before the cleanup is as it was, though it is said again', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'open')
+      await byHand(b, status('law', 'open'))
+      await protect(b, 'law')
+      const was = await guards(b)
+      const s = await covering(b, ['law'])
+      ok(await inIt(b, s.session, [status('law', 'open')]))
+      assert.deepEqual(await guards(b), was)
+      ok(await kit.undoSleep(s.id))
+      assert.deepEqual(await guards(b), was)
+    })
+    it('a covered page that the cleanup protects by the state of another is still covered; not once a person says so', async () => {
+      const after = async (person: (b: B) => Promise<unknown>, before = false) => {
+        const b = await brain()
+        await pages(b, 'law', 'open')
+        await protect(b, 'law')
+        await correct(b, 'open')
+        const s = await covering(b, ['law', 'open'])
+        if (before) await person(b)
+        ok(await inIt(b, s.session, [status('law', 'open')]))
+        w.advance(1000)
+        if (!before) await person(b)
+        return heldOf(await inIt(b, s.session, [edit('open', 1)]))
+      }
+      const again = async (b: B) => {
+        await protect(b, 'open', false)
+        await protect(b, 'open')
+      }
+      assert.deepEqual(await after(async () => {}), [])
+      assert.notDeepEqual(await after(again), [], 'protected anew since')
+      assert.notDeepEqual(await after((b) => protect(b, 'open', false)), [], 'open since')
+      assert.notDeepEqual(await after((b) => protect(b, 'open'), true), [], 'protected before')
+    })
     it('N1: also of two new ones that link each other; and outside a cleanup nothing is, as before', async () => {
       const b = await brain()
       await pages(b, 'law', 'open')

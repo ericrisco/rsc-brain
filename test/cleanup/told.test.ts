@@ -202,6 +202,23 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
     assert.equal(await protectedPages(), undefined)
   })
 
+  it('a page that takes the place of a protected one by the state of that one is told too', async () => {
+    const b = await brain()
+    await byHand(b, create('law', { title: 'Boats' }))
+    await byHand(b, create('open', { title: 'Tides' }))
+    await protect(b, 'law')
+    const s = await open(b, ['law'])
+    const op = { op: 'status', address: 'law', status: 'superseded', supersededBy: 'open', reason: 'So.' }
+    ok(await inIt(b, s.session, [op]))
+    assert.deepEqual(
+      (await told(b, s.id)).protectedPages?.map((p) => p.address),
+      ['open'],
+    )
+    await kit.done(s.id, cora.key)
+    ok(await kit.undoSleep(s.id))
+    assert.equal((await told(b, s.id)).protectedPages, undefined)
+  })
+
   it('a cleanup that undoes the merge of one before did not protect that page', async () => {
     const b = await brain()
     for (const [a, title] of [

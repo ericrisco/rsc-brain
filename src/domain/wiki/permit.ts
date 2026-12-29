@@ -21,6 +21,7 @@ import {
   type PageNow,
   pagesNow,
   proposalsNow,
+  protectedAs,
   type State,
   sameState,
   sameThing,
@@ -209,7 +210,7 @@ async function answerOf(
   }
 }
 
-const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. Read each proposal (brain_review), and then approve it whole, or return it whole and say why (brain_decide). Change pages with brain_propose. The permission covers only what is in "permit", as it was shown. What is in "again", what comes back in "held", and what is answered with not_covered or changed_since_shown, is not covered: list it again, show it to the person and ask. A page that takes the place of a protected one (merge, supersedes) is protected too. What would take a person's correction out of the sources of a page always waits for a person. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
+const GUIDE = `Name "session" in every call of this cleanup: without it, what is blocked waits. Read each proposal (brain_review), and then approve it whole, or return it whole and say why (brain_decide). Change pages with brain_propose. The permission covers only what is in "permit", as it was shown. What is in "again", what comes back in "held", and what is answered with not_covered or changed_since_shown, is not covered: list it again, show it to the person and ask. A page that takes the place of a protected one (merge, supersedes) is protected too: if it is not in "permit", its next change waits. What would take a person's correction out of the sources of a page always waits for a person. You cannot purge, unprotect a page, nor give permissions. When you are done, close it with brain_sleep_done, and tell the person what you did, and that a curator can undo all of it at once in the web.`
 
 const ofKind = (things: Thing[], kind: Thing['kind']) =>
   things.filter((t) => t.kind === kind).map((t) => t.id)
@@ -433,11 +434,14 @@ export async function followed(
   }
   for (const g of did.guards ?? []) {
     const x = due.get(g.pageId)
-    if (x) due.set(g.pageId, { ...x, protected: g.on })
+    if (x) due.set(g.pageId, { ...x, protected: g.on ? protectedAs(g.by, g.at) : null })
   }
   const moved = [...was].filter(([id, w]) => {
     const n = now.get(id)
-    return n !== undefined && (n.state.r !== w.state.r || n.state.m !== w.state.m)
+    if (n === undefined) return false
+    // One that is protected for what was done to another has no new revision.
+    const guarded = n.state.c !== w.state.c && n.state.c === guardDigest(due.get(id) as Guarded)
+    return guarded || n.state.r !== w.state.r || n.state.m !== w.state.m
   })
   if (moved.length > 0) {
     const items = await db.query<Row>(

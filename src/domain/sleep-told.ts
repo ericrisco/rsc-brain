@@ -115,8 +115,10 @@ export async function tellSleeps(
   const curator = role === 'curator'
   const permits = curator ? await permitsTold(ctx, ids) : new Map<string, PermitTold[]>()
   const stands = (change: string, page: string) => {
-    const part = parts.find((p) => p.change === change && p.page === page)
-    return part !== undefined && standing(partsIn(part.sleep, page), now).includes(part)
+    // One that took the place of another by the state of that one is no part of the change: as any of its pages.
+    const its = parts.filter((p) => p.change === change)
+    const own = its.filter((p) => p.page === page)
+    return (own.length > 0 ? own : its).some((p) => standing(partsIn(p.sleep, p.page), now).includes(p))
   }
   const partsIn = (sleep: string, page: string) => parts.filter((p) => p.sleep === sleep && p.page === page)
   const protect =

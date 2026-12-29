@@ -59,7 +59,9 @@ export type PageNow = {
   // What `c` of its state is made of: whether it is protected, and the corrections, each with its revision.
   guard: Guarded
 }
-export type Guarded = { protected: boolean; said: string[] }
+// `protected`: by whom and since when, or null. Of one that a person opened and protected again, it is another.
+export type Guarded = { protected: string | null; said: string[] }
+export const protectedAs = (by: string | null, at: string | null) => `${by} ${at}`
 export const guardDigest = (g: Guarded) => digest(g.protected, [...new Set(g.said)].sort())
 
 // These pages as they are now, by their id, and these addresses. Of a page that is not of the brain, nothing.
@@ -72,7 +74,7 @@ export async function pagesNow(
   const { db } = ctx
   const rows = ids.length
     ? await db.query(
-        'SELECT id, address, title, revision, protected FROM pages WHERE brain_id = $1 AND id = ANY($2)',
+        'SELECT id, address, title, revision, protected, protected_by, protected_at::text AS since FROM pages WHERE brain_id = $1 AND id = ANY($2)',
         [brainId, ids],
       )
     : []
@@ -83,7 +85,12 @@ export async function pagesNow(
       rows.map((r) => {
         const id = String(r.id)
         const corrections = said.pages.get(id) ?? []
-        const guard = { protected: Boolean(r.protected), said: corrections }
+        const guard = {
+          protected: r.protected
+            ? protectedAs(r.protected_by as string | null, r.since as string | null)
+            : null,
+          said: corrections,
+        }
         const mine = marks.get(id) ?? []
         return [
           id,

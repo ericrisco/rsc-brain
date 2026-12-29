@@ -727,7 +727,8 @@ export async function applyOps(
           const by =
             o.status === 'superseded' && o.supersededBy ? String((await page(it, o.supersededBy)).id) : null
           if (by === p.id) fail(it, 'a page cannot supersede itself.')
-          if (by !== null) await pass(p, by)
+          // Said again of one that was so already, it changes nothing.
+          if (by !== null && !(p.status === 'superseded' && p.superseded_by === by)) await pass(p, by)
           await setStatus(it, p, o.status, by)
           break
         }
