@@ -153,10 +153,12 @@ export async function openCleanup(
     return answerOf(c, sleep, resumed, id, things)
   })
   // It takes a while, so out of the turn, which the others wait for; and only of what opened something, or anybody would make
-  // the server look. It refuses nothing: with no answer, there is no sign.
+  // the server look. It refuses nothing: with no answer, there is no sign, and what was opened is open.
   if (told !== null) {
-    const seen = await wordsSeen(ctx, words).catch(() => null)
-    if (seen !== null) await seenIn(ctx, told, seen)
+    try {
+      const seen = await wordsSeen(ctx, words)
+      if (seen !== null) await seenIn(ctx, told, seen)
+    } catch {}
   }
   return out
 }

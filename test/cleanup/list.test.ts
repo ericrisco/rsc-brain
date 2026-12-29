@@ -446,6 +446,26 @@ describe('what is blocked, for the agent of a curator', { skip: skipPg }, () => 
     assert.deepEqual(shownIn(await next()).sort(), ['One', 'Two', 'sick'])
   })
 
+  it('C3: and what a person marked since', async () => {
+    const b = await brain()
+    await byHand(b, create('law', { body: 'See [[nowhere]].' }))
+    await protect(b, 'law')
+    await waits(b, [edit('law', 1)], { title: 'One' })
+    const after = async (l: Listed) =>
+      ok(
+        await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/cleanup?after=${l.list.id}`),
+      ) as unknown as Listed
+    const one = await after(await list(b))
+    assert.deepEqual(one.proposals, [])
+    await kit.mark(b, 'law', 'nowhere')
+    const two = await after(one)
+    assert.deepEqual(
+      two.proposals.map((p) => p.title),
+      ['One'],
+    )
+    assert.deepEqual((await after(two)).proposals, [])
+  })
+
   it('C3: what the cleanup itself changes makes it come again once, when it would replace the newer text', async () => {
     const b = await brain()
     await byHand(b, create('law', { title: 'Law' }))

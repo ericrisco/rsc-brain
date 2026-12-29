@@ -327,7 +327,7 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
         { op: 'status', address: 'law', status: 'superseded', supersededBy: 'open', reason: 'So.' },
       ],
     ] as [string, string, Json][])
-      it(`N1: ${how} is protected as it was, and undoing it gives that back`, async () => {
+      it(`N1: ${how} is protected as it was, and undoing it gives that back, and undoing that protects it again`, async () => {
         const b = await brain()
         await pages(b, 'law', 'open')
         await protect(b, 'law')
@@ -340,8 +340,15 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
         ])
         await kit.letWrite(b, cora.key)
         await kit.done(s.id, cora.key)
+        const now = await guards(b)
         ok(await kit.undoChange(r.undo, cora.key))
         assert.deepEqual(await guards(b), was)
+        const undo = await w.db.one(
+          "SELECT c.id FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id WHERE c.brain_id = $1 AND l.kind = 'undo'",
+          [b.id],
+        )
+        ok(await kit.undoChange(undo?.id, cora.key))
+        assert.deepEqual(await guards(b), now, 'and that undone')
       })
     const status = (address: string, by: string) => ({
       op: 'status',

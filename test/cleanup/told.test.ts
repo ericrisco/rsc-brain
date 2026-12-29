@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Ctx } from '../../src/domain/context.ts'
+import { openCleanup } from '../../src/domain/wiki/permit.ts'
 import { LOOK, wordsSeen } from '../../src/domain/wiki/seen-in.ts'
 import { skipPg, waitsFor } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
@@ -504,6 +505,56 @@ describe('what is told of the permission of a cleanup', { skip: skipPg }, () => 
         ],
         [true, false, false],
       )
+    })
+    it('in what does not fit in one lot with the texts read after it', async () => {
+      const b = await brain()
+      const id = await entry(b, cole.key, 'A note', { content: NOTE })
+      ok(await w.call(cora.key, 'GET', `/v1/entries/${id}`))
+      for (let i = 0; i < 3; i++) {
+        w.advance(10)
+        await byHand(b, create(`p/${i}`, { title: `P ${i}` }))
+        ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/pages/p/${i}`))
+      }
+      await w.db.query('UPDATE pages SET body = $2 WHERE brain_id = $1', [
+        b.id,
+        'Boats and nets. '.repeat(5000),
+      ])
+      assert.equal(await seenBy(await kit.ctxOf(cora.key), words), id)
+    })
+    it('looking for them, or saying where they are, fails: what was opened is open, with no sign', async () => {
+      for (const [fails, sql] of [
+        ['query', 'trail_items'],
+        ['tx', ''],
+      ] as const) {
+        const b = await brain()
+        await byHand(b, create('law', { title: 'Boats' }))
+        await protect(b, 'law')
+        const id = await entry(b, cole.key, 'A note', { content: NOTE })
+        ok(await w.call(cora.key, 'GET', `/v1/entries/${id}`))
+        const { list: l } = await list(b, ['law'])
+        const c = await kit.ctxOf(cora.key)
+        // The first transaction opens it.
+        let [failed, open] = [0, false]
+        const db = new Proxy(c.db, {
+          get: (at, what) => {
+            const f = Reflect.get(at, what)
+            if (typeof f !== 'function') return f
+            return (...args: unknown[]) => {
+              if (what === fails && (what === 'tx' ? open : String(args[0]).includes(sql))) {
+                failed++
+                return Promise.reject(new Error('It fails.'))
+              }
+              if (what === 'tx') open = true
+              return Reflect.apply(f, at, args)
+            }
+          },
+        })
+        const r = await openCleanup({ ...c, db }, b.slug, { list: l.id, items: 'all', words })
+        assert.equal(failed, 1, fails)
+        const kept = await w.db.one('SELECT seen_in FROM cleanup_permits WHERE id = $1', [r.permit.id])
+        assert.deepEqual(kept, { seen_in: null })
+        await kit.done(r.sleep.id, cora.key)
+      }
     })
     it('what is purged while the words are looked for does not leave them', async () => {
       const b = await brain()
