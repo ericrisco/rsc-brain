@@ -327,10 +327,13 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       String((await w.db.one('SELECT body FROM pages WHERE id = $1', [id]))?.body)
     // Those that it wrote in, and not only the links of which a merge led to another page.
     const wrote = new Set<string>()
-    // Of those, where it wrote what was there already, or left it as it was, as going back to a revision with the same text: a
-    // page like that, that a person wrote in since, may be said to stay.
+    // How each of those was before it first did.
+    const first = new Map<string, string>()
+    // Of those, the ones that were again as before the cleanup when a person wrote in them: it had written what was there, or
+    // put it back. They may be said to stay, as the cleanup did write in them.
     const forNothing = new Set<string>()
-    const its = async <T>(call: () => Promise<T>, undoes = false): Promise<T> => {
+    let others = 0
+    const its = async <T>(call: () => Promise<T>): Promise<T> => {
       const [state, had] = [await kit.whole(b), await revisions()]
       const r = await call()
       for (const [id, now] of await kit.whole(b))
@@ -338,9 +341,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       for (const [id, now] of await revisions())
         if (had.get(id) !== now) {
           wrote.add(id)
-          // An undo of its own may leave nothing of it there, though a page that this one links to is another by now.
-          if (!due.has(id) || undoes) forNothing.add(id)
-          else forNothing.delete(id)
+          if (!first.has(id)) first.set(id, state.get(id) ?? GONE)
           if (after.has(id)) over.set(id, await bodyOf(id))
         }
       return r
@@ -377,10 +378,11 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       for (const [id, now] of await revisions())
         if (had.get(id) !== now) {
           n.others++
+          others++
+          if (first.has(id) && first.get(id) === state.get(id) && !after.has(id)) forNothing.add(id)
           // The cleanup had taken back all that it did there: from here on it is what this person wrote.
           if (due.has(id) && due.get(id) === state.get(id) && !after.has(id)) {
             for (const known of [due, wrote]) known.delete(id)
-            forNothing.add(id)
           }
           if (due.has(id)) after.set(id, await bodyOf(id))
           over.delete(id)
@@ -463,9 +465,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
         }
       } else if (what >= 9 && standing && undos.length) {
         const place = rnd(undos.length)
-        if (
-          settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session }), true)))
-        )
+        if (settle(said('undoes', place, await its(() => kit.undoChange(undos[place], key, { session })))))
           n.ownUndos++
       } else await allow()
     }
@@ -508,6 +508,7 @@ describe('undoing a cleanup with permission, by property (L9)', { skip: skipPg }
       JSON.stringify([out.alreadyUndone, (out.undone as Json[] | undefined)?.map((x) => x.address).sort()]),
     )
     const told = `${where}: ${JSON.stringify(out)}`
+    if (others === 0) assert.equal(stayed.size, 0, told)
     // And what goes with one of those.
     const byItself = ((out.notUndone as Json[] | undefined) ?? []).filter((x) => x.why !== 'linked')
     if (after.size === 0) {
