@@ -22,7 +22,12 @@ if [ -z "${RSC_BRAIN_PG_URL:-}" ]; then not_run+=("the tests that need PostgreSQ
 if [ "${RSC_BRAIN_INSTALL_TESTS:-}" != 1 ]; then not_run+=("the installation in real containers (npm run test:install)"); fi
 node --test --test-reporter=dot 'test/**/*.test.ts'
 if [ -n "${CI:-}" ]; then
-  echo "▸ audit";   npm audit --omit=dev --audit-level=high
+  # A sandbox with no network says so with RSC_VERIFY_OFFLINE=1. Without it, an audit that cannot ask npm fails.
+  if [ "${RSC_VERIFY_OFFLINE:-}" = 1 ]; then
+    echo "▸ audit NOT run: RSC_VERIFY_OFFLINE=1. GitHub's CI runs it."
+  else
+    echo "▸ audit";   npm audit --omit=dev --audit-level=high
+  fi
   echo "✓ verify passed: functions only. The database, the web in a browser and publishing are tested with scripts/verify.sh outside CI"
   exit 0
 fi
