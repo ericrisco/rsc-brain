@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.26.1
+
+- ✅ test: the checks can run in a sandbox with no network, and say so (#111)
+
 ## v0.26.0
 
 Say «clean what is blocked too», and your agent also does what waits for a person, for that time only.
